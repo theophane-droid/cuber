@@ -21,13 +21,34 @@ if(PkgConfig_FOUND)
   pkg_check_modules(LIBFFI libffi)
 endif()
 
+set(LIBFFI_STATIC_LIB "")
+
+# Si pkg-config a trouvé quelque chose, regarder si c’est un .a
 if(LIBFFI_FOUND)
-  message(STATUS "libffi found: ${LIBFFI_VERSION}")
-  include_directories(${LIBFFI_INCLUDE_DIRS})
-  link_directories(${LIBFFI_LIBRARY_DIRS})
-else()
-  message(FATAL_ERROR "libffi not found. Install libffi-dev (Linux) or libffi (brew on macOS)")
+  foreach(lib ${LIBFFI_LIBRARIES})
+    if(EXISTS "${lib}")
+      if(lib MATCHES "\\.a$")
+        set(LIBFFI_STATIC_LIB ${lib})
+        break()
+      endif()
+    endif()
+  endforeach()
 endif()
+
+# Sinon essayer explicitement /usr/local/lib/libffi.a
+if(NOT LIBFFI_STATIC_LIB AND EXISTS "/usr/local/lib/libffi.a")
+  set(LIBFFI_STATIC_LIB "/usr/local/lib/libffi.a")
+  set(LIBFFI_INCLUDE_DIRS "/usr/local/include")
+endif()
+
+if(NOT LIBFFI_STATIC_LIB)
+  message(FATAL_ERROR "Static libffi not found (.a). Please install libffi static dev package or build libffi from source")
+endif()
+
+message(STATUS "libffi include dirs: ${LIBFFI_INCLUDE_DIRS}")
+message(STATUS "libffi static lib: ${LIBFFI_STATIC_LIB}")
+
+include_directories(${LIBFFI_INCLUDE_DIRS})
 
 if(WIN32)
   set(PLATFORM_SRC src/platform_win.c)
@@ -51,7 +72,7 @@ add_library(bcvm_lib
 )
 
 add_executable(bcvm src/main.c)
-target_link_libraries(bcvm bcvm_lib ${LIBFFI_LIBRARIES})
+target_link_libraries(bcvm bcvm_lib ${LIBFFI_STATIC_LIB})
 
 if(WIN32)
   target_link_libraries(bcvm ws2_32)
@@ -60,7 +81,7 @@ endif()
 
 # Tests (simple built-in runner)
 add_executable(bcvm_tests tests/tests.c)
-target_link_libraries(bcvm_tests bcvm_lib ${LIBFFI_LIBRARIES})
+target_link_libraries(bcvm_tests bcvm_lib ${LIBFFI_STATIC_LIB})
 if(WIN32)
   target_link_libraries(bcvm_tests ws2_32)
 endif()
