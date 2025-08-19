@@ -1,0 +1,5 @@
+# Get monotonic time (ms) and print
+HOST TIME_MS 0
+TOSTR
+HOST PRINT 1
+HALT

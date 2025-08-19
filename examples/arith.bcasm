@@ -1,0 +1,7 @@
+# Add two ints and print result
+PUSHI #5
+PUSHI #7
+ADD
+TOSTR
+HOST PRINT 1
+HALT

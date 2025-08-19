@@ -1,0 +1,109 @@
+
+#ifndef BCVM_H
+#define BCVM_H
+
+#include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
+
+#define BCVM_MAGIC 0x4243564Du /* 'BCVM' */
+#define BCVM_VERSION 1
+#define BCVM_MAX_STACK 1024
+#define BCVM_MAX_GLOBALS 256
+#define BCVM_MAX_HOSTCALL_ARGS 16
+#define BCVM_MAX_SOCKETS 64
+
+typedef enum {
+    VAL_NIL = 0,
+    VAL_BOOL,
+    VAL_INT,
+    VAL_FLOAT,
+    VAL_STRING
+} ValueType;
+
+typedef struct BcString {
+    size_t len;
+    size_t cap;
+    int refcount;
+    char *data;
+} BcString;
+
+typedef struct Value {
+    ValueType type;
+    union {
+        int64_t i;
+        double f;
+        bool b;
+        BcString *s;
+    } as;
+} Value;
+
+typedef struct Bytecode {
+    uint32_t magic;
+    uint8_t  version;
+    uint8_t  flags;
+    uint16_t n_ints;
+    uint16_t n_floats;
+    uint16_t n_strings;
+    uint16_t n_globals;
+    uint32_t code_size;
+    int64_t *int_pool;
+    double  *float_pool;
+    BcString **str_pool;
+    uint8_t *code;
+} Bytecode;
+
+typedef enum BcErr {
+    BCERR_OK = 0,
+    BCERR_STEP_LIMIT = 1,
+    BCERR_STACK_OVER = 2,
+    BCERR_STACK_UNDER = 3,
+    BCERR_CONST_OOB = 4,
+    BCERR_CODE_OOB = 5,
+    BCERR_TYPE = 6,
+    BCERR_DIV_ZERO = 7,
+    BCERR_HOSTCALL = 8,
+
+    /* politiques/IO (si vous les utilisez) */
+    BCERR_POLICY_NET = 20,
+    BCERR_POLICY_PROC = 21,
+    BCERR_POLICY_FS = 22,
+    BCERR_FS_PATH = 23,
+    BCERR_NET_FAIL = 30,
+    BCERR_FS_FAIL = 31,
+    BCERR_PROC_FAIL = 32,
+
+    BCERR_REGEX_UNAVAIL = 40,
+    BCERR_UNSUPPORTED   = 41,
+
+    /* --- nouveaux CFG --- */
+    BCERR_CFG_NOTFOUND  = 50,
+    BCERR_CFG_OVERFLOW  = 51
+} BcErr;
+
+typedef struct VM VM;
+typedef struct Host Host;
+typedef struct Policy Policy;
+
+VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
+void vm_destroy(VM* vm);
+int vm_execute(VM* vm, int max_steps);
+
+bool bc_load_file(const char* path, Bytecode* out);
+void bc_free(Bytecode* bc);
+
+Host* host_create(void);
+void host_destroy(Host* h);
+
+Policy* policy_default(void);
+Policy* policy_from_env(void);
+void policy_destroy(Policy* p);
+
+/* Utility */
+void value_print(const Value* v);
+bool value_to_bool(const Value* v, bool* out);
+bool value_copy(Value* dst, const Value* src);
+void value_free(Value* v);
+int bcvm_get_last_error(VM* vm);
+
+#endif /* BCVM_H */

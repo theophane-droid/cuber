@@ -1,0 +1,5 @@
+; FAIL-FAST demo (default). VM stops at first error (POP on empty stack).
+POP
+GETERR
+HOST PRINT 1
+HALT

@@ -1,0 +1,30 @@
+; cat=0xAABBCCDD, key=1, value="token-xyz"
+PUSHS "this is a configuration value"
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_SET
+
+; HAS ?
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_HAS
+HOST PRINT 1       ; affiche 1
+
+; GET
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_GET
+HOST PRINT 1       ; affiche token-xyz
+
+; DEL
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_DEL
+
+; GET -> erreur (NOTFOUND)
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_GET
+GETERR
+HOST PRINT 1       ; affiche code d’erreur (50)
+HALT

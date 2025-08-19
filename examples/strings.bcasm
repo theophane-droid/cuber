@@ -1,0 +1,6 @@
+# Concat two strings and print
+PUSHS "Hello"
+PUSHS " world"
+CONCAT
+HOST PRINT 1
+HALT

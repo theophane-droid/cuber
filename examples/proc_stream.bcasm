@@ -1,0 +1,42 @@
+; --- lancement du process ---
+PUSHS "sh"
+PUSHS "-c"
+PUSHS "for i in 1 2 3 4 5 6 10; do echo tick $i; sleep 1; done"
+HOST PROC_RUN_STREAM_OPEN 3
+STOREG 1          ; G1 = handle du process
+
+; --- boucle ---
+LOOP_START:
+    LOADG 1
+    PUSHI #4096
+    PUSHI #1200
+    HOST PROC_RUN_STREAM_READ 3
+    DUP
+
+    ; --- test type ---
+    TYPE
+    PUSHI #1
+    EQ
+    JT IS_INT
+
+    ; --- sinon string ---
+    DUP
+    HOST STRLEN 1   ; longueur de la string
+    PUSHI #0
+    EQ
+    JT LOOP_END     ; string vide => fin
+    HOST PRINT 1
+    JMP LOOP_START
+
+IS_INT:
+    DUP
+    PUSHI #0
+    EQ
+    JT LOOP_END     ; int=0 => fin
+    POP
+    JMP LOOP_START
+
+LOOP_END:
+    LOADG 1
+    HOST PROC_RUN_STREAM_CLOSE 1
+    HALT

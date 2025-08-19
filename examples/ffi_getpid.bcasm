@@ -1,0 +1,21 @@
+PUSHS "libc.so.6"
+HOST FFI_LIB_OPEN 1       ; -> handle
+STOREG 1
+
+LOADG 1
+PUSHS "getpid"
+HOST FFI_LIB_SYM 2        ; -> funcptr
+STOREG 2
+
+PUSHI #0                  ; ABI default
+HOST FFI_SIG_BEGIN 1
+PUSHI #0                  ; ret void? non: on met I32
+PUSHI #5                  ; FFI_KIND_I32 == 5 (U32 est 6 — adaptez si besoin)
+HOST FFI_TDEF_PRIMITIVE 1
+HOST FFI_SIG_RET 1
+
+LOADG 2
+PUSHI #0                  ; nargs=0
+HOST FFI_CALL 2           ; -> ret
+HOST PRINT 1
+HALT

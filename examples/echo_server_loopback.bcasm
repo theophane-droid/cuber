@@ -1,0 +1,32 @@
+# Simple echo server on 127.0.0.1:9000 (loopback only policy)
+# listener = listen("127.0.0.1","9000")
+PUSHS "127.0.0.1"
+PUSHS "9000"
+HOST NET_LISTEN 2
+STOREG 0
+
+# client = accept(listener)
+LOADG 0
+HOST NET_ACCEPT 1
+STOREG 1
+
+# data = recv(client, 1024)
+LOADG 1
+PUSHI #1024
+HOST NET_RECV 2
+STOREG 2
+
+# print data
+LOADG 2
+HOST PRINT 1
+
+# send back data
+LOADG 1
+LOADG 2
+HOST NET_SEND 2
+POP   # discard 'sent' count
+
+# close
+LOADG 1
+HOST NET_CLOSE 1
+HALT

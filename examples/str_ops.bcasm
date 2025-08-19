@@ -1,0 +1,12 @@
+# find/replace substring (cross-platform)
+PUSHS "the quick brown fox"
+PUSHS "brown"
+HOST STR_FIND 2      ; -> index 10
+TOSTR
+HOST PRINT 1
+PUSHS "the quick brown fox"
+PUSHS "brown"
+PUSHS "red"
+HOST STR_REPLACE 3
+HOST PRINT 1
+HALT

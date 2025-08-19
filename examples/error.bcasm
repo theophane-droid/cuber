@@ -1,0 +1,30 @@
+; Test des erreurs et récupération avec GETERR
+
+; --- Erreur de pile (POP sans rien)
+POP
+GETERR
+HOST PRINT 1        ; devrait afficher 10 (BCERR_STACK_UNDER)
+
+; --- Type error (CFG_SET avec mauvais type)
+PUSHI #123          ; pas une string
+PUSHI #1
+PUSHI #0xAABBCCDD
+CFG_SET
+GETERR
+HOST PRINT 1        ; devrait afficher 20 (BCERR_TYPE)
+
+; --- CFG_NOTFOUND
+PUSHI #42           ; key inexistante
+PUSHI #0xAABBCCDD
+CFG_GET
+GETERR
+HOST PRINT 1        ; devrait afficher 50 (BCERR_CFG_NOTFOUND)
+
+; --- Division par zéro
+PUSHI #1
+PUSHI #0
+DIV
+GETERR
+HOST PRINT 1        ; devrait afficher 40 (BCERR_DIV_ZERO)
+
+HALT
