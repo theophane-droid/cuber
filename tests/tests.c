@@ -74,6 +74,5 @@ int main(void){
         fprintf(stderr, "test: vm execute rc=%d\n", rc);
         return 1;
     }
-    printf("OK\n");
     return 0;
 }

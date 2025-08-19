@@ -191,14 +191,11 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
 
   switch(id){
 
-    /* --- libs dynamiques --- */
     case HOST_FFI_LIB_OPEN:{
-        value_print(&args[0]);
       if (argc!=1 || !is_str(&args[0])) return -1;
       void* h = syslib_open(as_cstr(&args[0]));
       int slot = h? lib_store(h):0;
     Value v = _bc_make_int(slot);
-    value_print(&v);
       return push_val(vm, v);
     }
     case HOST_FFI_LIB_SYM:{
@@ -384,7 +381,6 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
 
     /* --- appel --- */
     case HOST_FFI_CALL:{
-        printf("host ffi call");
       if (argc<2) return -1;
       void* f = (void*)(uintptr_t)as_i64(&args[0]);
       int nargs = (int)as_i64(&args[1]);

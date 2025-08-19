@@ -156,7 +156,7 @@ int vm_step_once(struct VM* vm){
                 case OP_LE: res = (cmp<=0); break;
                 case OP_GT: res = (cmp>0); break;
                 case OP_GE: res = (cmp>=0); break;
-            }
+        }
         } else {
             int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
             double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
@@ -278,7 +278,6 @@ int vm_step_once(struct VM* vm){
         if (rc != 0){ RETURN_ERROR(BCERR_HOSTCALL); }
     } break;
 
-#ifdef OP_TYPE
     case OP_TYPE: {
         Value v; if (!vm_pop(vm, &v)){ RETURN_ERROR(BCERR_STACK_UNDER); }
         int64_t t = 0;
@@ -293,7 +292,6 @@ int vm_step_once(struct VM* vm){
         value_free(&v);
         if (!vm_push(vm, _bc_make_int(t))){ RETURN_ERROR(BCERR_STACK_OVER); }
     } break;
-#endif
 
     case OP_GETERR: {
         if (!vm_push(vm, _bc_make_int((int64_t)vm->last_error))){ RETURN_ERROR(BCERR_STACK_OVER); }

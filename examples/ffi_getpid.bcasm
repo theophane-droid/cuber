@@ -1,21 +1,76 @@
 PUSHS "libc.so.6"
-HOST FFI_LIB_OPEN 1       ; -> handle
+HOST FFI_LIB_OPEN 1
 STOREG 1
+
+PUSHS "# PPID DEMO"
+HOST PRINT 1
+
+; --------------------
+; getpid()
+PUSHS "pid"
+HOST PRINT 1
 
 LOADG 1
 PUSHS "getpid"
-HOST FFI_LIB_SYM 2        ; -> funcptr
+HOST FFI_LIB_SYM 2
 STOREG 2
 
 PUSHI #0                  ; ABI default
 HOST FFI_SIG_BEGIN 1
-PUSHI #0                  ; ret void? non: on met I32
-PUSHI #5                  ; FFI_KIND_I32 == 5 (U32 est 6 — adaptez si besoin)
+PUSHI #7                  ; ret I64
 HOST FFI_TDEF_PRIMITIVE 1
 HOST FFI_SIG_RET 1
 
 LOADG 2
 PUSHI #0                  ; nargs=0
-HOST FFI_CALL 2           ; -> ret
+HOST FFI_CALL 2
+HOST PRINT 1              ; affiche pid
+
+; --------------------
+; getppid()
+PUSHS "ppid"
 HOST PRINT 1
+
+LOADG 1
+PUSHS "getppid"
+HOST FFI_LIB_SYM 2
+STOREG 3
+
+PUSHI #0                  ; ABI default
+HOST FFI_SIG_BEGIN 1
+PUSHI #7                  ; ret I64
+HOST FFI_TDEF_PRIMITIVE 1
+HOST FFI_SIG_RET 1
+
+LOADG 3
+PUSHI #0                  ; nargs=0
+HOST FFI_CALL 2
+HOST PRINT 1              ; affiche ppid
+
+; --------------------
+; time(NULL)
+PUSHS "time"
+HOST PRINT 1
+
+LOADG 1
+PUSHS "time"
+HOST FFI_LIB_SYM 2
+STOREG 4
+
+PUSHI #0                  ; ABI default
+HOST FFI_SIG_BEGIN 1
+PUSHI #7                  ; ret I64
+HOST FFI_TDEF_PRIMITIVE 1
+HOST FFI_SIG_RET 1
+
+PUSHI #3                  ; paramètre = PTR
+HOST FFI_TDEF_PRIMITIVE 1
+HOST FFI_SIG_PARAM 1
+
+LOADG 4
+PUSHI #1                  ; nargs=1
+PUSHI #0                  ; NULL
+HOST FFI_CALL 3
+HOST PRINT 1              ; affiche timestamp
+
 HALT

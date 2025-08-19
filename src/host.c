@@ -1249,7 +1249,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   }
   if (rc == -1 && id >= HOST_FFI_LIB_OPEN && id <= HOST_PTR_POKE64) {
     rc = host_ffi_handle(vm, id, argc, args);
-    printf("host ffi id %d return = %d\n", id, rc);
   }
   for (int i = 0; i < argc; i++) {
     value_free(&args[i]);
