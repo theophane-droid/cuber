@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdbool.h>
 
+/* general configuration */
 #define BCVM_MAGIC 0x4243564Du /* 'BCVM' */
 #define BCVM_VERSION 1
 #define BCVM_MAX_STACK 1024
@@ -13,6 +14,7 @@
 #define BCVM_MAX_HOSTCALL_ARGS 16
 #define BCVM_MAX_SOCKETS 64
 
+/* Value definition */
 typedef enum {
     VAL_NIL = 0,
     VAL_BOOL,
@@ -20,6 +22,7 @@ typedef enum {
     VAL_FLOAT,
     VAL_STRING
 } ValueType;
+
 
 typedef struct BcString {
     size_t len;
