@@ -275,7 +275,14 @@ int vm_step_once(struct VM* vm){
         vm->ip += 3;
         if (argc > BCVM_MAX_HOSTCALL_ARGS){ RETURN_ERROR(BCERR_CONST_OOB); }
         int rc = host_call(vm->host, vm, id, argc);
-        if (rc != 0){ RETURN_ERROR(BCERR_HOSTCALL); }
+        if (rc != 0){ 
+#ifdef DEBUG
+            printf("Host call error for id %d\n", id);
+#endif
+            RETURN_ERROR(BCERR_HOSTCALL);
+        }
+
+
     } break;
 
     case OP_TYPE: {

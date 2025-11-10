@@ -69,7 +69,10 @@ message(STATUS "libffi static lib: ${LIBFFI_STATIC_LIB}")
 
 include_directories(${LIBFFI_INCLUDE_DIRS})
 
-# ici
+if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    add_compile_definitions(DEBUG)
+endif()
+
 
 if(WIN32)
   set(PLATFORM_SRC src/platform_win.c)

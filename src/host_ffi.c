@@ -195,7 +195,6 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
   arena_init(&g_arena, g_arena_buf, sizeof(g_arena_buf));
 
   switch(id){
-
     case HOST_FFI_LIB_OPEN:{
       if (argc!=1 || !is_str(&args[0])) return -1;
       void* h = syslib_open(as_cstr(&args[0]));
@@ -389,10 +388,17 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
       if (argc<2) return -1;
       void* f = (void*)(uintptr_t)as_i64(&args[0]);
       int nargs = (int)as_i64(&args[1]);
-      if (nargs<0 || nargs>MAX_PARAMS || argc != 2+nargs) return -1;
-
+      if (nargs<0 || nargs>MAX_PARAMS || argc != 2+nargs){
+        #ifdef DEBUG
+            printf("Wrong args numbers =  %d, MAX_PARAMS =  %d, argc = %d\n", nargs, MAX_PARAMS, argc);
+        #endif
+        return -1;
+      }
       arena_reset(&g_arena);
 
+#ifdef DEBUG
+    printf("balisea\n");
+#endif
       /* types params */
       ffi_type** types = (ffi_type**)aalloc(sizeof(ffi_type*)*g_nparams, _Alignof(ffi_type*));
       void** values     = (void**)aalloc(sizeof(void*)*g_nparams, _Alignof(void*));
@@ -403,6 +409,9 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
         if (!types[i]) return -1;
       }
 
+#ifdef DEBUG
+    printf("baliseb\n");
+#endif
       /* type retour */
       FfiType* rt = (g_ret? ffi_type_get(g_ret):NULL);
       ffi_type* rty = (!rt) ? &ffi_type_void
@@ -415,7 +424,9 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
         values[i] = marshal_arg(&args[2+i], ffi_type_get(g_params[i]));
         if (!values[i]) return -1;
       }
-
+#ifdef DEBUG
+    printf("balisec\n");
+#endif
       /* buffer retour (16 octets suffisent pour scalaires/pointeurs communs) */
       void* pret = NULL;
       uint8_t* rbuf = NULL;
@@ -428,9 +439,16 @@ int host_ffi_handle(struct VM* vm, uint16_t id, int argc, struct Value* args){
 
       /* CIF + appel */
       ffi_cif cif;
-      if (ffi_prep_cif(&cif, map_abi(g_abi), g_nparams, rty, types) != FFI_OK) return -1;
+      if (ffi_prep_cif(&cif, map_abi(g_abi), g_nparams, rty, types) != FFI_OK) {
+#ifdef DEBUG
+        printf("Error during FFI PREP CIF\n");
+#endif
+        return -1;
+      }
       ffi_call(&cif, FFI_FN(f), pret, values);
-
+#ifdef DEBUG
+    printf("balised\n");
+#endif
       return push_ret(vm, pret, rt);
     }
 
