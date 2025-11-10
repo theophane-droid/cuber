@@ -62,13 +62,18 @@ static void ensure_types_init(void){
 }
 
 /* ---- map ABI ---- */
-static ffi_abi map_abi(int abi){
+static ffi_abi map_abi(int abi) {
 #if defined(_WIN64)
-  /* si tu exposes un code ABI spécial win64 depuis le bytecode */
-  if (abi==FFI_ABI_WIN64) return FFI_WIN64;
+    /* Ancien code compatibilité (FFI_ABI_WIN64 supprimé depuis libffi 3.3) */
+    (void)abi;
+    return FFI_DEFAULT_ABI;
+#elif defined(_WIN32)
+    /* Sous Windows 32 bits, la convention par défaut est MS CDECL */
+    return FFI_MS_CDECL;
+#else
+    /* Sous POSIX (Linux/macOS), c’est SYSV */
+    return FFI_DEFAULT_ABI;
 #endif
-  (void)abi;
-  return FFI_DEFAULT_ABI;
 }
 
 /* ---- marshalling IN (VM -> C) ---- */

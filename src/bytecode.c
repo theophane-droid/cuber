@@ -68,6 +68,7 @@ bool bc_load_file(const char* path, Bytecode* out) {
             if (!rd_f64(&p, end, &out->float_pool[i])) { free(buf); return false; }
         }
     }
+    printf("coucou");
     if (out->n_strings) {
         out->str_pool = (BcString**)calloc(out->n_strings, sizeof(BcString*));
         if (!out->str_pool) { free(buf); return false; }

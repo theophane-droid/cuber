@@ -16,12 +16,12 @@
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <sys/statvfs.h>
-#endif
-#include <errno.h>
-#include <fcntl.h>
 #include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#endif
+#include <errno.h>
+#include <fcntl.h>
 extern char **environ;
 /* from value.c */
 /* --- Process streaming table --- */
