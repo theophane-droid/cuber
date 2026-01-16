@@ -1,0 +1,20 @@
+; proc_basic_add.bcasm
+; Demonstrates: PROCSET, CALLP, ARG, RET
+; CALLP returns: [ ..., status:int, result:value ]
+
+PROCSET 1 2 add
+
+PUSHI 40
+PUSHI 2
+CALLP 1 2
+
+HOST PRINT 1    ; result
+HOST PRINT 1    ; status
+
+HALT
+
+add:
+    ARG 0
+    ARG 1
+    ADD
+    RET

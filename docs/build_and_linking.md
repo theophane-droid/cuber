@@ -1,39 +1,25 @@
-# Build, CMake & libffi
+# Build, CMake & libcurl
 
 ## Dépendances
 
 - Toolchain C (gcc/clang/MSVC)
 - CMake ≥ 3.10
-- libffi (headers + libs)
-- Linux : `pkg-config` — Windows : vcpkg/MSYS2
+- libcurl (headers + libs) — pour HTTP/HTTPS
 
-## Lien libffi
+### Installer libcurl
 
-### Dynamique (recommandé simple)
-
-- `find_package(PkgConfig)` + `pkg_check_modules(LIBFFI libffi)`
-- `target_link_libraries(bcvm ${LIBFFI_LIBRARIES})`
-- + Petit binaire / – Dépendance runtime
-
-### Statique
-
-- Avoir `libffi.a` + includes
-- Sous Linux : `-Wl,-Bstatic -lffi -Wl,-Bdynamic -ldl -lpthread` (selon distro)
-
-## Installation libffi
-
-- Debian/Ubuntu : `sudo apt-get install libffi-dev`
-- Fedora : `sudo dnf install libffi-devel`
-- Arch : `sudo pacman -S libffi`
-- macOS (Homebrew) : `brew install libffi` + chemins include/lib
-- Windows : `vcpkg install libffi` ou MSYS2
+- Debian/Ubuntu : `sudo apt install libcurl4-openssl-dev`
+- Fedora/RHEL : `sudo dnf install libcurl-devel`
+- Arch : `sudo pacman -S curl`
+- macOS (Homebrew) : `brew install curl`
+- Windows : vcpkg `vcpkg install curl` ou MSYS2 `mingw-w64-x86_64-curl`
 
 ## Flags recommandés
 
-- Compilation : `-Os -fdata-sections -ffunction-sections`
-- Linker : `-Wl,--gc-sections`
-- Windows : ajouter `ws2_32` pour le réseau.
+- Compilation : `-Os -fdata-sections -ffunction-sections`
+- Linker : `-Wl,--gc-sections`
+- Windows : ajouter `ws2_32` pour le réseau.
 
-## CLI (binaire bcvm)
+## CLI (binaire mbc)
 
 Voir `security_policy.md` pour les options `allow_*`, `fs_root`, `max_steps`.

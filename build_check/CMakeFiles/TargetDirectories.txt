@@ -1,0 +1,4 @@
+/mnt/data/mbc_proc_fix2/build_check/CMakeFiles/bcvm_lib.dir
+/mnt/data/mbc_proc_fix2/build_check/CMakeFiles/mbc.dir
+/mnt/data/mbc_proc_fix2/build_check/CMakeFiles/edit_cache.dir
+/mnt/data/mbc_proc_fix2/build_check/CMakeFiles/rebuild_cache.dir

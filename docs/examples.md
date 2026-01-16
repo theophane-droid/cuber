@@ -1,79 +1,109 @@
 # Exemples
 
-## 1) PID & PPID (Linux)
+## Boucle avec conditions & JT/JF
 
 ```asm
-PUSHS "libc.so.6"
-HOST FFI_LIB_OPEN 1
-STOREG 1
+PUSHI 5
+STOREG 0
 
-; PID
-LOADG 1
-PUSHS "getpid"
-HOST FFI_LIB_SYM 2
-STOREG 2
-PUSHI #0
-HOST FFI_SIG_BEGIN 1
-PUSHI #5
-HOST FFI_TDEF_PRIMITIVE 1
-HOST FFI_SIG_RET 1
-LOADG 2
-PUSHI #0
-HOST FFI_CALL 2
-HOST PRINT 1
+loop:
+  LOADG 0
+  HOST PRINT 1
 
-; PPID
-LOADG 1
-PUSHS "getppid"
-HOST FFI_LIB_SYM 2
-STOREG 3
-PUSHI #0
-HOST FFI_SIG_BEGIN 1
-PUSHI #5
-HOST FFI_TDEF_PRIMITIVE 1
-HOST FFI_SIG_RET 1
-LOADG 3
-PUSHI #0
-HOST FFI_CALL 2
-HOST PRINT 1
+  LOADG 0
+  PUSHI 1
+  SUB
+  STOREG 0
+
+  LOADG 0
+  JT loop
+
+HALT
 ```
 
-## 2) time(NULL) (x64)
+## Random + sleep
 
 ```asm
-PUSHS "libc.so.6"
-HOST FFI_LIB_OPEN 1
-STOREG 1
-
-LOADG 1
-PUSHS "time"
-HOST FFI_LIB_SYM 2
-STOREG 2
-
-PUSHI #0
-HOST FFI_SIG_BEGIN 1
-PUSHI #7
-HOST FFI_TDEF_PRIMITIVE 1
-HOST FFI_SIG_RET 1
-PUSHI #3
-HOST FFI_TDEF_PRIMITIVE 1
-HOST FFI_SIG_PARAM 1
-
-LOADG 2
-PUSHI #1
-PUSHI #0
-HOST FFI_CALL 3
-HOST PRINT 1
+start:
+  PUSHI 1
+  PUSHI 100
+  HOST RANDOM_INT 2
+  HOST PRINT 1
+  PUSHI 500
+  HOST SLEEP_MS 1
+  JMP start
 ```
 
-## 3) gethostname
+## Helpers de chaînes
 
-Voir `ffi.md`.
+```asm
+PUSHS "GET /index.html HTTP/1.1\r\nHost: example.com\r\n\r\n"
+PUSHS "Host: "
+HOST STR_CONTAINS 2
+HOST PRINT 1
 
-## 4) gettimeofday (struct)
+PUSHS "GET /index.html HTTP/1.1\r\nHost: example.com\r\n\r\n"
+PUSHS "Host: "
+PUSHS "\r\n"
+HOST STR_BETWEEN 3
+HOST PRINT 1
 
-Voir `ffi.md` (offsets).
+HALT
+```
 
-## 5) Windows : MessageBoxW
+## Fichiers binaires (bytes)
 
-Voir `ffi.md`.
+```asm
+PUSHS "input.bin"
+HOST FILE_READ 1
+STOREG 1
+
+PUSHS "copy.bin"
+LOADG 1
+HOST FILE_WRITE 2
+HOST PRINT 1
+
+HALT
+```
+
+## HTTP POST + headers
+
+```asm
+PUSHS "POST"
+PUSHS "https://postman-echo.com/post"
+PUSHS "{\"hello\":\"world\"}"
+PUSHS "Content-Type: application/json\nX-MBC-Test: 1\n"
+HOST HTTP_REQUEST 4
+
+HOST PRINT 1   ; body (bytes)
+HOST PRINT 1   ; status
+HALT
+```
+
+## HTTPS en mode insecure (ignore TLS)
+
+**Attention** : désactive la vérification de certificat.
+
+```bash
+BCVM_INSECURE_TLS=1 ./mbc examples/http_insecure_tls.bc
+```
+
+```asm
+PUSHS "GET"
+PUSHS "https://expired.badssl.com/"
+HOST HTTP_REQUEST 2
+HOST PRINT 1
+HOST PRINT 1
+HALT
+```
+
+
+## Config typée (int/float/string/bool/bytes)
+
+- `examples/cfg_typed_values.bcasm` : CFG_SET/CFG_GET avec `int` + `TYPE` + `ISTYPE`
+- `examples/cfg_float_string_type.bcasm` : float + string + type checks
+- `examples/cfg_bytes_roundtrip.bcasm` : stocke un `bytes` en config et le réécrit dans un fichier
+
+## Policy pilotable via CFG_SET
+
+- `examples/policy_cfg_insecure_tls.bcasm` : active `allow_insecure_tls` via config puis fait un HTTPS GET vers `expired.badssl.com`

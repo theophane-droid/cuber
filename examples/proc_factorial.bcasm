@@ -1,0 +1,43 @@
+; proc_factorial.bcasm
+; Demonstrates nested CALLP + error propagation using RAISE.
+; IMPORTANT: uses the stack (no globals), so recursion works.
+
+PROCSET 10 1 fact
+
+PUSHI 5
+CALLP 10 1
+HOST PRINT 1   ; result (120)
+HOST PRINT 1   ; status (0)
+
+HALT
+
+fact:
+    ; if n <= 1 => return 1
+    ARG 0
+    PUSHI 1
+    LE
+    JT base_case
+
+    ; keep n on stack, call fact(n-1)
+    ARG 0              ; n
+    ARG 0
+    PUSHI 1
+    SUB                ; n-1
+    CALLP 10 1         ; -> status, result
+
+    ; stack: n, status, result (top)
+    SWAP               ; n, result, status (top)
+    DUP
+    PUSHI 0
+    EQ
+    JT ok
+    RAISE
+
+ok:
+    POP                ; drop status
+    MUL                ; n * result
+    RET
+
+base_case:
+    PUSHI 1
+    RET

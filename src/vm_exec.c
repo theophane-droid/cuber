@@ -12,6 +12,8 @@ VM* vm_create(const Bytecode* bc, Host* host, Policy* policy){
     vm->ip = bc->code;
     vm->code_end = bc->code + bc->code_size;
     vm->last_error = 0;
+    vm->fp = 0;
+    memset(vm->procs, 0, sizeof(vm->procs));
     vm->cfg_head = NULL;
     return vm;
 }

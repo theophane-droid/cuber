@@ -1,0 +1,1 @@
+/usr/bin/cc  -Os -s -fdata-sections -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables  -Wl,--gc-sections CMakeFiles/mbc.dir/src/main.c.o -o mbc  libbcvm_lib.a -lcurl 

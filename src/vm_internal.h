@@ -14,6 +14,7 @@
 
 /* ====== Forward decls from value.c ====== */
 typedef struct BcString BcString;
+typedef struct BcBytes  BcBytes;
 void value_free(Value* v);
 bool value_to_bool(const Value* v, bool* out);
 Value _bc_make_nil(void);
@@ -22,10 +23,16 @@ Value _bc_make_bool_false(void);
 Value _bc_make_int(int64_t i);
 Value _bc_make_float(double f);
 Value _bc_make_string(const char* s, size_t len);
+Value _bc_make_bytes(const void* data, size_t len);
 BcString* _bc_str_from_c(const char* s);
 BcString* _bc_str_concat(const BcString* a, const BcString* b);
 size_t _bc_str_len(const BcString* s);
 const char* _bc_str_cstr(const BcString* s);
+
+BcBytes* _bc_bytes_new_len(const void* data, size_t len);
+BcBytes* _bc_bytes_concat(const BcBytes* a, const BcBytes* b);
+size_t _bc_bytes_len(const BcBytes* b);
+const unsigned char* _bc_bytes_data(const BcBytes* b);
 
 /* ====== Config category/key for error policy ======
    cat  = 'VMRT' (0x564D5254)
@@ -34,12 +41,47 @@ const char* _bc_str_cstr(const BcString* s);
 #define BCVM_CFGCAT_VMRT  (0x564D5254u)
 #define BCVM_CFGKEY_NOFL  (0x4E4F464Cu)
 
+/* ====== Config category/key for Policy tuning ======
+   cat  = 'POLY' (0x504F4C59)
+   keys = fourcc: 'NET ', 'PROC', 'FS  ', 'FSRT', 'TLSI', 'LOOP', 'STEP', 'STAK'
+*/
+#define BCVM_CFGCAT_POLY  (0x504F4C59u)
+#define BCVM_CFGKEY_NET   (0x4E455420u) /* 'NET ' */
+#define BCVM_CFGKEY_PROC  (0x50524F43u) /* 'PROC' */
+#define BCVM_CFGKEY_FS    (0x46532020u) /* 'FS  ' */
+#define BCVM_CFGKEY_FSRT  (0x46535254u) /* 'FSRT' */
+#define BCVM_CFGKEY_TLSI  (0x544C5349u) /* 'TLSI' */
+#define BCVM_CFGKEY_LOOP  (0x4C4F4F50u) /* 'LOOP' */
+#define BCVM_CFGKEY_STEP  (0x53544550u) /* 'STEP' */
+#define BCVM_CFGKEY_STAK  (0x5354414Bu) /* 'STAK' */
+
 /* ====== Internal config entry ====== */
 struct CfgEnt {
     uint32_t cat;
     uint32_t key;
-    char*    val;   /* heap UTF-8, NULL allowed */
+    Value    val;   /* stored value (deep-copied) */
     struct CfgEnt* next;
+};
+
+/* ====== Procedures ====== */
+#define BCVM_MAX_PROCS    256
+#define BCVM_MAX_FRAMES    64
+
+struct ProcEnt {
+    uint16_t id;
+    uint8_t  argc;
+    uint32_t addr;   /* absolute offset in code */
+    const Bytecode* bc; /* module bytecode (NULL => vm->bc) */
+    Bytecode* owned_bc; /* owned module to free on overwrite/del */
+    uint8_t  used;   /* 0 empty, 1 used, 2 tombstone */
+};
+
+struct CallFrame {
+    uint16_t proc_id;
+    uint8_t  argc;
+    uint32_t ret_off;   /* absolute offset in code to resume */
+    int      base_sp;   /* sp at entry (after args removed) */
+    const Bytecode* caller_bc;
 };
 
 /* ====== VM struct (internal) ====== */
@@ -58,14 +100,21 @@ struct VM {
 
     int     last_error;
 
+    /* Procedure table */
+    struct ProcEnt procs[BCVM_MAX_PROCS];
+
+    /* Call frames */
+    struct CallFrame frames[BCVM_MAX_FRAMES];
+    int fp;
+
     /* Config store (linked list) */
     struct CfgEnt* cfg_head;
 };
 
 /* ====== Config helpers ====== */
 struct CfgEnt* cfg_find(struct VM* vm, uint32_t cat, uint32_t key);
-int  cfg_set (struct VM* vm, uint32_t cat, uint32_t key, const char* s, size_t n);
-int  cfg_get (struct VM* vm, uint32_t cat, uint32_t key, const char** out_str, size_t* out_len);
+int  cfg_set (struct VM* vm, uint32_t cat, uint32_t key, const Value* v);
+int  cfg_get (struct VM* vm, uint32_t cat, uint32_t key, Value* out_v);
 int  cfg_del (struct VM* vm, uint32_t cat, uint32_t key);
 void cfg_clear(struct VM* vm);
 

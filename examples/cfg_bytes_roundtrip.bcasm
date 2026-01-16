@@ -1,0 +1,30 @@
+; Store BYTES in config and write back to file
+; Demonstrates config holding a VAL_BYTES value.
+
+; cat 'TEST' = 0x54455354
+; key 'BYT1' = 0x42595431
+
+; read file -> bytes, save in G0
+PUSHS "examples/sample_bytes.bin"
+HOST FILE_READ 1
+STOREG 0
+
+; store bytes into config: value, key, cat
+LOADG 0
+PUSHI #0x42595431
+PUSHI #0x54455354
+CFG_SET
+
+; get bytes back -> save in G1
+PUSHI #0x42595431
+PUSHI #0x54455354
+CFG_GET
+STOREG 1
+
+; write to output file: push path then data
+PUSHS "examples/out_bytes.bin"
+LOADG 1
+HOST FILE_WRITE 2
+HOST PRINT 1
+
+HALT

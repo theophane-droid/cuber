@@ -1,0 +1,25 @@
+;
+; HTTP -> import proc -> call proc
+; Requires network allowed (run mbc with -n).
+
+PUSHS "GET"
+PUSHS "http://127.0.0.1:8000/remote_add_module.bc"
+HOST HTTP_REQUEST 2
+
+; HTTP_REQUEST pushes [status:int, body:bytes]
+STOREG 0
+HOST PRINT 1
+
+PUSHI 200
+PUSHI 2
+LOADG 0
+HOST PROC_IMPORT 3
+HOST PRINT 1
+
+PUSHI 7
+PUSHI 35
+CALLP 200 2
+HOST PRINT 1
+HOST PRINT 1
+
+HALT

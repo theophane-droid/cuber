@@ -90,6 +90,60 @@ bool bc_load_file(const char* path, Bytecode* out) {
     return true;
 }
 
+bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out){
+    memset(out, 0, sizeof(*out));
+    const uint8_t* p = buf;
+    const uint8_t* end = buf + sz;
+
+    uint32_t magic;
+    if (!rd_u32(&p, end, &magic) || magic != BCVM_MAGIC) return false;
+    out->magic = magic;
+
+    if (!rd_u8(&p, end, &out->version)) goto fail;
+    if (!rd_u8(&p, end, &out->flags)) goto fail;
+    if (!rd_u16(&p, end, &out->n_ints)) goto fail;
+    if (!rd_u16(&p, end, &out->n_floats)) goto fail;
+    if (!rd_u16(&p, end, &out->n_strings)) goto fail;
+    if (!rd_u16(&p, end, &out->n_globals)) goto fail;
+    if (!rd_u32(&p, end, &out->code_size)) goto fail;
+
+    if (out->n_ints) {
+        out->int_pool = (int64_t*)calloc(out->n_ints, sizeof(int64_t));
+        if (!out->int_pool) goto fail;
+        for (uint16_t i=0;i<out->n_ints;i++){
+            if (!rd_i64(&p, end, &out->int_pool[i])) goto fail;
+        }
+    }
+    if (out->n_floats) {
+        out->float_pool = (double*)calloc(out->n_floats, sizeof(double));
+        if (!out->float_pool) goto fail;
+        for (uint16_t i=0;i<out->n_floats;i++){
+            if (!rd_f64(&p, end, &out->float_pool[i])) goto fail;
+        }
+    }
+    if (out->n_strings) {
+        out->str_pool = (BcString**)calloc(out->n_strings, sizeof(BcString*));
+        if (!out->str_pool) goto fail;
+        for (uint16_t i=0;i<out->n_strings;i++){
+            BcString* s = str_from_file(&p, end);
+            if (!s) goto fail;
+            out->str_pool[i] = s;
+        }
+    }
+    if (out->code_size) {
+        if (p + out->code_size > end) goto fail;
+        out->code = (uint8_t*)malloc(out->code_size);
+        if (!out->code) goto fail;
+        memcpy(out->code, p, out->code_size);
+        p += out->code_size;
+    }
+    return true;
+
+fail:
+    bc_free(out);
+    return false;
+}
+
 void bc_free(Bytecode* bc) {
     if (!bc) return;
     free(bc->int_pool);

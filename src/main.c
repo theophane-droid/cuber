@@ -44,6 +44,5 @@ int main(int argc, char** argv){
     host_destroy(host);
     bc_free(&bc);
     policy_destroy(pol);
-    printf("%d", last_error); 
     return rc==0 ? 0 : 1;
 }

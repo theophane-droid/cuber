@@ -42,28 +42,31 @@ OP = {
     "CFG_DEL":0x1E,
     "CFG_HAS":0x1F,
     "TYPE": 0x20,
+    "ISTYPE":0x21,
+
+    "PROCSET":0x22,
+    "PROCDEL":0x23,
+    "CALLP":  0x24,
+    "RET":    0x25,
+    "ARG":    0x26,
+    "SWAP":   0x27,
+    "RAISE":  0x28,
 }
 
 # --- Host call names -> IDs (doit matcher include/host.h) ---
 HOST = {
     "PRINT":0, "STRLEN":1, "SLEEP_MS":2, "TIME_MS":3,
-    "PROC_EXEC":10,"PROC_RUN_CAPTURE":11,"PROC_RUN_STREAM_OPEN":12,"PROC_RUN_STREAM_READ":13,"PROC_RUN_STREAM_CLOSE":14,
+    "RANDOM_INT":4, "RANDOM_F01":5,
+    "PROC_EXEC":10, "PROC_RUN_CAPTURE":11, "PROC_RUN_STREAM_OPEN":12, "PROC_RUN_STREAM_READ":13, "PROC_RUN_STREAM_CLOSE":14,
     "NET_CONNECT":20, "NET_SEND":21, "NET_RECV":22, "NET_CLOSE":23, "NET_LISTEN":24, "NET_ACCEPT":25,
     "STR_FIND":30, "STR_REPLACE":31, "RE_MATCH":32, "RE_REPLACE":33,
-    "FILE_READ":40, "FILE_WRITE":41,
+    "STR_CONTAINS":34, "STR_STARTSWITH":35, "STR_ENDSWITH":36, "STR_BETWEEN":37, "STR_SUBSTR":38,
+    "FILE_READ":40, "FILE_WRITE":41, "FILE_CREATE":42, "FILE_EXISTS":43, "FILE_STAT":44, "DISK_INFO":45,
+    "HTTP_REQUEST":50,
+    "PROC_IMPORT":51,
+    "WS_CONNECT":60, "WS_SEND":61, "WS_RECV":62, "WS_CLOSE":63,
 }
 
-HOST.update({
-    "FFI_LIB_OPEN":60, "FFI_LIB_SYM":61, "FFI_LIB_CLOSE":62,
-    "FFI_SIG_BEGIN":63, "FFI_SIG_PARAM":64, "FFI_SIG_RET":65, "FFI_SIG_CLEAR":66,
-    "FFI_MAKE_CSTR":67, "FFI_MAKE_WSTR":68,
-    "FFI_STRUCT_NEW":69, "FFI_STRUCT_GET":70, "FFI_STRUCT_SET":71,
-    "FFI_CALL":72,
-    "FFI_TDEF_PRIMITIVE":73, "FFI_TDEF_STRUCT_BEGIN":74, "FFI_TDEF_STRUCT_FIELD":75, "FFI_TDEF_STRUCT_END":76,
-    "FFI_MEM_READ":77, "FFI_MEM_WRITE":78,
-    "PTR_ALLOC":90, "PTR_FREE":91, "PTR_PEEK8":92, "PTR_PEEK16":93, "PTR_PEEK32":94, "PTR_PEEK64":95,
-    "PTR_POKE8":96, "PTR_POKE16":97, "PTR_POKE32":98, "PTR_POKE64":99
-})
 
 MAGIC = 0x4243564D  # 'BCVM'
 VERSION = 1
@@ -176,6 +179,9 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
     def emit_u8(x): code.append(x & 0xFF)
     def emit_u16(x): code.extend((x & 0xFF, (x>>8)&0xFF))
     def emit_s32(x): code.extend((x & 0xFF, (x>>8)&0xFF, (x>>16)&0xFF, (x>>24)&0xFF))
+    def emit_u32(x):
+        x = int(x) & 0xFFFFFFFF
+        code.extend((x & 0xFF, (x>>8)&0xFF, (x>>16)&0xFF, (x>>24)&0xFF))
 
     # première passe : générer code + fixups
     for ln, kind, data in items:
@@ -218,6 +224,37 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
                 if g < 0 or g > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: global index out of range")
                 emit_u16(g)
 
+        elif op == "PROCSET":
+            if len(toks) < 4: need_arg("PROCSET <id> <argc> <label>")
+            pid = int(toks[1], 0)
+            argc = int(toks[2], 0)
+            lbl = toks[3]
+            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            if argc < 0 or argc > 0xFF: raise SystemExit(f"{src_path}:{ln}: argc out of range")
+            emit_u16(pid); emit_u8(argc)
+            fixups.append((len(code), "ABS32", lbl))
+            emit_u32(0)
+
+        elif op == "PROCDEL":
+            if len(toks) < 2: need_arg("PROCDEL <id>")
+            pid = int(toks[1], 0)
+            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            emit_u16(pid)
+
+        elif op == "CALLP":
+            if len(toks) < 3: need_arg("CALLP <id> <argc>")
+            pid = int(toks[1], 0)
+            argc = int(toks[2], 0)
+            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            if argc < 0 or argc > 0xFF: raise SystemExit(f"{src_path}:{ln}: argc out of range")
+            emit_u16(pid); emit_u8(argc)
+
+        elif op == "ARG":
+            if len(toks) < 2: need_arg("ARG <idx>")
+            idx = int(toks[1], 0)
+            if idx < 0 or idx > 0xFF: raise SystemExit(f"{src_path}:{ln}: arg index out of range")
+            emit_u8(idx)
+
         elif op in ("JMP","JT","JF"):
             if len(toks) < 2: need_arg()
             target = toks[1]
@@ -253,6 +290,9 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
             raise SystemExit(f"Undefined label '{lbl}'")
         target = labels[lbl]
         here_after = pos + 4
+        if op == "ABS32":
+            code[pos:pos+4] = bytes((target & 0xFF, (target>>8)&0xFF, (target>>16)&0xFF, (target>>24)&0xFF))
+            continue
         rel = target - here_after
         code[pos:pos+4] = bytes((rel & 0xFF, (rel>>8)&0xFF, (rel>>16)&0xFF, (rel>>24)&0xFF))
 

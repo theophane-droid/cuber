@@ -20,7 +20,8 @@ typedef enum {
     VAL_BOOL,
     VAL_INT,
     VAL_FLOAT,
-    VAL_STRING
+    VAL_STRING,
+    VAL_BYTES
 } ValueType;
 
 
@@ -31,13 +32,21 @@ typedef struct BcString {
     char *data;
 } BcString;
 
+typedef struct BcBytes {
+    size_t len;
+    size_t cap;
+    int refcount;
+    unsigned char *data;
+} BcBytes;
+
 typedef struct Value {
     ValueType type;
     union {
         int64_t i;
-        double f;
-        bool b;
+        double  f;
+        bool    b;
         BcString *s;
+        BcBytes  *by;
     } as;
 } Value;
 
@@ -79,6 +88,21 @@ typedef enum BcErr {
     BCERR_REGEX_UNAVAIL = 40,
     BCERR_UNSUPPORTED   = 41,
 
+    /* memory */
+    BCERR_OOM           = 60,
+
+    /* procedures */
+    BCERR_PROC_NOTFOUND   = 61,
+    BCERR_PROC_BADARGS    = 62,
+    BCERR_PROC_TABLE_FULL = 63,
+    BCERR_PROC_STACK_OVER = 64,
+    BCERR_PROC_NOFRAME    = 65,
+    BCERR_PROC_OOB        = 66,
+
+    /* bytecode import */
+    BCERR_BC_FORMAT      = 67,
+    BCERR_PROC_IMPORT    = 68,
+
     /* --- nouveaux CFG --- */
     BCERR_CFG_NOTFOUND  = 50,
     BCERR_CFG_OVERFLOW  = 51
@@ -90,9 +114,12 @@ typedef struct Policy Policy;
 
 VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
 void vm_destroy(VM* vm);
+int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);
+
 int vm_execute(VM* vm, int max_steps);
 
 bool bc_load_file(const char* path, Bytecode* out);
+bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out);
 void bc_free(Bytecode* bc);
 
 Host* host_create(void);

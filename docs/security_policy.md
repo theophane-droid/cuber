@@ -15,6 +15,7 @@
 - `-p` : `allow_process=true`
 - `-s STEPS` : override de `max_steps`
 - Env : `BCVM_ALLOW_NETWORK=1`, `BCVM_ALLOW_PROCESS=1`
+- Env : `BCVM_INSECURE_TLS=1` (désactive la vérification TLS pour HTTPS)
 
 ## Enforcement
 

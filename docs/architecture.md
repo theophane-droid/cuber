@@ -6,7 +6,6 @@
 - **Chargeur bytecode** (`bytecode.c`) : lit l’en‑tête, charge pools et section code.
 - **Valeurs** (`value.c`, `bcvm.h`) : `Value` (NIL/BOOL/INT/FLOAT/STRING) et `BcString` (référence‑comptée).
 - **Host layer** (`host.c`) : primitives OS (print, réseau, fichiers, processus, regex).
-- **FFI** (`host_ffi.c`, `ffi_types.c`) : libffi, signatures, structs, mémoire.
 - **Plate‑forme** (`platform_posix.c` / `platform_win.c`) : implémentations dépendantes de l’OS.
 - **Policy** (`policy.c`) : autorisations et limites d’exécution.
 - **Utilitaires** (`util.c`) : helpers génériques.
@@ -21,9 +20,6 @@ flowchart LR
     VM -->|opcodes| Exec[vm_exec]
     VM -->|host_call(id,argc)| Host[host.c]
     Host -->|réseau,fichiers,proc,regex…| OS1[(OS)]
-    Host --> FFI[host_ffi.c]
-    FFI --> libffi[libffi]
-    FFI --> SysLib[syslib]
   end
   Policy[Policy (env/CLI)] --> VM
   Exec --> VM

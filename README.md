@@ -12,13 +12,28 @@ choco install cmake pkgconfiglite mingw make git -y
 Then build:
 
 ```
-cmake -G "MinGW Makefiles"  -DCMAKE_BUILD_TYPE=Release -DLIBFFI_STATIC_LIB="./vendor/win/x64/libffi.a" -DLIBFFI_INCLUDE_DIRS="C:/Users/theo/mbc/include"
-make
+cmake -G "MinGW Makefiles"  -DCMAKE_BUILD_TYPE=Release -Dmake
 ```
 
 or debug mode :
 
 ```
-cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -DLIBFFI_STATIC_LIB="./vendor/win/x64/libffi.a" -DLIBFFI_INCLUDE_DIRS="C:/Users/theo/mbc/include"
-make
+cmake -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Debug -Dmake
+```
+
+
+## Compilation
+
+### Sans debug
+
+```sh
+cmake -S . -B build
+cmake --build build
+```
+
+### Avec debug (logs sur stderr)
+
+```sh
+cmake -S . -B build -DBCVM_DEBUG=ON
+cmake --build build
 ```

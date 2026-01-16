@@ -1,4 +1,4 @@
-# API Host (hors FFI)
+# API Host
 
 **Convention** : `HOST <ID> <argc>` ; la VM pop `argc` valeurs (ordre d’empilement) et push un éventuel résultat.
 
@@ -43,6 +43,18 @@
   - Ret : `INT` (socket idx)
 
 - **`HOST_NET_SEND (21)`**, **`RECV (22)`**, **`CLOSE (23)`**, **`LISTEN (24)`**, **`ACCEPT (25)`**.
+
+
+## HTTP / WebSocket
+
+- **`HOST_HTTP_REQUEST (60)`** : requête HTTP/HTTPS via libcurl.
+  - Args : `method:string`, `url:string`, `[body:string|bytes]`, `[headers:string]`
+  - Headers : une ligne par en-tête, séparée par `\n` (ex: `"Accept: */*\nX-Test: 1\n"`).
+  - Ret : push `status:int` puis `body:bytes` (donc `body` est au sommet).
+
+- **`HOST_WS_CONNECT (70)`**, **`WS_SEND (71)`**, **`WS_RECV (72)`**, **`WS_CLOSE (73)`** : WebSocket `ws://` (clair).
+  - `WS_SEND` : string => frame texte, bytes => frame binaire.
+  - `WS_RECV` : retourne string (frame texte) ou bytes (frame binaire).
 
 ## Chaînes & Regex
 
