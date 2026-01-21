@@ -1,0 +1,20 @@
+# Smoke-test for the managed memory layer (BYTES + MEM) via MBC1 pseudo-modules.
+
+def main():
+    mem.scope_push()
+
+    h = mem.new(16)
+    mem.set_le(h, 0, 4, 0x11223344)
+    mem.set_le(h, 4, 2, 0x5566)
+
+    b = mem.to_bytes(h)
+    x = bytes.get_le(b, 0, 4)
+    y = bytes.get_le(b, 4, 2)
+    print("x=", x, "y=", y)
+
+    mem.fill(h, 6, 10, 0x7F)
+    idx = mem.find_byte(h, 0x7F, 0)
+    print("idx=", idx)
+
+    mem.scope_pop()
+    return 0

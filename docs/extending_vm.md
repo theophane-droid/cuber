@@ -1,31 +1,28 @@
-# Étendre la VM : opcodes & host calls
+# Extending the VM (opcodes & host calls)
 
-## Ajouter un host call
+This document describes the usual workflow to extend BCVM.
 
-1. Définir un ID dans `host.h` (enum).
-3. Brancher dans `host_call()` (switch).
-4. Gérer : pop args, validations, appels platform, push du retour, `value_free`.
+## Add a new host call
 
-## Ajouter un opcode
+1. Add a new ID in `include/host.h`.
+2. Implement a `host_*` function in `src/host.c`.
+3. Wire it in the `switch` inside `host_call()`.
+4. Add the name->ID mapping in `tools/bcasm.py` (the `HOST` dict) so `.bcasm` can use it by name.
+5. Document it in `docs/host_api.md`.
 
-1. Déclarer le code dans `vm_exec.c` (switch principal).
-2. Définir le format d’opérandes (immédiats, index de pool…).
-3. Vérifier under/overflow de pile → `BCERR_STACK_*`.
-4. Utiliser `value_copy`/`value_free` pour les strings.
-5. Ajouter un test (`tests/tests.c`).
+### Conventions
 
-## Garder un binaire petit
+- Arguments are popped from the VM stack in call order.
+- Use `expect_*` helpers to validate types.
+- Return values are pushed back to the VM stack (usually a single value).
 
-- Helpers `static` (GC au link).
-- Pas de RTTI/exceptions (C pur).
-- `-Os`, `--gc-sections`, `strip`.
+## Add an opcode
 
-## Où brancher ? (schéma)
+1. Define the opcode value in `include/bytecode.h`.
+2. Update `tools/bcasm.py` (`OP` mapping).
+3. Implement the opcode in the VM executor (search for the opcode switch).
+4. Add an example in `examples/`.
 
-```mermaid
-flowchart TD
-  New[New Feature] --> Decide{Opcode ou Host ?}
-  Decide -- OS/IO --> HostC[host.c]
-  Decide -- Pur VM --> VMExec[vm_exec.c]
-  HostC --> Platform[platform_*]
-```
+## Backward compatibility
+
+The `.bc` format is versioned. If you change the file format, bump the version and keep the loader strict.

@@ -1,15 +1,20 @@
 # BCVM Assembler (.bcasm)
 
-## Commentaires
-- **Début de ligne** : `#` ou `;`
-- **Inline** : `;` (le `#` est réservé aux immédiats `#5`, `#3.14`)
+The `.bcasm` format is a minimal textual assembler for the BCVM bytecode.
 
-## Littéraux
-- `PUSHI #42` — entier
-- `PUSHF #3.14` ou `PUSHF 3.14` — flottant
-- `PUSHS "text"` — chaîne (échappements `\n`, `\t`, `\"`, `\\`)
+## Comments
 
-## Labels & sauts
+- Line comments: start a line with `#` or `;`
+- Inline comments: `; ...` (the `#` character is reserved for immediates like `#42` and `#3.14`)
+
+## Literals
+
+- `PUSHI #42` — integer
+- `PUSHF #3.14` or `PUSHF 3.14` — float
+- `PUSHS "text"` — string (escapes: `\n`, `\t`, `\"`, `\\`)
+
+## Labels & jumps
+
 ```asm
 start:
   PUSHI #1
@@ -19,22 +24,19 @@ end:
   HALT
 ```
 
-## Exemples
+## Host calls
+
+Host calls use the generic instruction:
+
 ```asm
-; strings.bcasm
-PUSHS "Hello"
-PUSHS " world"
-CONCAT
+HOST <NAME_OR_ID> <argc>
+```
+
+Example:
+
+```asm
+PUSHS "hello"
 HOST PRINT 1
-HALT
 ```
 
-```bash
-python3 tools/bcasm.py examples/strings.bcasm -o build/strings.bc -v
-./build/bcvm build/strings.bc
-```
-
-## Erreurs fréquentes
-- **missing operand** : l’opcode attend un argument (`PUSHI idx`, `LOADG idx`...)
-- **unknown opcode/host** : faute de frappe ou ID de host invalide
-- **undefined label** : label utilisé avant d’être défini
+See `host_api.md` for the full list.

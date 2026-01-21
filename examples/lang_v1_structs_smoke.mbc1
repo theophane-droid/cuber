@@ -1,0 +1,22 @@
+# Structs smoke test: compile-time struct() -> ergonomic accessors over MEM.
+
+struct("""
+POINT le pack=4:
+  x u32
+  y u32
+""")
+
+
+def main():
+    p = POINT.new()
+    POINT.zero(p)
+    POINT.x(p, 40)
+    POINT.y(p, 2)
+
+    s = POINT.x(p) + POINT.y(p)
+    print("sum=", s)
+
+    # Offsets and pointers
+    print("sizeof(POINT)=", POINT.size(), "align=", POINT.align())
+    print("off_y=", POINT.off_y(), "addr_y=", POINT.addr_y(p))
+    return s

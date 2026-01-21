@@ -1,0 +1,2 @@
+/usr/bin/ar qc libbcvm_lib.a CMakeFiles/bcvm_lib.dir/src/value.c.o CMakeFiles/bcvm_lib.dir/src/bytecode.c.o CMakeFiles/bcvm_lib.dir/src/host.c.o CMakeFiles/bcvm_lib.dir/src/policy.c.o CMakeFiles/bcvm_lib.dir/src/util.c.o CMakeFiles/bcvm_lib.dir/src/vm_cfg.c.o CMakeFiles/bcvm_lib.dir/src/vm_ckpt.c.o CMakeFiles/bcvm_lib.dir/src/vm_core.c.o CMakeFiles/bcvm_lib.dir/src/vm_exec.c.o CMakeFiles/bcvm_lib.dir/src/platform_posix.c.o
+/usr/bin/ranlib libbcvm_lib.a

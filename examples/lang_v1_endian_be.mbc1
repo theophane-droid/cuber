@@ -1,0 +1,22 @@
+# Big-endian helpers + struct scalar BE fields.
+
+struct("""
+HDR be pack=1:
+  magic u32
+  ver   u16
+""")
+
+
+def main():
+    b = bytes.new(4)
+    b = bytes.set_be(b, 0, 4, 0x01020304)
+    v = bytes.get_be(b, 0, 4)
+    print("bytes_be=", v)
+
+    h = HDR.new()
+    HDR.magic(h, 0x01020304)
+    HDR.ver(h, 0x1122)
+    m = HDR.magic(h)
+    r = HDR.ver(h)
+    print("hdr.magic=", m, "hdr.ver=", r)
+    return m

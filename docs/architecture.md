@@ -1,72 +1,85 @@
-# Architecture et modèle d’exécution
+# Architecture & execution model
 
-## Composants
+BCVM is a small stack-based bytecode VM. The runtime is split into a few clear layers.
 
-- **VM / Interpréteur** (`vm_core.c`, `vm_exec.c`) : pile, globals, constantes, boucle d’opcodes.
-- **Chargeur bytecode** (`bytecode.c`) : lit l’en‑tête, charge pools et section code.
-- **Valeurs** (`value.c`, `bcvm.h`) : `Value` (NIL/BOOL/INT/FLOAT/STRING) et `BcString` (référence‑comptée).
-- **Host layer** (`host.c`) : primitives OS (print, réseau, fichiers, processus, regex).
-- **Plate‑forme** (`platform_posix.c` / `platform_win.c`) : implémentations dépendantes de l’OS.
-- **Policy** (`policy.c`) : autorisations et limites d’exécution.
-- **Utilitaires** (`util.c`) : helpers génériques.
-- **Entrée** (`main.c`) : CLI, construction VM/Host/Policy, `vm_execute`.
+## Components
 
-## Schéma (haut niveau)
+- **VM / interpreter** (`vm.c`, `vm_core.c`, `vm_exec.c`): stack, globals, const pools, opcode dispatch.
+- **Bytecode loader** (`bytecode.c`): parses the `.bc` header, loads pools and the code section.
+- **Values** (`value.c`, `bcvm.h`): tagged `Value` (NIL/BOOL/INT/FLOAT/STRING/BYTES) with refcounted strings/buffers.
+- **Host layer** (`host.c`): OS primitives (print, networking, files, processes, HTTP/WebSocket) and the **BYTES/MEM** memory layer.
+- **Platform layer** (`platform_posix.c` / `platform_win.c`): OS-specific implementations.
+- **Policy** (`policy.c`): runtime permissions and restrictions.
+- **CLI entrypoint** (`main.c`): parses args, builds VM/Host/Policy, runs `vm_execute()`.
+
+## High-level flow
 
 ```mermaid
 flowchart LR
   BC[bytecode .bc] -->|bc_load_file| VM[VM]
   subgraph Runtime
     VM -->|opcodes| Exec[vm_exec]
-    VM -->|host_call(id,argc)| Host[host.c]
-    Host -->|réseau,fichiers,proc,regex…| OS1[(OS)]
+    VM -->|HOST id,argc| Host[host.c]
+    Host --> OS[(OS)]
   end
   Policy[Policy (env/CLI)] --> VM
-  Exec --> VM
 ```
 
-## Structures clés
+## Key data structures (simplified)
 
 ```c
-typedef enum { VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_STRING } ValueType;
-
-typedef struct BcString {
-    size_t len, cap;
-    int    refcount;
-    char  *data;
-} BcString;
+typedef enum {
+  VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_STRING, VAL_BYTES
+} ValueType;
 
 typedef struct Value {
-    ValueType type;
-    union { int64_t i; double f; bool b; BcString* s; } as;
+  ValueType type;
+  union {
+    int64_t   i;
+    double    f;
+    bool      b;
+    BcString* s;
+    BcBytes*  by;
+  } as;
 } Value;
 
 struct VM {
-    const Bytecode* bc;
-    Host* host;
-    Policy* policy;
-    Value stack[BCVM_MAX_STACK];
-    int    sp;                // stack pointer
-    Value  globals[BCVM_MAX_GLOBALS];
-    const uint8_t* ip;        // instruction pointer
-    const uint8_t* code_end;  // fin du buffer code
+  const Bytecode* bc;
+  Host*   host;
+  Policy* policy;
+  Value   stack[BCVM_MAX_STACK];
+  int     sp;
+  Value   globals[BCVM_MAX_GLOBALS];
+  const uint8_t* ip;
+  const uint8_t* code_end;
 };
 ```
 
-- **Pile** bornée (`BCVM_MAX_STACK` ~ 1024).
-- **Globals** pour handles/valeurs persistantes (ex. handle de lib).
-- **`ip`** avance octet par octet (opcode + opérandes).
+Notes:
 
-## Boucle d’exécution (résumé)
+- The **stack** is bounded (`BCVM_MAX_STACK`, ~1024).
+- **Globals** are convenient for persistent handles/objects.
+- The instruction pointer (`ip`) advances byte-by-byte.
 
-1. **Fetch** de l’opcode à `ip`.
-2. **Decode** des opérandes, vérif des bornes.
-3. **Execute** : pile/globals/const‑pools, host call si `HOST`.
-4. **Erreurs** gérées via `BcErr` (voir `security_policy.md`).
+## Execution loop (overview)
 
-## Gestion de la pile
+1. Fetch opcode at `ip`.
+2. Decode operands and validate bounds.
+3. Execute: stack/global ops, const pool reads, or host call.
+4. Errors are recorded as `BcErr` and can be retrieved via `GETERR`.
 
-- `PUSH*` poussent des `Value`.
-- Binaires : pop `rhs`, puis `lhs` → push résultat.
-- `STOREG i` pop → `globals[i]`. `LOADG i` push `globals[i]`.
-- Host calls : pop `argc` args, push éventuel retour.
+## Stack model
+
+- `PUSH*` pushes a `Value`.
+- Binary ops pop `rhs` then `lhs`, then push the result.
+- `STOREG i` pops into `globals[i]`. `LOADG i` pushes `globals[i]`.
+- `HOST <id> <argc>` pops `argc` args and may push return values.
+
+## Managed memory (BYTES + MEM)
+
+BCVM provides a dedicated layer for building native-compatible layouts:
+
+- **BYTES**: immutable buffers (functional style, safe sharing)
+- **MEM handles**: pinned mutable blocks with stable addresses, tracked by the runtime
+
+See `memory_layer.md`.

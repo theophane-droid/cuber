@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>bcvm_lib | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>bcvm_lib</h1>
+  <p><code>bcvm_lib</code> est la bibliothèque C qui expose la VM + les hostcalls. Le binaire <code>mbc</code>
+est un simple runner construit par-dessus.</p>
+<p>Ce document décrit :</p>
+<ul>
+<li>l’API publique (headers dans <code>include/</code>),</li>
+<li>le modèle d’exécution (stack/value),</li>
+<li>la config (CFG), policies, nofail,</li>
+<li>options de build (Linux/Windows, libcurl statique en Release),</li>
+<li>comment embarquer <code>bcvm_lib</code> dans votre propre binaire.</li>
+</ul>
+<h2 id="api-publique">API publique</h2>
+<p>Header principal : <code>include/bcvm.h</code>.</p>
+<h3 id="charger-du-bytecode">Charger du bytecode</h3>
+<ul>
+<li><code>bool bc_load_file(const char* path, Bytecode* out);</code></li>
+<li><code>bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out);</code></li>
+<li><code>void bc_free(Bytecode* bc);</code></li>
+</ul>
+<p><code>Bytecode</code> contient les pools (ints/floats/strings) + <code>code</code>.</p>
+<h3 id="créer--exécuter-une-vm">Créer / exécuter une VM</h3>
+<ul>
+<li><code>VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);</code></li>
+<li><code>int vm_execute(VM* vm, int max_steps);</code></li>
+<li><code>void vm_destroy(VM* vm);</code></li>
+</ul>
+<p>Conventions :</p>
+<ul>
+<li><code>vm_execute</code> retourne <code>0</code> sur arrêt “normal” (HALT), <code>-1</code> sur arrêt fatal.</li>
+<li><code>max_steps == 0</code> =&gt; pas de limite.</li>
+</ul>
+<h3 id="procédures-dynamiques-imports">Procédures dynamiques (imports)</h3>
+<ul>
+<li><code>int vm_proc_import(VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);</code></li>
+</ul>
+<p>Cela ajoute/écrase une procédure (pid <code>id</code>) dans la table des procs.</p>
+<h3 id="host--policy">Host / Policy</h3>
+<ul>
+<li><code>Host* host_create(void);</code> / <code>void host_destroy(Host*);</code></li>
+<li><code>Policy* policy_default(void);</code></li>
+<li><code>Policy* policy_from_env(void);</code></li>
+<li><code>void policy_destroy(Policy*);</code></li>
+</ul>
+<p><code>policy_from_env()</code> lit les variables d’environnement (voir <code>docs/security_policy.md</code>).</p>
+<h3 id="erreurs">Erreurs</h3>
+<ul>
+<li><code>int bcvm_get_last_error(VM* vm);</code></li>
+</ul>
+<p>Le code d’erreur est un <code>BcErr</code> (voir <code>include/bcvm.h</code>).</p>
+<h2 id="types-et-stack">Types et stack</h2>
+<p>Le VM manipule des <code>Value</code> : <code>NIL</code>, <code>BOOL</code>, <code>INT</code>, <code>FLOAT</code>, <code>STRING</code>, <code>BYTES</code>.</p>
+<ul>
+<li><code>STRING</code> et <code>BYTES</code> sont refcountés (attention à <code>value_copy</code> / <code>value_free</code>).</li>
+<li>La stack VM contient au plus <code>BCVM_MAX_STACK</code> entrées.</li>
+</ul>
+<h2 id="config-store-cfg">Config store (CFG)</h2>
+<p>La VM contient un store <code>CFG</code> (cat/key en FourCC) accessible via hostcalls <code>CFG_SET/GET/...</code>.</p>
+<p>Exemples utiles :</p>
+<ul>
+<li><code>cat='VMRT' key='NOFL'</code> : active/désactive le mode <strong>nofail</strong> (continue après erreur au lieu d’arrêter).</li>
+<li><code>cat='POLY' key='NET '|'PROC'|'FS  '</code> : override policy au runtime.</li>
+</ul>
+<p>Voir <code>docs/security_policy.md</code> pour la liste complète.</p>
+<h2 id="build-linux--windows">Build (Linux / Windows)</h2>
+<h3 id="options-cmake-importantes">Options CMake importantes</h3>
+<ul>
+<li><code>-DBCVM_ENABLE_CURL=ON|OFF</code> : hostcalls HTTP via libcurl.</li>
+<li><code>-DBCVM_ENFORCE_STATIC_CURL_RELEASE=ON</code> : <strong>force</strong> un lien <strong>statique</strong> de libcurl en Release.</li>
+<li><code>-DBCVM_ENABLE_DEBUG_API=ON</code> : construit <code>bcvm_shared</code> + API debug (par défaut ON en Debug, OFF sinon).</li>
+</ul>
+<h3 id="linux--libcurl-statique-en-release">Linux : libcurl statique en Release</h3>
+<p>En Release, si <code>BCVM_ENABLE_CURL=ON</code> et <code>BCVM_ENFORCE_STATIC_CURL_RELEASE=ON</code>, CMake utilise :</p>
+<ul>
+<li><code>pkg-config --variable=libdir libcurl</code> pour trouver <code>libcurl.a</code></li>
+<li><code>pkg-config --static --libs libcurl</code> pour récupérer toutes les deps à lier statiquement.</li>
+</ul>
+<p>Si <code>libcurl.a</code> n’est pas installé : installez le paquet “static/dev” de curl.</p>
+<h3 id="windows--libcurl-statique">Windows : libcurl statique</h3>
+<p>Recommandé : vcpkg en triplet statique.</p>
+<p>Exemple (PowerShell) :</p>
+<ul>
+<li><code>vcpkg install curl:x64-windows-static</code></li>
+<li>configurez votre toolchain vcpkg et utilisez <code>-DBCVM_ENABLE_CURL=ON</code>.</li>
+</ul>
+<p>Le Release échoue volontairement si CMake ne trouve qu’une libcurl dynamique.</p>
+<h2 id="embedding-dans-votre-binaire">Embedding dans votre binaire</h2>
+<ol>
+<li>Liez <code>bcvm_lib</code> à votre projet.</li>
+<li>Construisez un <code>Host</code> et une <code>Policy</code>.</li>
+<li>Chargez un <code>Bytecode</code> et créez la VM.</li>
+<li>Lancez <code>vm_execute</code>.</li>
+</ol>
+<p>Pseudo-code :</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-c" data-lang="c"><span style="display:flex;"><span>Bytecode bc <span style="color:#f92672">=</span> {<span style="color:#ae81ff">0</span>};
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">bc_load_file</span>(<span style="color:#e6db74">&#34;prog.bc&#34;</span>, <span style="color:#f92672">&amp;</span>bc);
+</span></span><span style="display:flex;"><span>Host<span style="color:#f92672">*</span> h <span style="color:#f92672">=</span> <span style="color:#a6e22e">host_create</span>();
+</span></span><span style="display:flex;"><span>Policy<span style="color:#f92672">*</span> p <span style="color:#f92672">=</span> <span style="color:#a6e22e">policy_from_env</span>();
+</span></span><span style="display:flex;"><span>VM<span style="color:#f92672">*</span> vm <span style="color:#f92672">=</span> <span style="color:#a6e22e">vm_create</span>(<span style="color:#f92672">&amp;</span>bc, h, p);
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">vm_execute</span>(vm, <span style="color:#ae81ff">0</span>);
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">vm_destroy</span>(vm);
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">policy_destroy</span>(p);
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">host_destroy</span>(h);
+</span></span><span style="display:flex;"><span><span style="color:#a6e22e">bc_free</span>(<span style="color:#f92672">&amp;</span>bc);
+</span></span></code></pre></div>
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

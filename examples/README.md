@@ -22,6 +22,10 @@ python3 tools/bcasm.py examples/time.bcasm -o build/time.bc
 python3 tools/bcasm.py examples/echo_server_loopback.bcasm -o build/echo_server.bc
 python3 tools/bcasm.py examples/echo_client_loopback.bcasm -o build/echo_client.bc
 
+# MEM handles (scopes, stable pointers, in-place writes)
+python3 tools/bcasm.py examples/mem_handles_demo.bcasm -o build/mem_handles_demo.bc
+./build/mbc build/mem_handles_demo.bc
+
 # In one terminal:
 BCVM_ALLOW_NETWORK=1 ./build/bcvm build/echo_server.bc
 

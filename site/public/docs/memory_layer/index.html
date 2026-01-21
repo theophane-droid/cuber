@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Managed Memory Layer (BYTES &#43; MEM handles) | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>Managed Memory Layer (BYTES &#43; MEM handles)</h1>
+  <p>This layer is designed to let bytecode construct and manipulate native-compatible data layouts (structs, arrays, encoded strings) <strong>without</strong> external libraries (no libffi).</p>
+<p>It separates two concepts:</p>
+<ul>
+<li><strong>BYTES</strong>: immutable byte buffers (safe to share, functional style).</li>
+<li><strong>MEM handles</strong>: mutable pinned buffers with stable addresses (tracked pointers).</li>
+</ul>
+<p>The intended usage is:</p>
+<ul>
+<li>Use <strong>BYTES</strong> to build or transform data safely.</li>
+<li>Convert to <strong>MEM</strong> when you need a stable pointer or in-place mutation.</li>
+</ul>
+<hr>
+<h2 id="bytes-model">BYTES model</h2>
+<p><code>BYTES</code> values are VM values of type <code>VAL_BYTES</code>. They are reference-counted and may be shared internally, so the host API treats them as <strong>immutable</strong>:</p>
+<ul>
+<li>Any operation that &ldquo;modifies&rdquo; a BYTES returns a <strong>new BYTES</strong> value.</li>
+<li>This prevents surprise aliasing bugs in bytecode and is friendly to higher-level languages.</li>
+</ul>
+<h3 id="bytes-hostcalls">BYTES hostcalls</h3>
+<p>All offsets and lengths are in bytes. All numeric accessors use <strong>little-endian</strong> encoding.</p>
+<ul>
+<li>
+<p><code>BYTES_NEW(size:int) -&gt; bytes</code></p>
+<ul>
+<li>Returns a zero-initialized bytes of length <code>size</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_LEN(b:bytes) -&gt; int</code></p>
+</li>
+<li>
+<p><code>BYTES_SLICE(b:bytes, off:int, len:int) -&gt; bytes</code></p>
+<ul>
+<li>Returns a copied slice. Fails if out of range.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_RESIZE(b:bytes, new_len:int) -&gt; bytes</code></p>
+<ul>
+<li>Grows with zero-fill, shrinks by truncation.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_FILL(b:bytes, off:int, len:int, byte:int) -&gt; bytes</code></p>
+<ul>
+<li>Returns a new BYTES with the specified range filled.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_COPY(dst:bytes, dst_off:int, src:bytes, src_off:int, len:int) -&gt; bytes</code></p>
+<ul>
+<li>Returns a new BYTES: a copy of <code>dst</code> with <code>len</code> bytes overwritten from <code>src</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_CONCAT(a:bytes, b:bytes) -&gt; bytes</code></p>
+</li>
+<li>
+<p><code>BYTES_TO_HEX(b:bytes) -&gt; string</code></p>
+<ul>
+<li>Lowercase hex, no separators.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_FROM_HEX(s:string) -&gt; bytes</code></p>
+<ul>
+<li>Accepts hex digits. Ignores spaces, newlines, <code>:</code>, <code>_</code>, <code>-</code>, and an optional <code>0x</code> prefix.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_GET_LE(b:bytes, off:int, width:int) -&gt; int</code></p>
+<ul>
+<li><code>width</code> must be 1,2,4,8.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_SET_LE(b:bytes, off:int, width:int, value:int) -&gt; bytes</code></p>
+<ul>
+<li>Returns a new BYTES with the encoded integer written at <code>off</code>.</li>
+</ul>
+</li>
+</ul>
+<h3 id="bytes-helper-hostcalls">BYTES helper hostcalls</h3>
+<p>These are convenience primitives commonly needed when building higher-level languages.</p>
+<ul>
+<li><code>BYTES_EQ(a:bytes, b:bytes) -&gt; bool</code></li>
+<li><code>BYTES_CMP(a:bytes, b:bytes) -&gt; int</code> (<code>-1/0/1</code>, lexicographic)</li>
+<li><code>BYTES_FIND(hay:bytes, needle:bytes, [start:int]) -&gt; int</code> (index or <code>-1</code>)</li>
+<li><code>BYTES_FIND_BYTE(b:bytes, byte:int, [start:int]) -&gt; int</code> (index or <code>-1</code>)</li>
+<li><code>BYTES_XOR/AND/OR(a:bytes, b:bytes) -&gt; bytes</code> (requires equal lengths)</li>
+<li><code>BYTES_PACK_LE(width:int{1,2,4,8}, value:int) -&gt; bytes</code></li>
+<li><code>BYTES_APPEND_LE(b:bytes, width:int{1,2,4,8}, value:int) -&gt; bytes</code></li>
+</ul>
+<hr>
+<h2 id="mem-handles-model">MEM handles model</h2>
+<p>A <strong>MEM handle</strong> represents a pinned block of memory allocated and tracked by the host runtime.
+It is stored in a host-side table and referenced by a small integer handle ID.</p>
+<p>Key properties:</p>
+<ul>
+<li>The underlying block address is <strong>stable</strong> for its lifetime.</li>
+<li><code>MEM_SLICE</code> creates a view (offset+length) over the same underlying block.</li>
+<li>Lifetime is controlled by <strong>scopes</strong> (stack discipline) and an optional <strong>persistent</strong> flag.</li>
+</ul>
+<p>This is the building block for:</p>
+<ul>
+<li>Passing pointers to native APIs (later via your dispatcher/spoofcall layer).</li>
+<li>Building structs containing pointers to other pinned buffers.</li>
+<li>Receiving output written in-place by native code.</li>
+</ul>
+<h3 id="scopes">Scopes</h3>
+<p>The host maintains an integer <code>mem_scope</code> depth.</p>
+<ul>
+<li>
+<p><code>MEM_SCOPE_PUSH() -&gt; int</code></p>
+<ul>
+<li>Increments the scope depth and returns the new depth.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_SCOPE_POP() -&gt; int</code></p>
+<ul>
+<li>Frees all non-persistent handles created in the current depth and returns the number freed.</li>
+</ul>
+</li>
+</ul>
+<p>Scopes are meant to match high-level constructs (function frames, temporary allocations during one syscall, etc.).</p>
+<h3 id="mem-hostcalls">MEM hostcalls</h3>
+<ul>
+<li>
+<p><code>MEM_NEW(size:int) -&gt; int(handle)</code></p>
+<ul>
+<li>Allocates a zeroed block and returns a handle.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_PIN(b:bytes) -&gt; int(handle)</code></p>
+<ul>
+<li>Copies BYTES into a pinned block.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_PIN_PERSIST(b:bytes) -&gt; int(handle)</code></p>
+<ul>
+<li>Same as <code>MEM_PIN</code> but survives <code>MEM_SCOPE_POP</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_UNPIN(handle:int) -&gt; int</code></p>
+<ul>
+<li>Frees the handle immediately. Returns 1 if freed, 0 if invalid.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_PTR(handle:int) -&gt; int</code></p>
+<ul>
+<li>Returns the pointer value (<code>uintptr_t</code>) as a VM int.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_SIZE(handle:int) -&gt; int</code></p>
+<ul>
+<li>Size of the handle view (slice length).</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_SLICE(handle:int, off:int, len:int) -&gt; int(handle)</code></p>
+<ul>
+<li>Creates a new handle view over the same block. Shares the underlying block with refcounting.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_TO_BYTES(handle:int) -&gt; bytes</code></p>
+<ul>
+<li>Copies the handle view into a BYTES.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_READ(handle:int, off:int, len:int) -&gt; bytes</code></p>
+<ul>
+<li>Copies a subrange of the handle view.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_WRITE(handle:int, off:int, data:bytes) -&gt; int(written)</code></p>
+<ul>
+<li>Writes <code>len(data)</code> bytes at offset <code>off</code> into the handle view. Fails if out of range.</li>
+</ul>
+</li>
+</ul>
+<h3 id="mem-bulk-helpers">MEM bulk helpers</h3>
+<ul>
+<li>
+<p><code>MEM_FILL(handle:int, off:int, len:int, byte:int) -&gt; int(written)</code></p>
+<ul>
+<li>Equivalent to <code>memset</code> on a subrange.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_COPY(dst:int, dst_off:int, src:int, src_off:int, len:int) -&gt; int(written)</code></p>
+<ul>
+<li><code>memmove</code> between two handles.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_COMPARE(a:int, a_off:int, b:int, b_off:int, len:int) -&gt; int</code></p>
+<ul>
+<li>Returns <code>-1/0/1</code> like <code>memcmp</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>MEM_FIND_BYTE(handle:int, byte:int, [start:int]) -&gt; int</code></p>
+<ul>
+<li>Returns the first index of <code>byte</code> or <code>-1</code>.</li>
+</ul>
+</li>
+</ul>
+<h3 id="typed-accessors">Typed accessors</h3>
+<ul>
+<li><code>MEM_GET_LE(handle:int, off:int, width:int{1,2,4,8}) -&gt; int</code></li>
+<li><code>MEM_SET_LE(handle:int, off:int, width:int{1,2,4,8}, value:int) -&gt; int(1)</code></li>
+</ul>
+<h3 id="scope-utilities">Scope utilities</h3>
+<ul>
+<li><code>MEM_PROMOTE(handle:int) -&gt; int(handle)</code>
+<ul>
+<li>Moves a non-persistent handle from the current scope into the parent scope (if possible).</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2 id="encoding--casting-helpers">Encoding / casting helpers</h2>
+<p>These helpers are meant to keep bytecode small while supporting common OS ABI types.</p>
+<ul>
+<li>
+<p><code>STR_TO_CSTRZ(s:string) -&gt; bytes</code></p>
+<ul>
+<li>UTF-8 bytes terminated by <code>\0</code>.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_CSTRZ_TO_STR(b:bytes, [off:int]) -&gt; string</code></p>
+<ul>
+<li>Reads until NUL or end of buffer.</li>
+</ul>
+</li>
+<li>
+<p><code>STR_TO_UTF16LEZ(s:string) -&gt; bytes</code></p>
+<ul>
+<li>UTF-16LE with trailing <code>0x0000</code>.</li>
+<li>Surrogate pairs are generated for codepoints &gt; U+FFFF.</li>
+<li>Invalid UTF-8 sequences are replaced with U+FFFD.</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_UTF16LEZ_TO_STR(b:bytes, [off:int], [max_u16:int]) -&gt; string</code></p>
+<ul>
+<li>Decodes until <code>0x0000</code>, <code>max_u16</code> code units, or buffer end.</li>
+</ul>
+</li>
+</ul>
+<p>Additional helpers:</p>
+<ul>
+<li>
+<p><code>STR_TO_UTF8_BYTES(s:string) -&gt; bytes</code></p>
+<ul>
+<li>Raw UTF-8 bytes (no terminator).</li>
+</ul>
+</li>
+<li>
+<p><code>BYTES_UTF8_TO_STR(b:bytes, [off:int], [len:int]) -&gt; string</code></p>
+<ul>
+<li>Treats bytes as UTF-8 (no validation) and copies into a VM string.</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2 id="system-helpers">System helpers</h2>
+<ul>
+<li>
+<p><code>SYS_PTR_SIZE() -&gt; int</code></p>
+<ul>
+<li>Returns 4 or 8.</li>
+</ul>
+</li>
+<li>
+<p><code>SYS_OS_NAME() -&gt; string</code></p>
+<ul>
+<li>Returns <code>&quot;windows&quot;</code> on Windows, otherwise <code>&quot;linux&quot;</code>.</li>
+</ul>
+</li>
+</ul>
+<hr>
+<h2 id="design-constraints-and-safety-notes">Design constraints and safety notes</h2>
+<ul>
+<li><strong>No arbitrary memory access</strong>: bytecode cannot dereference arbitrary addresses. Only host-managed handles are readable/writable.</li>
+<li><strong>Stable pointers</strong>: MEM blocks are fixed-size. There is no realloc that would invalidate <code>MEM_PTR</code> results.</li>
+<li><strong>Nested pointers</strong>: to build a struct containing a pointer to another struct/buffer, allocate two MEM blocks and write <code>MEM_PTR(child)</code> into the parent.</li>
+<li><strong>Async API calls</strong>: if a native API retains a pointer after returning, the bytecode must hold the handle in a persistent scope or manually manage its lifetime.</li>
+</ul>
+<hr>
+<h2 id="example-processentry32w-packing">Example: PROCESSENTRY32W packing</h2>
+<p>See: <code>examples/processentry32w_pack.bcasm</code></p>
+<p>It demonstrates:</p>
+<ul>
+<li>choosing struct size and offsets based on <code>SYS_PTR_SIZE()</code></li>
+<li>writing fields with <code>BYTES_SET_LE</code></li>
+<li>writing a UTF-16LEZ string into <code>szExeFile[MAX_PATH]</code></li>
+<li>reading it back using <code>BYTES_UTF16LEZ_TO_STR</code></li>
+</ul>
+
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

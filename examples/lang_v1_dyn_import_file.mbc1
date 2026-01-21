@@ -1,0 +1,12 @@
+# Dynamic procedure import from a local file.
+#
+# This imports an existing .bc blob into a procedure slot, then calls it.
+
+def main():
+    # Enable filesystem at runtime (policy)
+    config.set("POLY", "FS  ", 1)
+    err = proc.import_file(200, 2, "examples/remote_add_module.bc")
+    print("import_err=", err)
+    r = callp(200, 7, 35)
+    print("result=", r)
+    return 0

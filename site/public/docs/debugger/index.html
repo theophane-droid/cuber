@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Debugger runtime (Python) | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>Debugger runtime (Python)</h1>
+  <p>Le projet inclut un débeugueur runtime : <code>tools/bcdbg_rt.py</code>.</p>
+<p>Objectifs :</p>
+<ul>
+<li>step/run sur la VM</li>
+<li>appeler des hostcalls manuellement (pour tester/diagnostiquer)</li>
+<li>dump mémoire (handles MEM)</li>
+<li>afficher en continu <code>last_error</code> VM et <code>FFI_LAST_ERR</code> (Windows: <code>GetLastError()</code>)</li>
+</ul>
+<h2 id="build-debug">Build (Debug)</h2>
+<p>Le debugger s’appuie sur une lib partagée construite uniquement en Debug : <code>bcvm_shared</code>.</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>cmake -S . -B build -DCMAKE_BUILD_TYPE<span style="color:#f92672">=</span>Debug -DBCVM_ENABLE_DEBUG_API<span style="color:#f92672">=</span>ON
+</span></span><span style="display:flex;"><span>cmake --build build -j
+</span></span></code></pre></div><h2 id="utilisation">Utilisation</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>python3 tools/bcdbg_rt.py examples/arith.bc --build-dir build
+</span></span></code></pre></div><h3 id="commandes">Commandes</h3>
+<ul>
+<li><code>:s</code> step (1 instruction)</li>
+<li><code>:r [N]</code> run (jusqu’à HALT / erreur, optionnellement N steps)</li>
+<li><code>:k [N]</code> affiche le haut de stack (N valeurs)</li>
+<li><code>:h HOSTNAME [args...]</code> appelle un hostcall (ex: <code>:h TIME_MS</code>)</li>
+<li><code>:m HANDLE OFF LEN</code> dump mémoire (<code>MEM_READ</code>) en hexdump</li>
+<li><code>:q</code> quitter</li>
+</ul>
+<p>Tout le reste est exécuté en Python (avec accès à <code>rt</code> et <code>struct(...)</code>).</p>
+<h3 id="exemples">Exemples</h3>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-text" data-lang="text"><span style="display:flex;"><span>:h TIME_MS
+</span></span><span style="display:flex;"><span>:h MEM_NEW 32
+</span></span><span style="display:flex;"><span>:m 1 0 32
+</span></span></code></pre></div><h3 id="structs-dans-le-repl">Structs (dans le REPL)</h3>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span>HDR <span style="color:#f92672">=</span> struct(<span style="color:#e6db74">&#34;&#34;&#34;
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">HDR le pack=1:
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">  magic u32
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">  ver   u16
+</span></span></span><span style="display:flex;"><span><span style="color:#e6db74">&#34;&#34;&#34;</span>)
+</span></span><span style="display:flex;"><span>h <span style="color:#f92672">=</span> HDR<span style="color:#f92672">.</span>new()
+</span></span><span style="display:flex;"><span>HDR<span style="color:#f92672">.</span>zero(h)
+</span></span><span style="display:flex;"><span>HDR<span style="color:#f92672">.</span>set(h, <span style="color:#e6db74">&#34;magic&#34;</span>, <span style="color:#ae81ff">0x41424344</span>)
+</span></span><span style="display:flex;"><span>HDR<span style="color:#f92672">.</span>get(h, <span style="color:#e6db74">&#34;magic&#34;</span>)
+</span></span><span style="display:flex;"><span>HDR<span style="color:#f92672">.</span>addr(h, <span style="color:#e6db74">&#34;magic&#34;</span>)
+</span></span></code></pre></div><h2 id="notes-windows">Notes Windows</h2>
+<p>Pour afficher <code>GetLastError()</code>, le prompt appelle <code>HOST_FFI_LAST_ERR</code>.
+Assurez-vous que la policy FFI est activée si vous l’utilisez.</p>
+
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

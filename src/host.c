@@ -5,11 +5,14 @@
 #include "policy.h"
 #include "vm_internal.h"
 #include "debug.h"
+#include "syslib.h"
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef BCVM_HAVE_CURL
 #include <curl/curl.h>
+#endif
 int push_val(struct VM *vm, struct Value v);
 Value _bc_make_bytes(const void* data, size_t len);
 Value _bc_make_string(const char* s, size_t len);
@@ -119,10 +122,45 @@ typedef struct WsEntry {
   sock_t s;
 } WsEntry;
 
+typedef struct MemBlock {
+  unsigned char* data;
+  size_t len;
+  int refcount;
+} MemBlock;
+
+typedef struct MemHandleEnt {
+  int in_use;
+  MemBlock* blk;
+  size_t off;
+  size_t len;
+  int persistent;
+  int scope;
+} MemHandleEnt;
+
+#define BCVM_MAX_MEM_HANDLES 256
+
 struct Host {
   SocketEntry sockets[BCVM_MAX_SOCKETS];
   uint64_t rng_state;
   WsEntry ws[BCVM_MAX_WS];
+
+  /* Managed memory layer */
+  int mem_scope;
+  MemHandleEnt mem[BCVM_MAX_MEM_HANDLES];
+
+  /* Dynamic FFI caches */
+  uint64_t ffi_last_err;
+  struct FfiLibEnt {
+    int in_use;
+    char* name;
+    void* h;
+  } ffi_libs[64];
+  struct FfiSymEnt {
+    int in_use;
+    uint8_t lib_idx; /* index into ffi_libs */
+    char* name;
+    void* addr;
+  } ffi_syms[256];
 };
 
 static uint64_t rng_next(Host *h) {
@@ -134,6 +172,439 @@ static uint64_t rng_next(Host *h) {
   h->rng_state = x;
   return x * 2685821657736338717ull;
 }
+
+
+/* === Managed memory & bytes helpers === */
+
+static inline int64_t v_as_i64(const Value* v, int* ok){
+  if (!v) { if(ok) *ok=0; return 0; }
+  if (v->type == VAL_INT) { if(ok) *ok=1; return v->as.i; }
+  if (v->type == VAL_BOOL) { if(ok) *ok=1; return v->as.b ? 1 : 0; }
+  if(ok) *ok=0;
+  return 0;
+}
+
+static inline int expect_int(const Value* v, int64_t* out){
+  int ok=0; int64_t x=v_as_i64(v,&ok);
+  if(!ok) return -1;
+  *out=x;
+  return 0;
+}
+
+static inline int expect_bytes(const Value* v, const BcBytes** out){
+  if(!v || v->type!=VAL_BYTES || !v->as.by) return -1;
+  *out=v->as.by;
+  return 0;
+}
+
+static inline int expect_string(const Value* v, const char** out, size_t* out_len){
+  if(!v || v->type!=VAL_STRING || !v->as.s) return -1;
+  *out=_bc_str_cstr(v->as.s);
+  if(out_len) *out_len=_bc_str_len(v->as.s);
+  return 0;
+}
+
+/* === Dynamic FFI (imports + calls) ===
+ *
+ * Minimal, dependency-free FFI layer intended for benign plugin/scripting use.
+ *
+ * Supported in this first iteration:
+ *   - dynamic symbol resolution via syslib_open/syslib_sym
+ *   - calling conventions handled by the C compiler (Win64 + SysV x86_64)
+ *   - arguments: int/bool/nil -> u64, bytes -> pointer to bytes data
+ *   - return: u64 (pushed as VAL_INT)
+ *
+ * Not supported (by design): floats, structs-by-value, varargs, callbacks.
+ */
+
+static inline void ffi_clear_os_err(Host* h){
+  (void)h;
+#ifdef _WIN32
+  SetLastError(0);
+#else
+  errno = 0;
+#endif
+}
+
+static inline void ffi_capture_os_err(Host* h){
+#ifdef _WIN32
+  h->ffi_last_err = (uint64_t)GetLastError();
+#else
+  h->ffi_last_err = (uint64_t)errno;
+#endif
+}
+
+static inline void ffi_set_err_fallback(Host* h){
+  ffi_capture_os_err(h);
+  if (h->ffi_last_err == 0) h->ffi_last_err = 1;
+}
+
+static int ffi_find_lib(Host* h, const char* name){
+  for(int i=0;i<64;i++){
+    if(h->ffi_libs[i].in_use && h->ffi_libs[i].name && strcmp(h->ffi_libs[i].name, name)==0)
+      return i;
+  }
+  return -1;
+}
+
+static int ffi_open_lib(Host* h, const char* name){
+  int idx = ffi_find_lib(h, name);
+  if(idx >= 0) return idx;
+  for(int i=0;i<64;i++){
+    if(!h->ffi_libs[i].in_use){
+      void* lh = syslib_open(name);
+      if(!lh){ ffi_set_err_fallback(h); return -1; }
+      h->ffi_libs[i].in_use = 1;
+      h->ffi_libs[i].name = strdup(name);
+      h->ffi_libs[i].h = lh;
+      h->ffi_last_err = 0;
+      return i;
+    }
+  }
+  h->ffi_last_err = 2; /* table full */
+  return -1;
+}
+
+static int ffi_find_sym(Host* h, int lib_idx, const char* name){
+  for(int i=0;i<256;i++){
+    if(h->ffi_syms[i].in_use && h->ffi_syms[i].lib_idx == (uint8_t)lib_idx && h->ffi_syms[i].name && strcmp(h->ffi_syms[i].name,name)==0)
+      return i;
+  }
+  return -1;
+}
+
+static int ffi_resolve_sym(Host* h, int lib_idx, const char* name){
+  int sidx = ffi_find_sym(h, lib_idx, name);
+  if(sidx >= 0) return sidx;
+  if(lib_idx < 0 || lib_idx >= 64 || !h->ffi_libs[lib_idx].in_use) { h->ffi_last_err = 3; return -1; }
+  void* addr = syslib_sym(h->ffi_libs[lib_idx].h, name);
+  if(!addr){ ffi_set_err_fallback(h); return -1; }
+  for(int i=0;i<256;i++){
+    if(!h->ffi_syms[i].in_use){
+      h->ffi_syms[i].in_use = 1;
+      h->ffi_syms[i].lib_idx = (uint8_t)lib_idx;
+      h->ffi_syms[i].name = strdup(name);
+      h->ffi_syms[i].addr = addr;
+      h->ffi_last_err = 0;
+      return i;
+    }
+  }
+  h->ffi_last_err = 4; /* table full */
+  return -1;
+}
+
+static uint64_t ffi_call_u64(void* fn, const uint64_t* argv, int n){
+  switch(n){
+    case 0: return ((uint64_t(*)(void))fn)();
+    case 1: return ((uint64_t(*)(uint64_t))fn)(argv[0]);
+    case 2: return ((uint64_t(*)(uint64_t,uint64_t))fn)(argv[0],argv[1]);
+    case 3: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2]);
+    case 4: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3]);
+    case 5: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4]);
+    case 6: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5]);
+    case 7: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6]);
+    case 8: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7]);
+    case 9: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]);
+    case 10: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8],argv[9]);
+    default: return 0;
+  }
+}
+
+static int host_ffi_import(struct VM* vm, int argc, Value* args){
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+#if UINTPTR_MAX != 0xFFFFFFFFFFFFFFFFull
+  /* This minimal FFI implementation is only supported on 64-bit builds.
+     (32-bit calling conventions/widths are not handled here.) */
+  if (vm->host) vm->host->ffi_last_err = 5;
+  return -1;
+#endif
+  const char* lib=NULL; const char* sym=NULL;
+  if(argc!=2 || expect_string(&args[0],&lib,NULL)!=0 || expect_string(&args[1],&sym,NULL)!=0) return -1;
+  Host* h = vm->host;
+  if(!h) return -1;
+  h->ffi_last_err = 0;
+  int lidx = ffi_open_lib(h, lib);
+  if(lidx < 0) return -1;
+  int sidx = ffi_resolve_sym(h, lidx, sym);
+  if(sidx < 0) return -1;
+  return push_val(vm, _bc_make_int((int64_t)(sidx+1)));
+}
+
+static int host_ffi_call(struct VM* vm, int argc, Value* args){
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+#if UINTPTR_MAX != 0xFFFFFFFFFFFFFFFFull
+  if (vm->host) vm->host->ffi_last_err = 5;
+  return -1;
+#endif
+  if(argc < 1) return -1;
+  int64_t hnd=0; if(expect_int(&args[0],&hnd)!=0) return -1;
+  int sidx = (int)hnd - 1;
+  Host* h = vm->host;
+  if(!h || sidx < 0 || sidx >= 256 || !h->ffi_syms[sidx].in_use || !h->ffi_syms[sidx].addr) return -1;
+  int n = argc - 1;
+  if(n > 10) return -1;
+  uint64_t argv[10] = {0};
+  for(int i=0;i<n;i++){
+    Value* v = &args[i+1];
+    if(v->type == VAL_INT) argv[i] = (uint64_t)(uint64_t)v->as.i;
+    else if(v->type == VAL_BOOL) argv[i] = v->as.b ? 1u : 0u;
+    else if(v->type == VAL_NIL) argv[i] = 0;
+    else if(v->type == VAL_BYTES && v->as.by) argv[i] = (uint64_t)(uintptr_t)_bc_bytes_data(v->as.by);
+    else return -1;
+  }
+  h->ffi_last_err = 0;
+  ffi_clear_os_err(h);
+  uint64_t r = ffi_call_u64(h->ffi_syms[sidx].addr, argv, n);
+  ffi_capture_os_err(h);
+  return push_val(vm, _bc_make_int((int64_t)r));
+}
+
+static int host_ffi_last_err(struct VM* vm, int argc, Value* args){
+  (void)args;
+  if(argc!=0) return -1;
+  Host* h = vm->host;
+  if(!h) return -1;
+  return push_val(vm, _bc_make_int((int64_t)h->ffi_last_err));
+}
+
+static int host_ffi_clear_err(struct VM* vm, int argc, Value* args){
+  (void)args;
+  if(argc!=0) return -1;
+  Host* h = vm->host;
+  if(!h) return -1;
+  h->ffi_last_err = 0;
+  ffi_clear_os_err(h);
+  return push_val(vm, _bc_make_int(0));
+}
+
+static int host_ffi_close_lib(struct VM* vm, int argc, Value* args){
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+  const char* lib=NULL; if(argc!=1 || expect_string(&args[0],&lib,NULL)!=0) return -1;
+  Host* h = vm->host;
+  if(!h) return -1;
+  int idx = ffi_find_lib(h, lib);
+  if(idx < 0) return push_val(vm, _bc_make_int(0));
+  /* invalidate symbols */
+  for(int i=0;i<256;i++){
+    if(h->ffi_syms[i].in_use && h->ffi_syms[i].lib_idx == (uint8_t)idx){
+      h->ffi_syms[i].in_use = 0;
+      if(h->ffi_syms[i].name) free(h->ffi_syms[i].name);
+      memset(&h->ffi_syms[i],0,sizeof(h->ffi_syms[i]));
+    }
+  }
+  syslib_close(h->ffi_libs[idx].h);
+  if(h->ffi_libs[idx].name) free(h->ffi_libs[idx].name);
+  memset(&h->ffi_libs[idx],0,sizeof(h->ffi_libs[idx]));
+  h->ffi_last_err = 0;
+  return push_val(vm, _bc_make_int(1));
+}
+
+static uint64_t load_le(const unsigned char* p, int width){
+  uint64_t r=0;
+  for(int i=0;i<width;i++) r |= ((uint64_t)p[i]) << (8*i);
+  return r;
+}
+static void store_le(unsigned char* p, int width, uint64_t v){
+  for(int i=0;i<width;i++) p[i] = (unsigned char)((v >> (8*i)) & 0xFF);
+}
+static int valid_width(int64_t w){
+  return (w==1||w==2||w==4||w==8);
+}
+
+static int mem_alloc_slot(Host* h){
+  for(int i=0;i<BCVM_MAX_MEM_HANDLES;i++){
+    if(!h->mem[i].in_use){
+      memset(&h->mem[i],0,sizeof(h->mem[i]));
+      h->mem[i].in_use=1;
+      return i+1; /* handle */
+    }
+  }
+  return 0;
+}
+
+static MemHandleEnt* mem_get_ent(Host* h, int handle){
+  if(handle<=0||handle>BCVM_MAX_MEM_HANDLES) return NULL;
+  MemHandleEnt* e=&h->mem[handle-1];
+  if(!e->in_use) return NULL;
+  return e;
+}
+
+static void memblock_incref(MemBlock* b){ if(b) b->refcount++; }
+static void memblock_decref(MemBlock* b){
+  if(!b) return;
+  if(--b->refcount<=0){
+    free(b->data);
+    free(b);
+  }
+}
+
+static int mem_free_handle(Host* h, int handle){
+  MemHandleEnt* e=mem_get_ent(h,handle);
+  if(!e) return 0;
+  memblock_decref(e->blk);
+  memset(e,0,sizeof(*e));
+  return 1;
+}
+
+static MemBlock* memblock_new(size_t len){
+  MemBlock* b=(MemBlock*)calloc(1,sizeof(MemBlock));
+  if(!b) return NULL;
+  b->len=len;
+  b->refcount=1;
+  b->data=(unsigned char*)calloc(len?len:1,1);
+  if(!b->data){ free(b); return NULL; }
+  return b;
+}
+
+/* ---- Hex helpers ---- */
+static int hex_val(int c){
+  if(c>='0'&&c<='9') return c-'0';
+  if(c>='a'&&c<='f') return 10+(c-'a');
+  if(c>='A'&&c<='F') return 10+(c-'A');
+  return -1;
+}
+
+static Value bytes_clone_and_mutate(const BcBytes* b, size_t new_len){
+  size_t old = b ? _bc_bytes_len(b) : 0;
+  size_t n = new_len;
+  unsigned char* tmp = (unsigned char*)calloc(n?n:1,1);
+  if(tmp && b && old){
+    size_t c = old < n ? old : n;
+    memcpy(tmp, _bc_bytes_data(b), c);
+  }
+  Value v = _bc_make_bytes(tmp, n);
+  free(tmp);
+  return v;
+}
+
+/* ---- UTF conversions (UTF-8 <-> UTF-16LE) ---- */
+static int utf8_decode_one(const unsigned char* s, size_t n, size_t* adv, uint32_t* cp){
+  if(!n) return -1;
+  unsigned char c=s[0];
+  if(c<0x80){ *cp=c; *adv=1; return 0; }
+  if((c&0xE0)==0xC0){
+    if(n<2) return -1;
+    unsigned char c1=s[1];
+    if((c1&0xC0)!=0x80) return -1;
+    uint32_t v=((c&0x1F)<<6)|(c1&0x3F);
+    if(v<0x80) return -1; /* overlong */
+    *cp=v; *adv=2; return 0;
+  }
+  if((c&0xF0)==0xE0){
+    if(n<3) return -1;
+    unsigned char c1=s[1], c2=s[2];
+    if((c1&0xC0)!=0x80||(c2&0xC0)!=0x80) return -1;
+    uint32_t v=((c&0x0F)<<12)|((c1&0x3F)<<6)|(c2&0x3F);
+    if(v<0x800) return -1;
+    if(v>=0xD800 && v<=0xDFFF) return -1;
+    *cp=v; *adv=3; return 0;
+  }
+  if((c&0xF8)==0xF0){
+    if(n<4) return -1;
+    unsigned char c1=s[1], c2=s[2], c3=s[3];
+    if((c1&0xC0)!=0x80||(c2&0xC0)!=0x80||(c3&0xC0)!=0x80) return -1;
+    uint32_t v=((c&0x07)<<18)|((c1&0x3F)<<12)|((c2&0x3F)<<6)|(c3&0x3F);
+    if(v<0x10000 || v>0x10FFFF) return -1;
+    *cp=v; *adv=4; return 0;
+  }
+  return -1;
+}
+
+static void utf8_append(char** buf, size_t* len, size_t* cap, uint32_t cp){
+  unsigned char out[4];
+  size_t n=0;
+  if(cp<=0x7F){ out[0]=cp; n=1; }
+  else if(cp<=0x7FF){ out[0]=0xC0|((cp>>6)&0x1F); out[1]=0x80|(cp&0x3F); n=2; }
+  else if(cp<=0xFFFF){ out[0]=0xE0|((cp>>12)&0x0F); out[1]=0x80|((cp>>6)&0x3F); out[2]=0x80|(cp&0x3F); n=3; }
+  else { out[0]=0xF0|((cp>>18)&0x07); out[1]=0x80|((cp>>12)&0x3F); out[2]=0x80|((cp>>6)&0x3F); out[3]=0x80|(cp&0x3F); n=4; }
+  if(*len + n + 1 > *cap){
+    size_t ncap = (*cap?*cap:64);
+    while(*len + n + 1 > ncap) ncap*=2;
+    *buf = (char*)realloc(*buf, ncap);
+    *cap = ncap;
+  }
+  memcpy(*buf + *len, out, n);
+  *len += n;
+  (*buf)[*len] = '\0';
+}
+
+static Value utf8_to_utf16lez(const char* in, size_t in_len){
+  const unsigned char* s=(const unsigned char*)in;
+  size_t i=0;
+  /* worst case: 2 u16 per codepoint + null */
+  size_t cap_u16 = in_len + 2;
+  unsigned char* out=(unsigned char*)calloc(cap_u16*2,1);
+  size_t out_u16=0;
+  while(i<in_len){
+    size_t adv=0; uint32_t cp=0;
+    if(utf8_decode_one(s+i, in_len-i, &adv, &cp)!=0){
+      cp=0xFFFD; adv=1;
+    }
+    i += adv;
+    if(cp<=0xFFFF){
+      uint16_t w=(uint16_t)cp;
+      out[out_u16*2+0]=(unsigned char)(w & 0xFF);
+      out[out_u16*2+1]=(unsigned char)((w>>8)&0xFF);
+      out_u16++;
+    } else {
+      cp -= 0x10000;
+      uint16_t hi = 0xD800 | ((cp>>10)&0x3FF);
+      uint16_t lo = 0xDC00 | (cp & 0x3FF);
+      out[out_u16*2+0]=(unsigned char)(hi & 0xFF);
+      out[out_u16*2+1]=(unsigned char)((hi>>8)&0xFF);
+      out_u16++;
+      out[out_u16*2+0]=(unsigned char)(lo & 0xFF);
+      out[out_u16*2+1]=(unsigned char)((lo>>8)&0xFF);
+      out_u16++;
+    }
+    if((out_u16+2)*2 > cap_u16*2){
+      cap_u16 *= 2;
+      out = (unsigned char*)realloc(out, cap_u16*2);
+    }
+  }
+  /* null-terminate */
+  out[out_u16*2+0]=0; out[out_u16*2+1]=0;
+  Value v = _bc_make_bytes(out, (out_u16+1)*2);
+  free(out);
+  return v;
+}
+
+static Value utf16lez_to_utf8(const unsigned char* in, size_t in_len, size_t max_u16){
+  size_t n_u16 = in_len/2;
+  if(max_u16 && max_u16 < n_u16) n_u16 = max_u16;
+  char* buf=NULL; size_t len=0, cap=0;
+  size_t i=0;
+  while(i<n_u16){
+    uint16_t w = (uint16_t)(in[i*2] | (in[i*2+1]<<8));
+    if(w==0) break;
+    uint32_t cp=w;
+    if(w>=0xD800 && w<=0xDBFF){
+      if(i+1<n_u16){
+        uint16_t w2=(uint16_t)(in[(i+1)*2] | (in[(i+1)*2+1]<<8));
+        if(w2>=0xDC00 && w2<=0xDFFF){
+          cp = 0x10000 + (((w-0xD800)<<10) | (w2-0xDC00));
+          i += 2;
+          utf8_append(&buf,&len,&cap,cp);
+          continue;
+        }
+      }
+      cp = 0xFFFD;
+    } else if(w>=0xDC00 && w<=0xDFFF){
+      cp = 0xFFFD;
+    }
+    i += 1;
+    utf8_append(&buf,&len,&cap,cp);
+  }
+  if(!buf){
+    return _bc_make_string("",0);
+  }
+  Value v=_bc_make_string(buf,len);
+  free(buf);
+  return v;
+}
+
+#ifdef BCVM_HAVE_CURL
+
 typedef struct HttpBuf {
   unsigned char *data;
   size_t len;
@@ -236,6 +707,8 @@ static int http_simple_request(const char *method,
   return 0;
 }
 
+#endif /* BCVM_HAVE_CURL */
+
 
 static int host_random_int(struct VM *vm, int argc, struct Value *args) {
   if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
@@ -260,6 +733,546 @@ static int host_random_f01(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, _bc_make_float(d));
 }
 
+
+
+/* === Hostcalls: BYTES / MEM / UTF / SYS === */
+
+static int host_bytes_new(struct VM* vm, int argc, Value* args){
+  int64_t sz=0; if(argc!=1||expect_int(&args[0],&sz)!=0||sz<0) return -1;
+  Value v = _bc_make_bytes(NULL,(size_t)sz);
+  return push_val(vm,v);
+}
+
+static int host_bytes_len(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; if(argc!=1||expect_bytes(&args[0],&b)!=0) return -1;
+  return push_val(vm,_bc_make_int((int64_t)_bc_bytes_len(b)));
+}
+
+static int host_bytes_slice(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0,len=0;
+  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
+  if(off<0||len<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off>bl) return -1;
+  if((size_t)off+(size_t)len>bl) return -1;
+  Value v=_bc_make_bytes(_bc_bytes_data(b)+off,(size_t)len);
+  return push_val(vm,v);
+}
+
+static int host_bytes_resize(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t newlen=0;
+  if(argc!=2||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&newlen)!=0||newlen<0) return -1;
+  Value v = bytes_clone_and_mutate(b,(size_t)newlen);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  return push_val(vm,v);
+}
+
+static int host_bytes_fill(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0,len=0,bytev=0;
+  if(argc!=4||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0||expect_int(&args[3],&bytev)!=0) return -1;
+  if(off<0||len<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off+(size_t)len>bl) return -1;
+  Value v=bytes_clone_and_mutate(b,bl);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  memset(v.as.by->data+off,(unsigned char)(bytev&0xFF),(size_t)len);
+  return push_val(vm,v);
+}
+
+static int host_bytes_copy(struct VM* vm, int argc, Value* args){
+  const BcBytes* dst=NULL; const BcBytes* src=NULL; int64_t dst_off=0,src_off=0,len=0;
+  if(argc!=5||expect_bytes(&args[0],&dst)!=0||expect_int(&args[1],&dst_off)!=0||expect_bytes(&args[2],&src)!=0||expect_int(&args[3],&src_off)!=0||expect_int(&args[4],&len)!=0) return -1;
+  if(dst_off<0||src_off<0||len<0) return -1;
+  size_t dl=_bc_bytes_len(dst), sl=_bc_bytes_len(src);
+  if((size_t)dst_off+(size_t)len>dl) return -1;
+  if((size_t)src_off+(size_t)len>sl) return -1;
+  Value v=bytes_clone_and_mutate(dst,dl);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  memcpy(v.as.by->data+dst_off,_bc_bytes_data(src)+src_off,(size_t)len);
+  return push_val(vm,v);
+}
+
+static int host_bytes_concat(struct VM* vm, int argc, Value* args){
+  const BcBytes* a=NULL; const BcBytes* b=NULL;
+  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  BcBytes* r=_bc_bytes_concat(a,b);
+  if(!r) return -1;
+  Value v; v.type=VAL_BYTES; v.as.by=r;
+  return push_val(vm,v);
+}
+
+static int host_bytes_to_hex(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; if(argc!=1||expect_bytes(&args[0],&b)!=0) return -1;
+  size_t n=_bc_bytes_len(b);
+  const unsigned char* p=_bc_bytes_data(b);
+  static const char* H="0123456789abcdef";
+  char* out=(char*)malloc(n*2+1);
+  if(!out) return -1;
+  for(size_t i=0;i<n;i++){
+    out[i*2]=H[(p[i]>>4)&0xF];
+    out[i*2+1]=H[p[i]&0xF];
+  }
+  out[n*2]='\0';
+  Value v=_bc_make_string(out,n*2);
+  free(out);
+  return push_val(vm,v);
+}
+
+static int host_bytes_from_hex(struct VM* vm, int argc, Value* args){
+  const char* s=NULL; size_t sl=0;
+  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  unsigned char* out=(unsigned char*)malloc(sl/2+1);
+  if(!out) return -1;
+  size_t oi=0; int hi=-1;
+  for(size_t i=0;i<sl;i++){
+    int c=(unsigned char)s[i];
+    if(c==' '||c=='\n'||c=='\r'||c=='\t'||c==':'||c=='_'||c=='-') continue;
+    if(c=='0' && i+1<sl && (s[i+1]=='x'||s[i+1]=='X')){ i++; continue; }
+    int v=hex_val(c);
+    if(v<0){ free(out); return -1; }
+    if(hi<0) hi=v;
+    else { out[oi++]=(unsigned char)((hi<<4)|v); hi=-1; }
+  }
+  if(hi>=0){ free(out); return -1; }
+  Value v=_bc_make_bytes(out,oi);
+  free(out);
+  return push_val(vm,v);
+}
+
+static int host_bytes_get_le(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0,w=0;
+  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0) return -1;
+  if(off<0||!valid_width(w)) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off+(size_t)w>bl) return -1;
+  uint64_t r=load_le(_bc_bytes_data(b)+off,(int)w);
+  return push_val(vm,_bc_make_int((int64_t)r));
+}
+
+static int host_bytes_set_le(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0,w=0,val=0;
+  if(argc!=4||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0||expect_int(&args[3],&val)!=0) return -1;
+  if(off<0||!valid_width(w)) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off+(size_t)w>bl) return -1;
+  Value v=bytes_clone_and_mutate(b,bl);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  store_le(v.as.by->data+off,(int)w,(uint64_t)val);
+  return push_val(vm,v);
+}
+
+/* ---- BYTES helpers (comparison/search/bitwise/packing) ---- */
+
+static int host_bytes_eq(struct VM* vm, int argc, Value* args){
+  const BcBytes* a=NULL; const BcBytes* b=NULL;
+  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
+  if(al!=bl) return push_val(vm,_bc_make_bool_false());
+  if(al==0) return push_val(vm,_bc_make_bool_true());
+  int eq = memcmp(_bc_bytes_data(a), _bc_bytes_data(b), al)==0;
+  return push_val(vm, eq ? _bc_make_bool_true() : _bc_make_bool_false());
+}
+
+static int host_bytes_cmp(struct VM* vm, int argc, Value* args){
+  const BcBytes* a=NULL; const BcBytes* b=NULL;
+  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
+  size_t n = al<bl?al:bl;
+  int c = (n==0)?0:memcmp(_bc_bytes_data(a), _bc_bytes_data(b), n);
+  int64_t out = 0;
+  if(c<0) out=-1;
+  else if(c>0) out=1;
+  else if(al<bl) out=-1;
+  else if(al>bl) out=1;
+  return push_val(vm,_bc_make_int(out));
+}
+
+static int host_bytes_find(struct VM* vm, int argc, Value* args){
+  const BcBytes* hay=NULL; const BcBytes* ndl=NULL; int64_t start=0;
+  if(argc!=2 && argc!=3) return -1;
+  if(expect_bytes(&args[0],&hay)!=0||expect_bytes(&args[1],&ndl)!=0) return -1;
+  if(argc==3 && expect_int(&args[2],&start)!=0) return -1;
+  if(start<0) return -1;
+  size_t hl=_bc_bytes_len(hay), nl=_bc_bytes_len(ndl);
+  if((size_t)start>hl) return push_val(vm,_bc_make_int(-1));
+  if(nl==0) return push_val(vm,_bc_make_int(start));
+  if(nl>hl-(size_t)start) return push_val(vm,_bc_make_int(-1));
+  const unsigned char* hp=_bc_bytes_data(hay);
+  const unsigned char* np=_bc_bytes_data(ndl);
+  for(size_t i=(size_t)start; i+nl<=hl; i++){
+    if(hp[i]==np[0] && memcmp(hp+i,np,nl)==0) return push_val(vm,_bc_make_int((int64_t)i));
+  }
+  return push_val(vm,_bc_make_int(-1));
+}
+
+static int host_bytes_find_byte(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t bytev=0, start=0;
+  if(argc!=2 && argc!=3) return -1;
+  if(expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&bytev)!=0) return -1;
+  if(argc==3 && expect_int(&args[2],&start)!=0) return -1;
+  if(start<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)start>bl) return push_val(vm,_bc_make_int(-1));
+  unsigned char needle=(unsigned char)(bytev&0xFF);
+  const unsigned char* p=_bc_bytes_data(b);
+  for(size_t i=(size_t)start;i<bl;i++){
+    if(p[i]==needle) return push_val(vm,_bc_make_int((int64_t)i));
+  }
+  return push_val(vm,_bc_make_int(-1));
+}
+
+static int bytes_bitwise_binop(struct VM* vm, int argc, Value* args, int op){
+  const BcBytes* a=NULL; const BcBytes* b=NULL;
+  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
+  if(al!=bl) return -1;
+  Value v=_bc_make_bytes(NULL,al);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  const unsigned char* ap=_bc_bytes_data(a);
+  const unsigned char* bp=_bc_bytes_data(b);
+  unsigned char* rp=v.as.by->data;
+  for(size_t i=0;i<al;i++){
+    unsigned char x=ap[i], y=bp[i];
+    switch(op){
+      case 0: rp[i]=(unsigned char)(x^y); break;
+      case 1: rp[i]=(unsigned char)(x&y); break;
+      case 2: rp[i]=(unsigned char)(x|y); break;
+      default: return -1;
+    }
+  }
+  return push_val(vm,v);
+}
+
+static int host_bytes_xor(struct VM* vm, int argc, Value* args){ return bytes_bitwise_binop(vm,argc,args,0); }
+static int host_bytes_and(struct VM* vm, int argc, Value* args){ return bytes_bitwise_binop(vm,argc,args,1); }
+static int host_bytes_or (struct VM* vm, int argc, Value* args){ return bytes_bitwise_binop(vm,argc,args,2); }
+
+static int host_bytes_pack_le(struct VM* vm, int argc, Value* args){
+  int64_t w=0,val=0;
+  if(argc!=2||expect_int(&args[0],&w)!=0||expect_int(&args[1],&val)!=0) return -1;
+  if(!valid_width(w)) return -1;
+  Value v=_bc_make_bytes(NULL,(size_t)w);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  store_le(v.as.by->data,(int)w,(uint64_t)val);
+  return push_val(vm,v);
+}
+
+static int host_bytes_append_le(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t w=0,val=0;
+  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&w)!=0||expect_int(&args[2],&val)!=0) return -1;
+  if(!valid_width(w)) return -1;
+  size_t bl=_bc_bytes_len(b);
+  Value v=bytes_clone_and_mutate(b, bl + (size_t)w);
+  if(v.type!=VAL_BYTES||!v.as.by) return -1;
+  store_le(v.as.by->data + bl, (int)w, (uint64_t)val);
+  return push_val(vm,v);
+}
+
+/* ---- MEM (handles) ---- */
+
+static int host_mem_scope_push(struct VM* vm, Host* h, int argc, Value* args){
+  (void)vm; (void)args; if(argc!=0) return -1;
+  h->mem_scope++;
+  return push_val(vm,_bc_make_int(h->mem_scope));
+}
+
+static int host_mem_scope_pop(struct VM* vm, Host* h, int argc, Value* args){
+  (void)args; if(argc!=0) return -1;
+  int freed=0;
+  for(int i=0;i<BCVM_MAX_MEM_HANDLES;i++){
+    MemHandleEnt* e=&h->mem[i];
+    if(e->in_use && !e->persistent && e->scope==h->mem_scope){
+      freed += mem_free_handle(h,i+1);
+    }
+  }
+  if(h->mem_scope>0) h->mem_scope--;
+  return push_val(vm,_bc_make_int(freed));
+}
+
+static int host_mem_new(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t sz=0; if(argc!=1||expect_int(&args[0],&sz)!=0||sz<0) return -1;
+  MemBlock* b=memblock_new((size_t)sz);
+  if(!b) return -1;
+  int handle=mem_alloc_slot(h);
+  if(!handle){ memblock_decref(b); return -1; }
+  MemHandleEnt* e=mem_get_ent(h,handle);
+  e->blk=b; e->off=0; e->len=b->len; e->persistent=0; e->scope=h->mem_scope;
+  return push_val(vm,_bc_make_int(handle));
+}
+
+static int host_mem_pin_common(struct VM* vm, Host* h, int argc, Value* args, int persistent){
+  const BcBytes* by=NULL; if(argc!=1||expect_bytes(&args[0],&by)!=0) return -1;
+  size_t n=_bc_bytes_len(by);
+  MemBlock* b=memblock_new(n);
+  if(!b) return -1;
+  if(n) memcpy(b->data,_bc_bytes_data(by),n);
+  int handle=mem_alloc_slot(h);
+  if(!handle){ memblock_decref(b); return -1; }
+  MemHandleEnt* e=mem_get_ent(h,handle);
+  e->blk=b; e->off=0; e->len=n; e->persistent=persistent; e->scope=h->mem_scope;
+  return push_val(vm,_bc_make_int(handle));
+}
+
+static int host_mem_pin(struct VM* vm, Host* h, int argc, Value* args){
+  return host_mem_pin_common(vm,h,argc,args,0);
+}
+static int host_mem_pin_persist(struct VM* vm, Host* h, int argc, Value* args){
+  return host_mem_pin_common(vm,h,argc,args,1);
+}
+
+static int host_mem_unpin(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int freed=mem_free_handle(h,(int)handle);
+  return push_val(vm,_bc_make_int(freed));
+}
+
+static int host_mem_ptr(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  uintptr_t p=(uintptr_t)(e->blk->data + e->off);
+  return push_val(vm,_bc_make_int((int64_t)p));
+}
+
+static int host_mem_size(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e) return -1;
+  return push_val(vm,_bc_make_int((int64_t)e->len));
+}
+
+static int host_mem_slice(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0, len=0;
+  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
+  if(off<0||len<0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)off+(size_t)len>e->len) return -1;
+  int nh=mem_alloc_slot(h);
+  if(!nh) return -1;
+  MemHandleEnt* ne=mem_get_ent(h,nh);
+  ne->blk=e->blk; memblock_incref(ne->blk);
+  ne->off=e->off+(size_t)off; ne->len=(size_t)len;
+  ne->persistent=e->persistent; ne->scope=e->scope;
+  return push_val(vm,_bc_make_int(nh));
+}
+
+static int host_mem_to_bytes(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  Value v=_bc_make_bytes(e->blk->data+e->off,e->len);
+  return push_val(vm,v);
+}
+
+static int host_mem_read(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0, len=0;
+  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
+  if(off<0||len<0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)off+(size_t)len>e->len) return -1;
+  Value v=_bc_make_bytes(e->blk->data+e->off+(size_t)off,(size_t)len);
+  return push_val(vm,v);
+}
+
+static int host_mem_write(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0; const BcBytes* by=NULL;
+  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_bytes(&args[2],&by)!=0) return -1;
+  if(off<0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  size_t n=_bc_bytes_len(by);
+  if((size_t)off+n>e->len) return -1;
+  if(n) memcpy(e->blk->data+e->off+(size_t)off,_bc_bytes_data(by),n);
+  return push_val(vm,_bc_make_int((int64_t)n));
+}
+
+static int host_mem_get_le(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0,w=0;
+  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0) return -1;
+  if(off<0||!valid_width(w)) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)off+(size_t)w>e->len) return -1;
+  uint64_t r=load_le(e->blk->data+e->off+(size_t)off,(int)w);
+  return push_val(vm,_bc_make_int((int64_t)r));
+}
+
+static int host_mem_set_le(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0,w=0,val=0;
+  if(argc!=4||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0||expect_int(&args[3],&val)!=0) return -1;
+  if(off<0||!valid_width(w)) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)off+(size_t)w>e->len) return -1;
+  store_le(e->blk->data+e->off+(size_t)off,(int)w,(uint64_t)val);
+  return push_val(vm,_bc_make_int(1));
+}
+
+static int host_mem_promote(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e) return -1;
+  if(e->scope>0) e->scope--;
+  return push_val(vm,_bc_make_int((int64_t)handle));
+}
+
+/* ---- MEM helpers (bulk ops) ---- */
+
+static int host_mem_fill(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, off=0, len=0, bytev=0;
+  if(argc!=4||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0||expect_int(&args[3],&bytev)!=0) return -1;
+  if(off<0||len<0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)off+(size_t)len>e->len) return -1;
+  memset(e->blk->data+e->off+(size_t)off,(unsigned char)(bytev&0xFF),(size_t)len);
+  return push_val(vm,_bc_make_int(len));
+}
+
+static int host_mem_copy(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t dst=0,dst_off=0,src=0,src_off=0,len=0;
+  if(argc!=5||expect_int(&args[0],&dst)!=0||expect_int(&args[1],&dst_off)!=0||expect_int(&args[2],&src)!=0||expect_int(&args[3],&src_off)!=0||expect_int(&args[4],&len)!=0) return -1;
+  if(dst_off<0||src_off<0||len<0) return -1;
+  MemHandleEnt* de=mem_get_ent(h,(int)dst);
+  MemHandleEnt* se=mem_get_ent(h,(int)src);
+  if(!de||!de->blk||!se||!se->blk) return -1;
+  if((size_t)dst_off+(size_t)len>de->len) return -1;
+  if((size_t)src_off+(size_t)len>se->len) return -1;
+  memmove(de->blk->data+de->off+(size_t)dst_off,
+          se->blk->data+se->off+(size_t)src_off,
+          (size_t)len);
+  return push_val(vm,_bc_make_int(len));
+}
+
+static int host_mem_compare(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t a=0,a_off=0,b=0,b_off=0,len=0;
+  if(argc!=5||expect_int(&args[0],&a)!=0||expect_int(&args[1],&a_off)!=0||expect_int(&args[2],&b)!=0||expect_int(&args[3],&b_off)!=0||expect_int(&args[4],&len)!=0) return -1;
+  if(a_off<0||b_off<0||len<0) return -1;
+  MemHandleEnt* ae=mem_get_ent(h,(int)a);
+  MemHandleEnt* be=mem_get_ent(h,(int)b);
+  if(!ae||!ae->blk||!be||!be->blk) return -1;
+  if((size_t)a_off+(size_t)len>ae->len) return -1;
+  if((size_t)b_off+(size_t)len>be->len) return -1;
+  const unsigned char* ap=ae->blk->data+ae->off+(size_t)a_off;
+  const unsigned char* bp=be->blk->data+be->off+(size_t)b_off;
+  int c = (len==0)?0:memcmp(ap,bp,(size_t)len);
+  int64_t out = (c<0)?-1:(c>0)?1:0;
+  return push_val(vm,_bc_make_int(out));
+}
+
+static int host_mem_find_byte(struct VM* vm, Host* h, int argc, Value* args){
+  int64_t handle=0, bytev=0, start=0;
+  if(argc!=2 && argc!=3) return -1;
+  if(expect_int(&args[0],&handle)!=0||expect_int(&args[1],&bytev)!=0) return -1;
+  if(argc==3 && expect_int(&args[2],&start)!=0) return -1;
+  if(start<0) return -1;
+  MemHandleEnt* e=mem_get_ent(h,(int)handle);
+  if(!e||!e->blk) return -1;
+  if((size_t)start>e->len) return push_val(vm,_bc_make_int(-1));
+  unsigned char needle=(unsigned char)(bytev&0xFF);
+  const unsigned char* p=e->blk->data+e->off;
+  for(size_t i=(size_t)start;i<e->len;i++){
+    if(p[i]==needle) return push_val(vm,_bc_make_int((int64_t)i));
+  }
+  return push_val(vm,_bc_make_int(-1));
+}
+
+/* ---- Encoding helpers ---- */
+
+static int host_str_to_cstrz(struct VM* vm, int argc, Value* args){
+  const char* s=NULL; size_t sl=0;
+  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  unsigned char* tmp=(unsigned char*)malloc(sl+1);
+  if(!tmp) return -1;
+  if(sl) memcpy(tmp,s,sl);
+  tmp[sl]=0;
+  Value v=_bc_make_bytes(tmp,sl+1);
+  free(tmp);
+  return push_val(vm,v);
+}
+
+static int host_bytes_cstrz_to_str(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0;
+  if(argc!=1 && argc!=2) return -1;
+  if(expect_bytes(&args[0],&b)!=0) return -1;
+  if(argc==2 && expect_int(&args[1],&off)!=0) return -1;
+  if(off<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off>bl) return -1;
+  const unsigned char* p=_bc_bytes_data(b)+(size_t)off;
+  size_t n=0;
+  while((size_t)off+n<bl && p[n]!=0) n++;
+  Value v=_bc_make_string((const char*)p,n);
+  return push_val(vm,v);
+}
+
+static int host_str_to_utf16lez(struct VM* vm, int argc, Value* args){
+  const char* s=NULL; size_t sl=0;
+  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  Value v=utf8_to_utf16lez(s,sl);
+  if(v.type!=VAL_BYTES) return -1;
+  return push_val(vm,v);
+}
+
+static int host_bytes_utf16lez_to_str(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0, maxu16=0;
+  if(argc!=1 && argc!=2 && argc!=3) return -1;
+  if(expect_bytes(&args[0],&b)!=0) return -1;
+  if(argc>=2 && expect_int(&args[1],&off)!=0) return -1;
+  if(argc==3 && expect_int(&args[2],&maxu16)!=0) return -1;
+  if(off<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off>bl) return -1;
+  if(((size_t)off)%2!=0) return -1;
+  if(maxu16<=0) maxu16 = 0x7FFFFFFF;
+  const unsigned char* p=_bc_bytes_data(b)+(size_t)off;
+  size_t avail = bl-(size_t)off;
+  Value v = utf16lez_to_utf8(p,avail,(size_t)maxu16);
+  if(v.type!=VAL_STRING) return -1;
+  return push_val(vm,v);
+}
+
+static int host_str_to_utf8_bytes(struct VM* vm, int argc, Value* args){
+  const char* s=NULL; size_t sl=0;
+  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  Value v=_bc_make_bytes((const unsigned char*)s,sl);
+  return push_val(vm,v);
+}
+
+static int host_bytes_utf8_to_str(struct VM* vm, int argc, Value* args){
+  const BcBytes* b=NULL; int64_t off=0, len=-1;
+  if(argc!=1 && argc!=2 && argc!=3) return -1;
+  if(expect_bytes(&args[0],&b)!=0) return -1;
+  if(argc>=2 && expect_int(&args[1],&off)!=0) return -1;
+  if(argc==3 && expect_int(&args[2],&len)!=0) return -1;
+  if(off<0) return -1;
+  size_t bl=_bc_bytes_len(b);
+  if((size_t)off>bl) return -1;
+  size_t n = (len<0)? (bl-(size_t)off) : (size_t)len;
+  if((size_t)off+n>bl) return -1;
+  const char* p=(const char*)_bc_bytes_data(b)+(size_t)off;
+  Value v=_bc_make_string(p,n);
+  return push_val(vm,v);
+}
+
+/* ---- System helpers ---- */
+static int host_sys_ptr_size(struct VM* vm, int argc, Value* args){
+  (void)args; if(argc!=0) return -1;
+  return push_val(vm,_bc_make_int((int64_t)sizeof(void*)));
+}
+
+static int host_sys_os_name(struct VM* vm, int argc, Value* args){
+  (void)args; if(argc!=0) return -1;
+#ifdef _WIN32
+  const char* n="windows";
+#else
+  const char* n="linux";
+#endif
+  return push_val(vm,_bc_make_string(n,strlen(n)));
+}
+
 Host *host_create(void) {
   Host *h = (Host *)calloc(1, sizeof(Host));
   platform_init();
@@ -270,7 +1283,36 @@ Host *host_create(void) {
 void host_destroy(Host *h) {
   if (!h)
     return;
-  for (int i = 0; i < BCVM_MAX_SOCKETS; i++) {
+
+  /* FFI cleanup (symbols then libraries) */
+  for (int i = 0; i < 256; i++) {
+    if (h->ffi_syms[i].in_use) {
+      if (h->ffi_syms[i].name) free(h->ffi_syms[i].name);
+      memset(&h->ffi_syms[i], 0, sizeof(h->ffi_syms[i]));
+    }
+  }
+  for (int i = 0; i < 64; i++) {
+    if (h->ffi_libs[i].in_use) {
+      if (h->ffi_libs[i].h) syslib_close(h->ffi_libs[i].h);
+      if (h->ffi_libs[i].name) free(h->ffi_libs[i].name);
+      memset(&h->ffi_libs[i], 0, sizeof(h->ffi_libs[i]));
+    }
+  }
+
+  /* managed memory cleanup */
+  for (int i = 0; i < BCVM_MAX_MEM_HANDLES; i++) {
+    if (h->mem[i].in_use) {
+      MemHandleEnt *e = &h->mem[i];
+      if (e->blk) {
+        if (--e->blk->refcount <= 0) {
+          free(e->blk->data);
+          free(e->blk);
+        }
+      }
+      memset(e, 0, sizeof(*e));
+    }
+  }
+for (int i = 0; i < BCVM_MAX_SOCKETS; i++) {
     if (h->sockets[i].in_use) {
       net_close(h->sockets[i].s);
       h->sockets[i].in_use = 0;
@@ -433,10 +1475,29 @@ static int enforce_loopback_only(struct VM *vm, const char *host) {
     return 0;
   if (!vm->policy->restrict_loopback_only)
     return 0;
-  if (STRCASECMP(host, "127.0.0.1") == 0 || STRCASECMP(host, "::1") == 0)
+  /* Accept common loopback names/addresses. */
+  if (STRCASECMP(host, "127.0.0.1") == 0 || STRCASECMP(host, "::1") == 0 || STRCASECMP(host, "localhost") == 0)
     return 0;
   fprintf(stderr, "[policy] network restricted to loopback\n");
   return -1;
+}
+
+/* Extract host portion from http(s)://host[:port]/... (very small parser).
+ * Returns 0 on success and writes host into out (NUL-terminated).
+ */
+static int url_extract_host(const char* url, char* out, size_t out_sz){
+  if(!url||!out||out_sz<2) return -1;
+  const char* p = NULL;
+  if(strncmp(url,"http://",7)==0) p = url+7;
+  else if(strncmp(url,"https://",8)==0) p = url+8;
+  else return -1;
+  const char* start = p;
+  while(*p && *p!='/' && *p!=':' ) p++;
+  size_t n = (size_t)(p-start);
+  if(n==0 || n>=out_sz) return -1;
+  memcpy(out,start,n);
+  out[n]='\0';
+  return 0;
 }
 
 
@@ -521,6 +1582,33 @@ static int ws_handshake(struct VM *vm, const char *url, sock_t *out_sock) {
   }
   *out_sock = s;
   return 0;
+}
+
+/* Extract host from http:// or https:// URL and enforce loopback-only policy.
+   This is intentionally minimal (no userinfo/IPv6 brackets parsing beyond basics). */
+static int enforce_loopback_only_http_url(struct VM* vm, const char* url) {
+  if (!vm || !url) return -1;
+  if (!vm->policy || !vm->policy->restrict_loopback_only) return 0;
+  const char* p = NULL;
+  if (strncmp(url, "http://", 7) == 0) p = url + 7;
+  else if (strncmp(url, "https://", 8) == 0) p = url + 8;
+  else return 0; /* non-http(s) scheme: leave to other code */
+
+  /* Skip optional userinfo "user:pass@" */
+  const char* host_start = p;
+  const char* at = strchr(p, '@');
+  const char* slash = strchr(p, '/');
+  if (at && (!slash || at < slash)) host_start = at + 1;
+
+  /* Host ends at ':' (port) or '/' */
+  const char* end = host_start;
+  while (*end && *end != ':' && *end != '/') end++;
+  size_t host_len = (size_t)(end - host_start);
+  if (host_len == 0 || host_len >= 256) return -1;
+  char host[256];
+  memcpy(host, host_start, host_len);
+  host[host_len] = '\0';
+  return enforce_loopback_only(vm, host);
 }
 
 static int ws_send_frame(Host *h, sock_t s, const unsigned char *data, size_t len, int opcode) {
@@ -1286,6 +2374,11 @@ static int host_disk_info(struct VM *vm, int argc, struct Value *args) {
 #endif
 }
 static int host_http_request(struct VM *vm, int argc, struct Value *args) {
+#ifndef BCVM_HAVE_CURL
+  (void)vm; (void)argc; (void)args;
+  /* HTTP hostcalls require libcurl; build with -DBCVM_ENABLE_CURL=ON and ensure CURL is found. */
+  return -1;
+#else
   BCVM_DBG("HTTP_REQUEST argc=%d", argc);
   if (check_policy_network(vm) != 0)
     return -1;
@@ -1295,6 +2388,8 @@ static int host_http_request(struct VM *vm, int argc, struct Value *args) {
     return -1;
   const char *method = _bc_str_cstr(args[0].as.s);
   const char *url = _bc_str_cstr(args[1].as.s);
+  if (enforce_loopback_only_http_url(vm, url) != 0)
+    return -1;
   const unsigned char *body = NULL;
   size_t body_len = 0;
   const char *extra = NULL;
@@ -1329,6 +2424,7 @@ static int host_http_request(struct VM *vm, int argc, struct Value *args) {
     return -1;
   }
   return push_val(vm, vbody);
+#endif
 }
 
 
@@ -1746,6 +2842,64 @@ done:
   return 0;
 }
 
+/* ===== VM checkpoints ===== */
+
+static int host_vm_ckpt_push(struct VM *vm, int argc, struct Value *args) {
+  uint8_t flags = 0; /* 0 => ALL */
+  if (argc > 1) return -1;
+  if (argc == 1) {
+    if (args[0].type == VAL_INT) {
+      flags = (uint8_t)(args[0].as.i & 0xFF);
+    } else if (args[0].type == VAL_BOOL) {
+      flags = args[0].as.b ? 0 : 0; /* bool doesn't make sense; treat as ALL */
+    } else if (args[0].type == VAL_NIL) {
+      flags = 0;
+    } else {
+      set_error(vm, BCERR_TYPE);
+      if (vm->sp >= BCVM_MAX_STACK) return -1;
+      vm->stack[vm->sp++] = _bc_make_int(0);
+      return 0;
+    }
+  }
+
+  uint32_t id = vm_ckpt_push(vm, flags);
+  if (vm->sp >= BCVM_MAX_STACK) return -1;
+  vm->stack[vm->sp++] = _bc_make_int((int64_t)id);
+  return 0;
+}
+
+static int host_vm_ckpt_commit(struct VM *vm, int argc, struct Value *args) {
+  if (argc > 1) return -1;
+  uint32_t id = 0;
+  if (argc == 1) {
+    if (args[0].type == VAL_INT) id = (uint32_t)args[0].as.i;
+    else if (args[0].type == VAL_NIL) id = 0;
+    else { set_error(vm, BCERR_TYPE); id = 0xFFFFFFFFu; }
+  }
+  int rc = 0;
+  if (id == 0xFFFFFFFFu) rc = -1; else rc = vm_ckpt_commit(vm, id);
+  int err = (rc == 0) ? 0 : (vm->last_error ? vm->last_error : BCERR_HOSTCALL);
+  if (vm->sp >= BCVM_MAX_STACK) return -1;
+  vm->stack[vm->sp++] = _bc_make_int((int64_t)err);
+  return 0;
+}
+
+static int host_vm_ckpt_rollback(struct VM *vm, int argc, struct Value *args) {
+  if (argc > 1) return -1;
+  uint32_t id = 0;
+  if (argc == 1) {
+    if (args[0].type == VAL_INT) id = (uint32_t)args[0].as.i;
+    else if (args[0].type == VAL_NIL) id = 0;
+    else { set_error(vm, BCERR_TYPE); id = 0xFFFFFFFFu; }
+  }
+  int rc = 0;
+  if (id == 0xFFFFFFFFu) rc = -1; else rc = vm_ckpt_rollback(vm, id);
+  int err = (rc == 0) ? 0 : (vm->last_error ? vm->last_error : BCERR_HOSTCALL);
+  if (vm->sp >= BCVM_MAX_STACK) return -1;
+  vm->stack[vm->sp++] = _bc_make_int((int64_t)err);
+  return 0;
+}
+
 int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   struct Value args[BCVM_MAX_HOSTCALL_ARGS] = {0};
   if (argc > BCVM_MAX_HOSTCALL_ARGS)
@@ -1868,6 +3022,188 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     break;
   case HOST_DISK_INFO:
     rc = host_disk_info(vm, argc, args);
+    break;
+
+
+  /* Bytes + managed memory layer */
+  case HOST_BYTES_NEW:
+    rc = host_bytes_new(vm, argc, args);
+    break;
+  case HOST_BYTES_LEN:
+    rc = host_bytes_len(vm, argc, args);
+    break;
+  case HOST_BYTES_SLICE:
+    rc = host_bytes_slice(vm, argc, args);
+    break;
+  case HOST_BYTES_RESIZE:
+    rc = host_bytes_resize(vm, argc, args);
+    break;
+  case HOST_BYTES_FILL:
+    rc = host_bytes_fill(vm, argc, args);
+    break;
+  case HOST_BYTES_COPY:
+    rc = host_bytes_copy(vm, argc, args);
+    break;
+  case HOST_BYTES_CONCAT:
+    rc = host_bytes_concat(vm, argc, args);
+    break;
+  case HOST_BYTES_TO_HEX:
+    rc = host_bytes_to_hex(vm, argc, args);
+    break;
+  case HOST_BYTES_FROM_HEX:
+    rc = host_bytes_from_hex(vm, argc, args);
+    break;
+  case HOST_BYTES_GET_LE:
+    rc = host_bytes_get_le(vm, argc, args);
+    break;
+  case HOST_BYTES_SET_LE:
+    rc = host_bytes_set_le(vm, argc, args);
+    break;
+
+  /* Bytes helpers */
+  case HOST_BYTES_EQ:
+    rc = host_bytes_eq(vm, argc, args);
+    break;
+  case HOST_BYTES_CMP:
+    rc = host_bytes_cmp(vm, argc, args);
+    break;
+  case HOST_BYTES_FIND:
+    rc = host_bytes_find(vm, argc, args);
+    break;
+  case HOST_BYTES_FIND_BYTE:
+    rc = host_bytes_find_byte(vm, argc, args);
+    break;
+  case HOST_BYTES_XOR:
+    rc = host_bytes_xor(vm, argc, args);
+    break;
+  case HOST_BYTES_AND:
+    rc = host_bytes_and(vm, argc, args);
+    break;
+  case HOST_BYTES_OR:
+    rc = host_bytes_or(vm, argc, args);
+    break;
+  case HOST_BYTES_PACK_LE:
+    rc = host_bytes_pack_le(vm, argc, args);
+    break;
+  case HOST_BYTES_APPEND_LE:
+    rc = host_bytes_append_le(vm, argc, args);
+    break;
+
+  case HOST_MEM_SCOPE_PUSH:
+    rc = host_mem_scope_push(vm, h, argc, args);
+    break;
+  case HOST_MEM_SCOPE_POP:
+    rc = host_mem_scope_pop(vm, h, argc, args);
+    break;
+  case HOST_MEM_NEW:
+    rc = host_mem_new(vm, h, argc, args);
+    break;
+  case HOST_MEM_PIN:
+    rc = host_mem_pin(vm, h, argc, args);
+    break;
+  case HOST_MEM_PIN_PERSIST:
+    rc = host_mem_pin_persist(vm, h, argc, args);
+    break;
+  case HOST_MEM_UNPIN:
+    rc = host_mem_unpin(vm, h, argc, args);
+    break;
+  case HOST_MEM_PTR:
+    rc = host_mem_ptr(vm, h, argc, args);
+    break;
+  case HOST_MEM_SIZE:
+    rc = host_mem_size(vm, h, argc, args);
+    break;
+  case HOST_MEM_SLICE:
+    rc = host_mem_slice(vm, h, argc, args);
+    break;
+  case HOST_MEM_TO_BYTES:
+    rc = host_mem_to_bytes(vm, h, argc, args);
+    break;
+  case HOST_MEM_READ:
+    rc = host_mem_read(vm, h, argc, args);
+    break;
+  case HOST_MEM_WRITE:
+    rc = host_mem_write(vm, h, argc, args);
+    break;
+  case HOST_MEM_GET_LE:
+    rc = host_mem_get_le(vm, h, argc, args);
+    break;
+  case HOST_MEM_SET_LE:
+    rc = host_mem_set_le(vm, h, argc, args);
+    break;
+  case HOST_MEM_PROMOTE:
+    rc = host_mem_promote(vm, h, argc, args);
+    break;
+
+  /* MEM helpers */
+  case HOST_MEM_FILL:
+    rc = host_mem_fill(vm, h, argc, args);
+    break;
+  case HOST_MEM_COPY:
+    rc = host_mem_copy(vm, h, argc, args);
+    break;
+  case HOST_MEM_COMPARE:
+    rc = host_mem_compare(vm, h, argc, args);
+    break;
+  case HOST_MEM_FIND_BYTE:
+    rc = host_mem_find_byte(vm, h, argc, args);
+    break;
+
+  /* Encoding helpers */
+  case HOST_STR_TO_CSTRZ:
+    rc = host_str_to_cstrz(vm, argc, args);
+    break;
+  case HOST_BYTES_CSTRZ_TO_STR:
+    rc = host_bytes_cstrz_to_str(vm, argc, args);
+    break;
+  case HOST_STR_TO_UTF16LEZ:
+    rc = host_str_to_utf16lez(vm, argc, args);
+    break;
+  case HOST_BYTES_UTF16LEZ_TO_STR:
+    rc = host_bytes_utf16lez_to_str(vm, argc, args);
+    break;
+
+  case HOST_STR_TO_UTF8_BYTES:
+    rc = host_str_to_utf8_bytes(vm, argc, args);
+    break;
+  case HOST_BYTES_UTF8_TO_STR:
+    rc = host_bytes_utf8_to_str(vm, argc, args);
+    break;
+
+  /* Dynamic FFI */
+  case HOST_FFI_IMPORT:
+    rc = host_ffi_import(vm, argc, args);
+    break;
+  case HOST_FFI_CALL:
+    rc = host_ffi_call(vm, argc, args);
+    break;
+  case HOST_FFI_LAST_ERR:
+    rc = host_ffi_last_err(vm, argc, args);
+    break;
+  case HOST_FFI_CLEAR_ERR:
+    rc = host_ffi_clear_err(vm, argc, args);
+    break;
+  case HOST_FFI_CLOSE_LIB:
+    rc = host_ffi_close_lib(vm, argc, args);
+    break;
+
+  /* VM checkpoints */
+  case HOST_VM_CKPT_PUSH:
+    rc = host_vm_ckpt_push(vm, argc, args);
+    break;
+  case HOST_VM_CKPT_COMMIT:
+    rc = host_vm_ckpt_commit(vm, argc, args);
+    break;
+  case HOST_VM_CKPT_ROLLBACK:
+    rc = host_vm_ckpt_rollback(vm, argc, args);
+    break;
+
+  /* System helpers */
+  case HOST_SYS_PTR_SIZE:
+    rc = host_sys_ptr_size(vm, argc, args);
+    break;
+  case HOST_SYS_OS_NAME:
+    rc = host_sys_os_name(vm, argc, args);
     break;
   default:
     rc = -1;

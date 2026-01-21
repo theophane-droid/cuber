@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+say(){ echo "[nr] $*"; }
+
+say "compile mbc1 examples"
+for f in examples/*.mbc1; do
+  python3 tools/mbc1.py "$f" -o "${f%.mbc1}.bc" >/dev/null
+done
+
+say "build Debug (build/)"
+rm -rf build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON >/dev/null
+cmake --build build -j 4 >/dev/null
+
+say "run mbc1 example suite (Debug)"
+./tools/test_mbc1_examples.sh >/dev/null
+
+say "run debugger smoke"
+bash ./tools/test_bcdbg_rt_smoke.sh >/dev/null
+
+say "build Release (build_rel/) with static curl"
+rm -rf build_rel
+cmake -S . -B build_rel -DCMAKE_BUILD_TYPE=Release -DBCVM_ENABLE_CURL=ON >/dev/null
+cmake --build build_rel -j 4 >/dev/null
+
+say "verify no dynamic libcurl in Release"
+if ldd build_rel/mbc | grep -i curl >/dev/null 2>&1; then
+  echo "[nr] FAIL: build_rel/mbc links dynamic libcurl" >&2
+  ldd build_rel/mbc | grep -i curl >&2
+  exit 1
+fi
+
+say "verify bcvm_shared not built in Release"
+if ls build_rel | grep -q bcvm_shared; then
+  echo "[nr] FAIL: bcvm_shared present in Release build" >&2
+  ls -lah build_rel >&2
+  exit 1
+fi
+
+say "run key examples under Release"
+./build_rel/mbc examples/lang_v1_hello.bc >/dev/null
+./build_rel/mbc examples/lang_v1_mem_bytes_smoke.bc >/dev/null
+./build_rel/mbc examples/lang_v1_structs_smoke.bc >/dev/null
+./build_rel/mbc examples/lang_v1_endian_be.bc >/dev/null
+./build_rel/mbc examples/lang_v1_dyn_import_file.bc >/dev/null
+./build_rel/mbc examples/lang_v1_ckpt_rollback.bc >/dev/null
+BCVM_ALLOW_FFI=1 ./build_rel/mbc examples/lang_v1_linux_getcwd.bc >/dev/null
+
+say "OK"

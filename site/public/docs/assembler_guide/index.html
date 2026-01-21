@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Assembler guide | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>Assembler guide</h1>
+  <p>This guide explains how to write <code>.bcasm</code> programs and assemble them to <code>.bc</code>.</p>
+<h2 id="core-concepts">Core concepts</h2>
+<ul>
+<li>The VM is <strong>stack-based</strong>.</li>
+<li>Most instructions <strong>pop</strong> their operands and <strong>push</strong> results.</li>
+<li>Constants (ints/floats/strings) live in constant pools.</li>
+</ul>
+<h2 id="assemble-a-program">Assemble a program</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-sh" data-lang="sh"><span style="display:flex;"><span>python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals <span style="color:#ae81ff">8</span>
+</span></span></code></pre></div><h2 id="labels">Labels</h2>
+<p>Labels are written as <code>name:</code> and are resolved to relative jumps.</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-asm" data-lang="asm"><span style="display:flex;"><span>loop:
+</span></span><span style="display:flex;"><span>  <span style="color:#75715e">; ...
+</span></span></span><span style="display:flex;"><span><span style="color:#75715e"></span>  <span style="color:#a6e22e">JT</span> <span style="color:#66d9ef">loop</span>
+</span></span></code></pre></div><h2 id="host-calls">Host calls</h2>
+<p>Host calls use:</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-asm" data-lang="asm"><span style="display:flex;"><span><span style="color:#a6e22e">HOST</span> <span style="color:#960050;background-color:#1e0010">&lt;</span><span style="color:#66d9ef">NAME_OR_ID</span><span style="color:#960050;background-color:#1e0010">&gt;</span> <span style="color:#960050;background-color:#1e0010">&lt;</span><span style="color:#66d9ef">argc</span><span style="color:#960050;background-color:#1e0010">&gt;</span>
+</span></span></code></pre></div><p>The assembler accepts host names listed in <code>tools/bcasm.py</code> (<code>HOST</code> mapping).</p>
+<p>See <code>host_api.md</code> for the full API.</p>
+<h2 id="procedures">Procedures</h2>
+<p>BCVM supports bytecode procedures:</p>
+<ul>
+<li><code>PROCSET &lt;proc_id&gt; &lt;argc&gt; &lt;label&gt;</code> registers a procedure</li>
+<li><code>CALLP &lt;proc_id&gt; &lt;argc&gt;</code> calls it</li>
+<li><code>ARG &lt;index&gt;</code> reads an argument within a procedure</li>
+<li><code>RET</code> returns</li>
+</ul>
+<p>This enables modular bytecode and dynamic import of procedures via <code>HOST PROC_IMPORT</code>.</p>
+
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

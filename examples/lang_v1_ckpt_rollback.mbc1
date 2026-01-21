@@ -1,0 +1,25 @@
+# Checkpoint / rollback demo: protect stack+globals+config when a proc misbehaves.
+
+
+def daube():
+    # mutate globals + config in a risky way
+    x = 999
+    config.set("POLY", "NET ", 0)
+    return 0
+
+
+def main():
+    # keep running even on errors
+    config.set("VMRT", "NOFL", 1)
+
+    x = 42
+    config.set("POLY", "NET ", 1)
+
+    ck = vm.ckpt_push()   # flags=ALL
+
+    _ = daube()
+    vm.ckpt_rollback(ck)
+
+    print("x=", x)
+    print("net=", config.get("POLY", "NET "))
+    return 0

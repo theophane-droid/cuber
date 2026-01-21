@@ -1,0 +1,8 @@
+lib("kernel32.dll")
+extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+
+def main():
+    config.set("POLY", "FFI ", 1)
+    name = GetComputerNameW()
+    print("name=", name)
+    return 0

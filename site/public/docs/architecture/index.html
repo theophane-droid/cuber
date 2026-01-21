@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Architecture &amp; execution model | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>Architecture &amp; execution model</h1>
+  <p>BCVM is a small stack-based bytecode VM. The runtime is split into a few clear layers.</p>
+<h2 id="components">Components</h2>
+<ul>
+<li><strong>VM / interpreter</strong> (<code>vm.c</code>, <code>vm_core.c</code>, <code>vm_exec.c</code>): stack, globals, const pools, opcode dispatch.</li>
+<li><strong>Bytecode loader</strong> (<code>bytecode.c</code>): parses the <code>.bc</code> header, loads pools and the code section.</li>
+<li><strong>Values</strong> (<code>value.c</code>, <code>bcvm.h</code>): tagged <code>Value</code> (NIL/BOOL/INT/FLOAT/STRING/BYTES) with refcounted strings/buffers.</li>
+<li><strong>Host layer</strong> (<code>host.c</code>): OS primitives (print, networking, files, processes, HTTP/WebSocket) and the <strong>BYTES/MEM</strong> memory layer.</li>
+<li><strong>Platform layer</strong> (<code>platform_posix.c</code> / <code>platform_win.c</code>): OS-specific implementations.</li>
+<li><strong>Policy</strong> (<code>policy.c</code>): runtime permissions and restrictions.</li>
+<li><strong>CLI entrypoint</strong> (<code>main.c</code>): parses args, builds VM/Host/Policy, runs <code>vm_execute()</code>.</li>
+</ul>
+<h2 id="high-level-flow">High-level flow</h2>
+<pre tabindex="0"><code class="language-mermaid" data-lang="mermaid">flowchart LR
+  BC[bytecode .bc] --&gt;|bc_load_file| VM[VM]
+  subgraph Runtime
+    VM --&gt;|opcodes| Exec[vm_exec]
+    VM --&gt;|HOST id,argc| Host[host.c]
+    Host --&gt; OS[(OS)]
+  end
+  Policy[Policy (env/CLI)] --&gt; VM
+</code></pre><h2 id="key-data-structures-simplified">Key data structures (simplified)</h2>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-c" data-lang="c"><span style="display:flex;"><span><span style="color:#66d9ef">typedef</span> <span style="color:#66d9ef">enum</span> {
+</span></span><span style="display:flex;"><span>  VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_STRING, VAL_BYTES
+</span></span><span style="display:flex;"><span>} ValueType;
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">typedef</span> <span style="color:#66d9ef">struct</span> Value {
+</span></span><span style="display:flex;"><span>  ValueType type;
+</span></span><span style="display:flex;"><span>  <span style="color:#66d9ef">union</span> {
+</span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">int64_t</span>   i;
+</span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">double</span>    f;
+</span></span><span style="display:flex;"><span>    <span style="color:#66d9ef">bool</span>      b;
+</span></span><span style="display:flex;"><span>    BcString<span style="color:#f92672">*</span> s;
+</span></span><span style="display:flex;"><span>    BcBytes<span style="color:#f92672">*</span>  by;
+</span></span><span style="display:flex;"><span>  } as;
+</span></span><span style="display:flex;"><span>} Value;
+</span></span><span style="display:flex;"><span>
+</span></span><span style="display:flex;"><span><span style="color:#66d9ef">struct</span> VM {
+</span></span><span style="display:flex;"><span>  <span style="color:#66d9ef">const</span> Bytecode<span style="color:#f92672">*</span> bc;
+</span></span><span style="display:flex;"><span>  Host<span style="color:#f92672">*</span>   host;
+</span></span><span style="display:flex;"><span>  Policy<span style="color:#f92672">*</span> policy;
+</span></span><span style="display:flex;"><span>  Value   stack[BCVM_MAX_STACK];
+</span></span><span style="display:flex;"><span>  <span style="color:#66d9ef">int</span>     sp;
+</span></span><span style="display:flex;"><span>  Value   globals[BCVM_MAX_GLOBALS];
+</span></span><span style="display:flex;"><span>  <span style="color:#66d9ef">const</span> <span style="color:#66d9ef">uint8_t</span><span style="color:#f92672">*</span> ip;
+</span></span><span style="display:flex;"><span>  <span style="color:#66d9ef">const</span> <span style="color:#66d9ef">uint8_t</span><span style="color:#f92672">*</span> code_end;
+</span></span><span style="display:flex;"><span>};
+</span></span></code></pre></div><p>Notes:</p>
+<ul>
+<li>The <strong>stack</strong> is bounded (<code>BCVM_MAX_STACK</code>, ~1024).</li>
+<li><strong>Globals</strong> are convenient for persistent handles/objects.</li>
+<li>The instruction pointer (<code>ip</code>) advances byte-by-byte.</li>
+</ul>
+<h2 id="execution-loop-overview">Execution loop (overview)</h2>
+<ol>
+<li>Fetch opcode at <code>ip</code>.</li>
+<li>Decode operands and validate bounds.</li>
+<li>Execute: stack/global ops, const pool reads, or host call.</li>
+<li>Errors are recorded as <code>BcErr</code> and can be retrieved via <code>GETERR</code>.</li>
+</ol>
+<h2 id="stack-model">Stack model</h2>
+<ul>
+<li><code>PUSH*</code> pushes a <code>Value</code>.</li>
+<li>Binary ops pop <code>rhs</code> then <code>lhs</code>, then push the result.</li>
+<li><code>STOREG i</code> pops into <code>globals[i]</code>. <code>LOADG i</code> pushes <code>globals[i]</code>.</li>
+<li><code>HOST &lt;id&gt; &lt;argc&gt;</code> pops <code>argc</code> args and may push return values.</li>
+</ul>
+<h2 id="managed-memory-bytes--mem">Managed memory (BYTES + MEM)</h2>
+<p>BCVM provides a dedicated layer for building native-compatible layouts:</p>
+<ul>
+<li><strong>BYTES</strong>: immutable buffers (functional style, safe sharing)</li>
+<li><strong>MEM handles</strong>: pinned mutable blocks with stable addresses, tracked by the runtime</li>
+</ul>
+<p>See <code>memory_layer.md</code>.</p>
+
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

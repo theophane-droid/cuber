@@ -15,6 +15,8 @@ VM* vm_create(const Bytecode* bc, Host* host, Policy* policy){
     vm->fp = 0;
     memset(vm->procs, 0, sizeof(vm->procs));
     vm->cfg_head = NULL;
+    vm->ckpt_head = NULL;
+    vm->ckpt_next_id = 1;
     return vm;
 }
 
@@ -23,6 +25,7 @@ void vm_destroy(VM* vm){
     for (int i=0;i<vm->sp;i++) value_free(&vm->stack[i]);
     for (int i=0;i<BCVM_MAX_GLOBALS;i++) value_free(&vm->globals[i]);
     cfg_clear(vm);
+    vm_ckpt_clear(vm);
     free(vm);
 }
 

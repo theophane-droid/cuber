@@ -1,0 +1,9 @@
+def add(a, b):
+    return a + b
+
+
+def main():
+    x = add(40, 2)
+    print("result=", x)
+    return x
+

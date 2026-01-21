@@ -1,0 +1,56 @@
+# Windows x64 only: list processes via Toolhelp32 using dynamic FFI + MEM structs.
+# Requires: BCVM_ALLOW_FFI=1
+
+TH32CS_SNAPPROCESS = 0x00000002
+MAX_PATH_W = 260
+
+# PROCESSENTRY32W layout used (x64):
+# - dwSize:            offset 0,  u32
+# - th32ProcessID:     offset 8,  u32
+# - th32DefaultHeapID: offset 16, u64
+# - szExeFile:         offset 44, WCHAR[260]
+
+def main():
+    osname = sys.os_name()
+    if osname != "windows":
+        print("windows-only")
+        return 0
+
+    ptr = sys.ptr_size()
+    if ptr != 8:
+        print("FFI requires 64-bit")
+        return 0
+
+    # Import functions from kernel32.dll
+    f_snap  = ffi.import_("kernel32.dll", "CreateToolhelp32Snapshot")
+    f_first = ffi.import_("kernel32.dll", "Process32FirstW")
+    f_next  = ffi.import_("kernel32.dll", "Process32NextW")
+    f_close = ffi.import_("kernel32.dll", "CloseHandle")
+
+    # HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    snap = ffi.call(f_snap, TH32CS_SNAPPROCESS, 0)
+    if snap == 0:
+        print("snapshot failed, gle=", ffi.last_err())
+        return 0
+    if snap == -1:
+        print("snapshot failed, gle=", ffi.last_err())
+        return 0
+
+    struct_size = 568
+    pe = mem.new(struct_size)
+    pe_ptr = mem.ptr(pe)
+
+    # dwSize must be set
+    mem.set_le(pe, 0, 4, struct_size)
+
+    ok = ffi.call(f_first, snap, pe_ptr)
+    while ok != 0:
+        pid = mem.get_le(pe, 8, 4)
+        # read szExeFile UTF-16 buffer
+        name_bytes = mem.read(pe, 44, MAX_PATH_W * 2)
+        name = enc.utf16lez_to_str(name_bytes, 0, MAX_PATH_W)
+        print(pid, name)
+        ok = ffi.call(f_next, snap, pe_ptr)
+
+    ffi.call(f_close, snap)
+    return 0

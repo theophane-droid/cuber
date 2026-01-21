@@ -1,71 +1,18 @@
 
 #!/usr/bin/env python3
-# bcasm.py — Assembleur minimal pour le runtime BCVM
-# Génère un .bc compatible avec include/bytecode.h (magic 'BCVM', pools, code).
-# Usage :
-#   python3 tools/bcasm.py examples/strings.bcasm -o build/strings.bc -v
+# bcasm.py — minimal assembler for BCVM
+# Generates a `.bc` file compatible with `src/bytecode.c` (magic 'BCVM', pools, code section).
+# Usage:
+#   python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
 
 import sys, os, re, struct, argparse
 
-# --- OpCodes (doivent correspondre à include/bytecode.h) ---
-OP = {
-    "NOP":   0x00,
-    "HALT":  0x01,
-    "PUSHI": 0x02,  # u16 const idx
-    "PUSHF": 0x03,  # u16 const idx
-    "PUSHS": 0x04,  # u16 const idx
-    "POP":   0x05,
-    "DUP":   0x06,
-    "LOADG": 0x07,  # u16 idx
-    "STOREG":0x08,  # u16 idx
-    "ADD":   0x09,
-    "SUB":   0x0A,
-    "MUL":   0x0B,
-    "DIV":   0x0C,
-    "EQ":    0x0D,
-    "NEQ":   0x0E,
-    "LT":    0x0F,
-    "LE":    0x10,
-    "GT":    0x11,
-    "GE":    0x12,
-    "CONCAT":0x13,
-    "TOINT": 0x14,
-    "TOFLT": 0x15,
-    "TOSTR": 0x16,
-    "JMP":   0x17,  # s32 rel
-    "JT":    0x18,  # s32 rel
-    "JF":    0x19,  # s32 rel
-    "HOST":  0x1A,  # u16 host_id, u8 argc
-    "GETERR":0x1B,
-    "CFG_SET":0x1C,
-    "CFG_GET":0x1D,
-    "CFG_DEL":0x1E,
-    "CFG_HAS":0x1F,
-    "TYPE": 0x20,
-    "ISTYPE":0x21,
+from refparse import load_ref
 
-    "PROCSET":0x22,
-    "PROCDEL":0x23,
-    "CALLP":  0x24,
-    "RET":    0x25,
-    "ARG":    0x26,
-    "SWAP":   0x27,
-    "RAISE":  0x28,
-}
-
-# --- Host call names -> IDs (doit matcher include/host.h) ---
-HOST = {
-    "PRINT":0, "STRLEN":1, "SLEEP_MS":2, "TIME_MS":3,
-    "RANDOM_INT":4, "RANDOM_F01":5,
-    "PROC_EXEC":10, "PROC_RUN_CAPTURE":11, "PROC_RUN_STREAM_OPEN":12, "PROC_RUN_STREAM_READ":13, "PROC_RUN_STREAM_CLOSE":14,
-    "NET_CONNECT":20, "NET_SEND":21, "NET_RECV":22, "NET_CLOSE":23, "NET_LISTEN":24, "NET_ACCEPT":25,
-    "STR_FIND":30, "STR_REPLACE":31, "RE_MATCH":32, "RE_REPLACE":33,
-    "STR_CONTAINS":34, "STR_STARTSWITH":35, "STR_ENDSWITH":36, "STR_BETWEEN":37, "STR_SUBSTR":38,
-    "FILE_READ":40, "FILE_WRITE":41, "FILE_CREATE":42, "FILE_EXISTS":43, "FILE_STAT":44, "DISK_INFO":45,
-    "HTTP_REQUEST":50,
-    "PROC_IMPORT":51,
-    "WS_CONNECT":60, "WS_SEND":61, "WS_RECV":62, "WS_CLOSE":63,
-}
+# --- Reference tables (single source of truth) ---
+_ref = load_ref(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+OP = dict(_ref.op_name_to_code)
+HOST = dict(_ref.host_name_to_id)
 
 
 MAGIC = 0x4243564D  # 'BCVM'
@@ -89,7 +36,7 @@ def add_str(s:str) -> int:
 
 # --- Helpers ---
 def strip_inline_semicolon_comment(line:str) -> str:
-    """Supprime le commentaire ';' uniquement si on est hors chaîne."""
+    """Remove inline ';' comments while preserving quoted strings."""
     out = []
     in_str = False
     quote = None

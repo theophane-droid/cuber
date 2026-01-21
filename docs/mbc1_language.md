@@ -1,0 +1,235 @@
+# MBC1 — a tiny Python-subset language that compiles to BCVM
+
+MBC1 is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
+
+The parser is CPython's own `ast` module, so your source must be valid Python syntax,
+but only a small set of constructs is allowed.
+
+This is a **V1 compiler**: it targets the current VM opcode set and does not require
+any VM changes.
+
+## Quick start
+
+Compile:
+
+```bash
+python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -o examples/lang_v1_hello.bc -S
+```
+
+Run:
+
+```bash
+./build/mbc examples/lang_v1_hello.bc
+```
+
+`-S` also writes a `.bcasm` next to the output for debugging.
+
+## Language model (V1)
+
+### Globals only (no locals)
+
+In V1, **all variables are globals**. Function parameters are accessible via `ARG`,
+but any assignment creates/updates a global slot.
+
+Implications:
+
+- A variable assigned inside a function is visible globally.
+- You cannot assign to a parameter name.
+- Recursion works, but using globals for temporary values can cause interference.
+
+V2 will add locals (`LOADL/STOREL`).
+
+### Functions
+
+```python
+def add(a, b):
+    return a + b
+```
+
+Calls to user functions raise on error. BCVM `CALLP` returns `(status, result)`;
+MBC1 checks `status` and emits `RAISE` if it is non-zero.
+
+If a function `main()` exists, the compiler automatically calls it after top-level
+statements.
+
+## Supported statements
+
+- `x = expr` (single target)
+- `expr` (expression statement)
+- `if cond: ... else: ...`
+- `while cond: ...`
+- `return` / `return expr`
+- `pass`
+
+## Supported expressions
+
+- literals: `int`, `float`, `str`, `True/False` *(booleans are compiled as 0/1 in V1)*
+- names
+- binary ops: `+ - * /`
+- unary minus: `-x`
+- comparisons: `== != < <= > >=` *(no chained comparisons)*
+- calls: `f(...)` where `f` is either a user function or a builtin
+
+## Builtins
+
+### `print(*args)`
+
+Compiles to `HOST PRINT <argc>`.
+
+### `host(name, *args)`
+
+Calls any host function by name at compile time.
+
+Example:
+
+```python
+def main():
+    # TIME_MS takes 0 args and pushes current time in ms
+    t = host("TIME_MS")
+    print("t=", t)
+```
+
+Rules:
+- `name` must be a **string literal**
+- keyword arguments are not supported
+
+### `config.set(cat, key, value)` / `config.get(cat, key)`
+
+MBC1 can access the VM config store (CFG opcodes) using a Python-like surface:
+
+```python
+def main():
+    # Enable network at runtime
+    config.set("POLY", "NET ", 1)
+
+    # Disable fail-fast (NOFAIL)
+    config.set("VMRT", "NOFL", 1)
+```
+
+Supported methods:
+
+- `config.set(cat, key, value)` -> `CFG_SET` (returns a dummy `0`)
+- `config.get(cat, key)` -> `CFG_GET` (returns the stored value)
+- `config.has(cat, key)` -> `CFG_HAS` (returns `0/1`)
+- `config.delete(cat, key)` -> `CFG_DEL` (returns a dummy `0`)
+
+`cat` and `key` can be:
+- a **4-char string literal** (e.g. `"POLY"`, `"NET "`, `"FS  "`), compiled to a 32-bit FourCC integer
+- or any expression that evaluates to an `int` at runtime
+
+See `docs/security_policy.md` for the built-in policy keys.
+
+### `callp(pid, *args)`
+
+Compile a direct VM procedure call (`CALLP`) with a **fixed** procedure id.
+
+This is mainly for **dynamic procedure import** (`PROC_IMPORT`), where you import
+bytecode into a well-known slot id and then call it.
+
+Rules:
+- `pid` must be an **integer literal** in V1.
+
+Example:
+
+```python
+def main():
+    err = proc.import_file(200, 2, "examples/remote_add_module.bc")
+    print("import_err=", err)
+    print("result=", callp(200, 7, 35))
+```
+
+## Pseudo-modules (ergonomic surface)
+
+MBC1 exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
+They compile directly to hostcalls or VM opcodes.
+
+### `mem.*` — managed memory handles
+
+Maps to `HOST MEM_*` calls (see `docs/host_api.md`). Useful for preparing native
+layouts for FFI:
+
+- `mem.new(size)`
+- `mem.ptr(handle)`
+- `mem.get_le(handle, off, width)` / `mem.set_le(handle, off, width, value)`
+- `mem.read(handle, off, len)` / `mem.write(handle, off, bytes)`
+- `mem.scope_push()` / `mem.scope_pop()` / `mem.promote(handle)`
+
+### `bytes.*` — immutable buffers
+
+Maps to `HOST BYTES_*` calls.
+
+### `enc.*` — encoding helpers
+
+Maps to helpers like `STR_TO_CSTRZ`, `BYTES_CSTRZ_TO_STR`, `STR_TO_UTF16LEZ`,
+`BYTES_UTF16LEZ_TO_STR`, etc.
+
+### `ffi.*` — dynamic FFI
+
+- `ffi.import_(lib, sym)` -> `FFI_IMPORT`
+- `ffi.call(fn_handle, *args)` -> `FFI_CALL`
+- `ffi.last_err()` / `ffi.clear_err()` / `ffi.close_lib(lib)`
+
+### `struct(...)` + `ptr.*` + big-endian helpers
+
+MBC1 supports a compile-time `struct(...)` directive to describe native layouts,
+generating ergonomic accessors like `MYSTRUCT.field(h)` and `MYSTRUCT.addr_field(h)`.
+
+It also provides:
+- `ptr.*` helpers (`ptr.of`, `ptr.from_mem`, ...)
+- `mem.get_be` / `mem.set_be` and `bytes.get_be` / `bytes.set_be`
+
+See: `docs/mbc1_structs.md`.
+
+### `proc.*` — dynamic procedure import
+
+- `proc.import(pid, argc, payload_bytes_or_string)`
+- `proc.import_file(pid, argc, path)`
+- `proc.import_http(pid, argc, url)` *(requires network enabled at runner level)*
+
+### `vm.*` — checkpoints (rollback safety)
+
+Checkpoints snapshot VM state so you can **rollback** after running untrusted code.
+
+- `vm.ckpt_push([flags])` -> returns a checkpoint id
+- `vm.ckpt_commit([id])` -> drops the checkpoint
+- `vm.ckpt_rollback([id])` -> restores snapshot then drops it
+
+`flags` is a bitmask (default: ALL):
+
+- `1` = stack
+- `2` = globals
+- `4` = config *(and policy mirrors derived from config)*
+
+Passing `id` is optional; `0` means "top of checkpoint stack".
+
+Example: `examples/lang_v1_ckpt_rollback.mbc1`.
+
+### `http.*` — normalized HTTP helpers
+
+`HTTP_REQUEST` returns **two** stack values (`status`, `body`). In MBC1 V1, every
+expression must leave exactly one value on the stack, so you should use:
+
+- `http.request_body(method, url, [body], [headers])` -> returns `body` and discards `status`
+- `http.request_status(method, url, [body], [headers])` -> returns `status` and discards `body`
+
+### `sys.*` — small system helpers
+
+- `sys.os_name()` / `sys.ptr_size()`
+- `sys.time_ms()`
+- `sys.rand_int(lo, hi)` / `sys.rand_f01()`
+
+## Known limitations (V1)
+
+- No `None` literal (no `PUSH_NIL` opcode yet).
+- No local variables.
+- No keyword args, no `*args/**kwargs`.
+- Calls are limited to `name(...)` and `module.func(...)` (pseudo-modules only).
+- No attribute access on values (no `obj.method(...)`).
+- No `and/or/not` (yet).
+
+## Roadmap to V2
+
+- Add locals (`LOADL/STOREL`) + per-function local count.
+- Add `PUSH_NIL` and `PUSHB` or equivalent.
+- Add `and/or/not`, `break/continue`.
+- Add a small standard library in bytecode.

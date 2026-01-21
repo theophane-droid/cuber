@@ -1,0 +1,45 @@
+; Demonstration of BYTES helper hostcalls.
+;
+; Assemble:
+;   python3 tools/bcasm.py examples/bytes_helpers.bcasm -o examples/bytes_helpers.bc --globals 8
+
+; a = BYTES_FROM_HEX("01020304")
+PUSHS "01020304"
+HOST BYTES_FROM_HEX 1
+STOREG 0
+
+; b = BYTES_PACK_LE(4, 0x04030201) -> 01 02 03 04
+PUSHI #4
+PUSHI #0x04030201
+HOST BYTES_PACK_LE 2
+STOREG 1
+
+; print BYTES_EQ(a,b)
+PUSHS "eq="
+LOADG 0
+LOADG 1
+HOST BYTES_EQ 2
+HOST PRINT 2
+
+; idx = BYTES_FIND_BYTE(a, 0x03)
+LOADG 0
+PUSHI #0x03
+HOST BYTES_FIND_BYTE 2
+PUSHS "idx03="
+SWAP
+HOST PRINT 2
+
+; c = BYTES_APPEND_LE(a, 2, 0xBEEF) (little-endian -> ef be)
+LOADG 0
+PUSHI #2
+PUSHI #0xBEEF
+HOST BYTES_APPEND_LE 3
+STOREG 2
+
+; print hex(c)
+PUSHS "c_hex="
+LOADG 2
+HOST BYTES_TO_HEX 1
+HOST PRINT 2
+
+HALT

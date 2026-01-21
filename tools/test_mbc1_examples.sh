@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}" )/.." && pwd)"
+cd "$ROOT"
+
+echo "[mbc1] compiling examples/*.mbc1"
+for f in examples/*.mbc1; do
+  out="${f%.mbc1}.bc"
+  python3 tools/mbc1.py "$f" -o "$out" >/dev/null
+done
+echo "[mbc1] compile OK"
+
+echo "[run] hello"
+./build/mbc examples/lang_v1_hello.bc
+
+echo "[run] mem+bytes smoke"
+./build/mbc examples/lang_v1_mem_bytes_smoke.bc
+
+echo "[run] structs smoke"
+./build/mbc examples/lang_v1_structs_smoke.bc
+
+echo "[run] endian (BE)"
+./build/mbc examples/lang_v1_endian_be.bc
+
+echo "[run] dyn import (file)"
+./build/mbc examples/lang_v1_dyn_import_file.bc
+
+echo "[run] checkpoints (rollback)"
+./build/mbc examples/lang_v1_ckpt_rollback.bc
+
+if [[ "$(./build/mbc examples/lang_v1_linux_getcwd.bc 2>/dev/null | head -n 1 || true)" == *"linux-only"* ]]; then
+  :
+fi
+
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  echo "[run] linux getcwd (requires BCVM_ALLOW_FFI=1)"
+  BCVM_ALLOW_FFI=1 ./build/mbc examples/lang_v1_linux_getcwd.bc
+fi
+
+echo "[done]"

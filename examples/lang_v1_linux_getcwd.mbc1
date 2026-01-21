@@ -1,0 +1,23 @@
+# Linux only: call libc getcwd() using MEM buffers and the dynamic FFI.
+# Requires: BCVM_ALLOW_FFI=1
+
+def main():
+    if sys.os_name() != "linux":
+        print("linux-only")
+        return 0
+
+    # char* getcwd(char* buf, size_t size)
+    f_getcwd = ffi.import_("libc.so.6", "getcwd")
+
+    buf = mem.new(4096)
+    p = mem.ptr(buf)
+    r = ffi.call(f_getcwd, p, 4096)
+
+    if r == 0:
+        print("getcwd failed, errno=", ffi.last_err())
+        return 0
+
+    raw = mem.read(buf, 0, 4096)
+    s = enc.cstrz_to_str(raw, 0)
+    print("cwd=", s)
+    return 0

@@ -1,0 +1,5 @@
+/mnt/data/work/nativeffi/build_dbg/CMakeFiles/bcvm_lib.dir
+/mnt/data/work/nativeffi/build_dbg/CMakeFiles/mbc.dir
+/mnt/data/work/nativeffi/build_dbg/CMakeFiles/bcvm_shared.dir
+/mnt/data/work/nativeffi/build_dbg/CMakeFiles/edit_cache.dir
+/mnt/data/work/nativeffi/build_dbg/CMakeFiles/rebuild_cache.dir

@@ -1,0 +1,16 @@
+# Dynamic procedure import over HTTP.
+#
+# Start the demo server:
+#   python3 examples/serve_remote_proc.py
+# Then run:
+#   ./build/mbc -n examples/lang_v1_dyn_import_http.bc
+
+def main():
+    # Enable network at runtime (runner must also allow it: ./build/mbc -n ...)
+    config.set("POLY", "NET ", 1)
+    url = "http://127.0.0.1:8000/remote_add_module.bc"
+    err = proc.import_http(200, 2, url)
+    print("import_err=", err)
+    r = callp(200, 7, 35)
+    print("result=", r)
+    return 0

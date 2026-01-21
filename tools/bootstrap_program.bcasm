@@ -1,0 +1,6 @@
+; Embedded runner bootstrap
+; Calls proc id 1 with argc 0, discards (status,result), halts.
+CALLP 1 0
+POP
+POP
+HALT

@@ -1,0 +1,40 @@
+; Demonstration: dynamic FFI import + call (Linux example).
+; Requires enabling FFI: BCVM_ALLOW_FFI=1
+;
+; Build:
+;   python3 tools/bcasm.py examples/ffi_getpid_puts.bcasm -o examples/ffi_getpid_puts.bc --globals 4
+; Run:
+;   BCVM_ALLOW_FFI=1 ./build/mbc examples/ffi_getpid_puts.bc
+;
+; Globals:
+;  G0 fn_getpid
+;  G1 fn_puts
+;
+
+; fn_getpid = FFI_IMPORT("libc.so.6", "getpid")
+PUSHS "libc.so.6"
+PUSHS "getpid"
+HOST FFI_IMPORT 2
+STOREG 0
+
+; fn_puts = FFI_IMPORT("libc.so.6", "puts")
+PUSHS "libc.so.6"
+PUSHS "puts"
+HOST FFI_IMPORT 2
+STOREG 1
+
+; pid = FFI_CALL(fn_getpid)
+LOADG 0
+HOST FFI_CALL 1
+PUSHS "pid="
+SWAP
+HOST PRINT 2
+
+; puts("Hello from bytecode FFI")
+LOADG 1
+PUSHS "Hello from bytecode FFI"
+HOST STR_TO_CSTRZ 1
+HOST FFI_CALL 2
+POP
+
+HALT

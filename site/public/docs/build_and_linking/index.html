@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+  <head><script src="/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=livereload" data-no-instant defer></script>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Building (CMake) &amp; linking notes | BCVM Documentation</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="container">
+        <a class="brand" href="/">BCVM Documentation</a>
+        <nav class="nav">
+          <a href="/docs/">Docs</a>
+          <a href="https://gohugo.io" rel="nofollow">Hugo</a>
+        </nav>
+      </div>
+    </header>
+
+    <div class="container layout">
+      <aside class="sidebar">
+        <div class="sidebar-title">Docs</div>
+        <ul>
+          
+            <li><a href="/docs/architecture/">Architecture &amp; execution model</a></li>
+          
+            <li><a href="/docs/assembler_guide/">Assembler guide</a></li>
+          
+            <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
+          
+            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
+          
+            <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
+          
+            <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
+          
+            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
+          
+            <li><a href="/docs/readme/">Documentation</a></li>
+          
+            <li><a href="/docs/embedded_payload/">Embedded Payload Builds</a></li>
+          
+            <li><a href="/docs/examples/">Examples</a></li>
+          
+            <li><a href="/docs/security_policy/">Execution policy &amp; security</a></li>
+          
+            <li><a href="/docs/extending_vm/">Extending the VM (opcodes &amp; host calls)</a></li>
+          
+            <li><a href="/docs/host_api/">Host API</a></li>
+          
+            <li><a href="/docs/memory_layer/">Managed Memory Layer (BYTES &#43; MEM handles)</a></li>
+          
+            <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
+          
+            <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
+          
+            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
+          
+            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
+          
+        </ul>
+      </aside>
+      <main class="content">
+        
+<article>
+  <h1>Building (CMake) &amp; linking notes</h1>
+  <p>BCVM builds on Windows and Linux. Some host features depend on optional system libraries.</p>
+<h2 id="dependencies">Dependencies</h2>
+<ul>
+<li>C toolchain (gcc/clang/MSVC)</li>
+<li>CMake &gt;= 3.10</li>
+<li>libcurl (headers + library) for <code>HOST_HTTP_REQUEST</code> (optional, <strong>disabled by default</strong>)</li>
+</ul>
+<h3 id="enable-http-hostcalls-libcurl">Enable HTTP hostcalls (libcurl)</h3>
+<p><code>HOST_HTTP_REQUEST</code> is compiled only if you enable it:</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-sh" data-lang="sh"><span style="display:flex;"><span>cmake -S . -B build -DBCVM_ENABLE_CURL<span style="color:#f92672">=</span>ON
+</span></span></code></pre></div><p>You also need libcurl headers + libraries.</p>
+<h3 id="install-libcurl">Install libcurl</h3>
+<ul>
+<li>Debian/Ubuntu: <code>sudo apt install libcurl4-openssl-dev</code></li>
+<li>Fedora/RHEL: <code>sudo dnf install libcurl-devel</code></li>
+<li>Arch: <code>sudo pacman -S curl</code></li>
+<li>macOS (Homebrew): <code>brew install curl</code></li>
+<li>Windows: vcpkg (<code>vcpkg install curl</code>) or MSYS2 (<code>mingw-w64-x86_64-curl</code>)</li>
+</ul>
+<h2 id="cross-compiling-to-windows-mingw-w64">Cross-compiling to Windows (MinGW-w64)</h2>
+<p>This repo ships CMake toolchain files:</p>
+<ul>
+<li><code>cmake/toolchains/mingw-w64-x86_64.cmake</code></li>
+<li><code>cmake/toolchains/mingw-w64-i686.cmake</code></li>
+</ul>
+<p>On Linux, install MinGW-w64 (package name varies), then:</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-sh" data-lang="sh"><span style="display:flex;"><span>cmake -S . -B build-win64 <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -DCMAKE_TOOLCHAIN_FILE<span style="color:#f92672">=</span>cmake/toolchains/mingw-w64-x86_64.cmake <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -DCMAKE_BUILD_TYPE<span style="color:#f92672">=</span>Release <span style="color:#ae81ff">\
+</span></span></span><span style="display:flex;"><span><span style="color:#ae81ff"></span>  -DBCVM_ENABLE_CURL<span style="color:#f92672">=</span>OFF
+</span></span><span style="display:flex;"><span>cmake --build build-win64
+</span></span></code></pre></div><p>Notes:</p>
+<ul>
+<li><code>BCVM_ENABLE_CURL=OFF</code> is recommended for cross builds unless you provide a matching curl SDK.</li>
+<li>The produced binary is <code>build-win64/mbc.exe</code>.</li>
+<li>On Windows, dynamic FFI is gated by <code>BCVM_ALLOW_FFI=1</code> (see <code>host_api.md</code>).</li>
+</ul>
+<h2 id="recommended-flags">Recommended flags</h2>
+<ul>
+<li>Compile: <code>-Os -fdata-sections -ffunction-sections</code></li>
+<li>Link: <code>-Wl,--gc-sections</code></li>
+</ul>
+<p>Windows networking often requires linking <code>ws2_32</code> (handled in the CMake configuration).</p>
+<h2 id="cli">CLI</h2>
+<p>See <code>security_policy.md</code> for <code>allow_*</code>, <code>fs_root</code>, <code>max_steps</code>, and other runtime restrictions.</p>
+<h2 id="optional-build-flags">Optional build flags</h2>
+<ul>
+<li>
+<p><code>-DBCVM_ENABLE_CURL=ON|OFF</code> (default: OFF)
+Enables libcurl-based HTTP hostcalls (<code>HOST_HTTP_REQUEST</code>).</p>
+</li>
+<li>
+<p><code>-DBCVM_EMBED_PAYLOAD=ON|OFF</code> (default: OFF)
+Embeds a payload <code>.bc</code> <strong>module</strong> into the <code>mbc</code> runner. When enabled and <code>mbc</code> is executed
+with <strong>no arguments</strong>, it runs the embedded payload automatically.</p>
+</li>
+<li>
+<p><code>-DBCVM_EMBED_PAYLOAD_PATH=/path/to/payload.bc</code>
+Path to the payload <code>.bc</code> to embed (required when <code>BCVM_EMBED_PAYLOAD=ON</code>).</p>
+</li>
+</ul>
+<p>See <code>embedded_payload.md</code> for details.</p>
+<h2 id="build-example">Build example</h2>
+<p>This way you can build mbc with an embedded bytecode :</p>
+<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>mkdir build <span style="color:#f92672">&amp;&amp;</span> cd build
+</span></span><span style="display:flex;"><span>cmake -DBCVM_ENABLE_CURL<span style="color:#f92672">=</span>ON -DBCVM_EMBED_PAYLOAD<span style="color:#f92672">=</span>ON -DBCVM_EMBED_PAYLOAD_PATH<span style="color:#f92672">=</span>examples/config.bc ..
+</span></span><span style="display:flex;"><span>make
+</span></span></code></pre></div>
+</article>
+
+      </main>
+    </div>
+
+    <footer class="footer">
+      <div class="container">
+        <small>BCVM docs — generated with Hugo.</small>
+      </div>
+    </footer>
+  </body>
+</html>

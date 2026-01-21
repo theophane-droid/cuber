@@ -43,7 +43,7 @@ const unsigned char* _bc_bytes_data(const BcBytes* b);
 
 /* ====== Config category/key for Policy tuning ======
    cat  = 'POLY' (0x504F4C59)
-   keys = fourcc: 'NET ', 'PROC', 'FS  ', 'FSRT', 'TLSI', 'LOOP', 'STEP', 'STAK'
+   keys = fourcc: 'NET ', 'FFI' 'PROC', 'FS  ', 'FSRT', 'TLSI', 'LOOP', 'STEP', 'STAK'
 */
 #define BCVM_CFGCAT_POLY  (0x504F4C59u)
 #define BCVM_CFGKEY_NET   (0x4E455420u) /* 'NET ' */
@@ -54,6 +54,7 @@ const unsigned char* _bc_bytes_data(const BcBytes* b);
 #define BCVM_CFGKEY_LOOP  (0x4C4F4F50u) /* 'LOOP' */
 #define BCVM_CFGKEY_STEP  (0x53544550u) /* 'STEP' */
 #define BCVM_CFGKEY_STAK  (0x5354414Bu) /* 'STAK' */
+#define BCVM_CFGKEY_FFI   (0x46464920u) /* 'FFI ' */
 
 /* ====== Internal config entry ====== */
 struct CfgEnt {
@@ -84,6 +85,35 @@ struct CallFrame {
     const Bytecode* caller_bc;
 };
 
+/* ====== VM checkpoints ======
+   Used to snapshot/restore VM state defensively (stack/globals/config/policy)
+   when running untrusted procedures/modules.
+*/
+
+enum {
+    VM_CKPT_F_STACK   = 1,
+    VM_CKPT_F_GLOBALS = 2,
+    VM_CKPT_F_CFG     = 4,
+    VM_CKPT_F_ALL     = 0
+};
+
+struct VmCkpt {
+    uint32_t id;
+    uint8_t  flags; /* 0 => ALL */
+    /* stack snapshot */
+    Value stack[BCVM_MAX_STACK];
+    int   sp;
+    /* globals snapshot */
+    Value globals[BCVM_MAX_GLOBALS];
+    /* config snapshot */
+    struct CfgEnt* cfg_head;
+    /* policy snapshot */
+    Policy policy;      /* shallow copy of scalars */
+    char*  policy_fs_root; /* owned duplicate */
+
+    struct VmCkpt* prev;
+};
+
 /* ====== VM struct (internal) ====== */
 struct VM {
     const Bytecode* bc;
@@ -109,6 +139,10 @@ struct VM {
 
     /* Config store (linked list) */
     struct CfgEnt* cfg_head;
+
+    /* Checkpoint stack */
+    struct VmCkpt* ckpt_head;
+    uint32_t ckpt_next_id;
 };
 
 /* ====== Config helpers ====== */
@@ -133,6 +167,18 @@ int vm_execute(VM* vm, int max_steps);
 
 /* Core step (implemented in vm_core.c) */
 int vm_step_once(struct VM* vm);
+
+/* ====== Checkpoints ====== */
+uint32_t vm_ckpt_push(struct VM* vm, uint8_t flags);
+int      vm_ckpt_commit(struct VM* vm, uint32_t id);
+int      vm_ckpt_rollback(struct VM* vm, uint32_t id);
+void     vm_ckpt_clear(struct VM* vm);
+
+/* Checkpoint helpers (implemented in vm_ckpt.c) */
+uint32_t vm_ckpt_push(struct VM* vm, uint8_t flags);
+int      vm_ckpt_commit(struct VM* vm, uint32_t id);
+int      vm_ckpt_rollback(struct VM* vm, uint32_t id);
+void     vm_ckpt_clear(struct VM* vm);
 
 /* Stack helpers */
 bool vm_push(struct VM* vm, Value v);

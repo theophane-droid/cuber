@@ -6,10 +6,4 @@
 ARG 0
 ARG 1
 ADD
-STOREG 0
-
-PUSHS "Voici la fin de mon proc"
-HOST PRINT 1
-
-LOADG 0
 RET

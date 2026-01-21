@@ -1,43 +1,51 @@
-# mbc / bcvm — Documentation
+# Documentation
 
-_Date : 2025-08-28_
+This folder contains the VM documentation in Markdown.
 
-Ce dépôt documente **bcvm**, une machine virtuelle compacte pour exécuter un bytecode portable (**.bc**) avec un **host layer** optionnel (I/O, réseau, fichiers, processus, regex) et un host layer optionnel (I/O, réseau, fichiers, processus, HTTP, WebSocket). Vous trouverez :
-- `architecture.md` : conception et exécution.
-- `bytecode.md` : format du fichier `.bc` et opcodes connus.
-- `host_api.md` : appels hôtes standards (PRINT, NET, FS, PROC, REGEX, …).- `assembler_guide.md` : écrire de l’assembleur mbc (.mbca).
-- `build_and_linking.md` : build, CMake, libcurl.
-- `security_policy.md` : politique d’exécution et options.
-- `extending_vm.md` : ajouter des opcodes et des host calls.
-- `examples.md` : programmes exemples prêts à copier.
+## Read locally
 
-## TL;DR
+Any Markdown viewer works. Start here:
 
-- **VM** : pile bornée, registres globaux, pools de constantes, exécution par boucle d’opcodes.
-- **Bytecode** : en-tête fixe, pools (`int/float/string`), section code LE (little‑endian).
-- **Host** : appels vers OS (réseau, fichiers, processus…), contrôlés par **Policy**.- **Sécurité** : `allow_*`, `restrict_loopback_only`, `fs_root`, `max_steps`.
+- `architecture.md`
+- `bytecode.md`
+- `assembler_guide.md`
+- `host_api.md`
+- `memory_layer.md`
 
-## Arborescence (suggestion)
+## Build a documentation website with Hugo
 
-```
-include/            # headers publics (bcvm.h, ...)
-src/
-  bytecode.c        # chargeur .bc
-  value.c           # Value/BcString
-  vm_core.c         # création/destruction VM
-  vm_exec.c         # boucle/opcodes
-  vm_internal.h     # helpers internes
-  host.c            # host calls
-  util.c            # utilitaires
-  policy.c          # Policy et enforcement
-  main.c            # binaire bcvm (CLI)
-tests/
-  tests.c
+This repository includes a minimal Hugo site in `site/`.
+
+### Prerequisites
+
+- Hugo (recommended: Hugo Extended)
+
+### Build steps
+
+From the repository root:
+
+```sh
+make docs
 ```
 
-## Démarrage rapide
+This will:
 
-1. Lisez `build_and_linking.md` et compilez `bcvm`.
-2. Exécutez un `.bc` : `./bcvm program.bc` (options CLI dans `security_policy.md`).
+1. Sync `docs/*.md` into `site/content/docs/`
+2. Run `hugo` to generate a static site into `site/public/`
 
-> Besoin d’ajouter un opcode ou un host call ? Voir `extending_vm.md`.
+### Serve locally
+
+```sh
+make docs-serve
+```
+
+Then open the printed URL in your browser.
+
+### Manual commands
+
+```sh
+./tools/sync_docs.sh
+hugo -s site -d public
+```
+
+The generated site will be in `site/public/`.

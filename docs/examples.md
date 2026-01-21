@@ -1,109 +1,34 @@
-# Exemples
+# Examples
 
-## Boucle avec conditions & JT/JF
+The `examples/` folder contains small `.bcasm` and compiled `.bc` programs.
 
-```asm
-PUSHI 5
-STOREG 0
+## Quick start
 
-loop:
-  LOADG 0
-  HOST PRINT 1
-
-  LOADG 0
-  PUSHI 1
-  SUB
-  STOREG 0
-
-  LOADG 0
-  JT loop
-
-HALT
+```sh
+python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
+cmake -S . -B build
+cmake --build build
+./build/mbc examples/arith.bc
 ```
 
-## Random + sleep
+## Notable examples
 
-```asm
-start:
-  PUSHI 1
-  PUSHI 100
-  HOST RANDOM_INT 2
-  HOST PRINT 1
-  PUSHI 500
-  HOST SLEEP_MS 1
-  JMP start
-```
+- `arith.bcasm` — arithmetic and stack basics
+- `config.bcasm` — config (CFG_SET/CFG_GET) usage
+- `http_get_example.bcasm` — HTTP GET via libcurl hostcall
+- `dyn_proc_http_import_and_call.bcasm` — dynamic procedure import (module loading)
+- `processentry32w_pack.bcasm` — **packs/unpacks a Windows struct** using BYTES + UTF-16LE
+- `bytes_helpers.bcasm` — BYTES helper primitives (find/eq/append/hex)
+- `mem_handles_demo.bcasm` — MEM handles (scopes, stable pointers, in-place writes) + UTF-16LE decode
+- `windows_process_list_toolhelp.bcasm` — Windows-only: list processes using Toolhelp32 via **dynamic FFI** + MEM + UTF-16LE decode
+- `payload_hello_module.bcasm` — module-style payload (RET, no HALT), runnable with `mbc --program` or as an embedded payload build (see `embedded_payload.md`)
 
-## Helpers de chaînes
+If you add a new hostcall, prefer to add a dedicated example demonstrating its usage.
+---
 
-```asm
-PUSHS "GET /index.html HTTP/1.1\r\nHost: example.com\r\n\r\n"
-PUSHS "Host: "
-HOST STR_CONTAINS 2
-HOST PRINT 1
+## MBC1 programs
 
-PUSHS "GET /index.html HTTP/1.1\r\nHost: example.com\r\n\r\n"
-PUSHS "Host: "
-PUSHS "\r\n"
-HOST STR_BETWEEN 3
-HOST PRINT 1
+- `examples/lang_v1_hello.mbc1` — hello world
+- `examples/lang_v1_fizzbuzz.mbc1` — fizzbuzz
+- `examples/lang_v1_windows_toolhelp.mbc1` — Windows Toolhelp32 process listing using MEM + FFI
 
-HALT
-```
-
-## Fichiers binaires (bytes)
-
-```asm
-PUSHS "input.bin"
-HOST FILE_READ 1
-STOREG 1
-
-PUSHS "copy.bin"
-LOADG 1
-HOST FILE_WRITE 2
-HOST PRINT 1
-
-HALT
-```
-
-## HTTP POST + headers
-
-```asm
-PUSHS "POST"
-PUSHS "https://postman-echo.com/post"
-PUSHS "{\"hello\":\"world\"}"
-PUSHS "Content-Type: application/json\nX-MBC-Test: 1\n"
-HOST HTTP_REQUEST 4
-
-HOST PRINT 1   ; body (bytes)
-HOST PRINT 1   ; status
-HALT
-```
-
-## HTTPS en mode insecure (ignore TLS)
-
-**Attention** : désactive la vérification de certificat.
-
-```bash
-BCVM_INSECURE_TLS=1 ./mbc examples/http_insecure_tls.bc
-```
-
-```asm
-PUSHS "GET"
-PUSHS "https://expired.badssl.com/"
-HOST HTTP_REQUEST 2
-HOST PRINT 1
-HOST PRINT 1
-HALT
-```
-
-
-## Config typée (int/float/string/bool/bytes)
-
-- `examples/cfg_typed_values.bcasm` : CFG_SET/CFG_GET avec `int` + `TYPE` + `ISTYPE`
-- `examples/cfg_float_string_type.bcasm` : float + string + type checks
-- `examples/cfg_bytes_roundtrip.bcasm` : stocke un `bytes` en config et le réécrit dans un fichier
-
-## Policy pilotable via CFG_SET
-
-- `examples/policy_cfg_insecure_tls.bcasm` : active `allow_insecure_tls` via config puis fait un HTTPS GET vers `expired.badssl.com`

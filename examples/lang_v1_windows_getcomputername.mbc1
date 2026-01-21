@@ -1,0 +1,30 @@
+# Windows only: call GetComputerNameW using prepared MEM buffers.
+# Requires: BCVM_ALLOW_FFI=1
+
+def main():
+    if sys.os_name() != "windows":
+        print("windows-only")
+        return 0
+    if sys.ptr_size() != 8:
+        print("FFI requires 64-bit")
+        return 0
+
+    # BOOL GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)
+    f_get = ffi.import_("kernel32.dll", "GetComputerNameW")
+
+    max_w = 256
+    namebuf = mem.new(max_w * 2)
+    nsize = mem.new(4)
+    mem.set_le(nsize, 0, 4, max_w)
+
+    ok = ffi.call(f_get, mem.ptr(namebuf), mem.ptr(nsize))
+    if ok == 0:
+        print("GetComputerNameW failed, gle=", ffi.last_err())
+        return 0
+
+    # nsize contains number of WCHARs written, excluding terminator.
+    written_w = mem.get_le(nsize, 0, 4)
+    raw = mem.read(namebuf, 0, max_w * 2)
+    name = enc.utf16lez_to_str(raw, 0, written_w)
+    print("computer=", name)
+    return 0

@@ -1,24 +1,48 @@
-# Guide Assembleur mbc
+# Assembler guide
 
-## Principes
+This guide explains how to write `.bcasm` programs and assemble them to `.bc`.
 
-- **Pile** d’évaluation : toutes les opérations consomment/produisent des valeurs.
-- **Constantes** : l’assembleur maintient des pools (int/float/string).
-- **Host** : `HOST <NAME> argc` où `NAME` est un alias mappé vers un ID (`host.h`).
+## Core concepts
 
-## Syntaxe
+- The VM is **stack-based**.
+- Most instructions **pop** their operands and **push** results.
+- Constants (ints/floats/strings) live in constant pools.
 
-- Commentaires : `;` jusqu’à fin de ligne.
-- Littéraux : `PUSHI #123`, `PUSHS "abc"`.
-- Accès globals : `STOREG 1`, `LOADG 1`.
-- `HALT` termine le programme.
+## Assemble a program
 
-## Bonnes pratiques
+```sh
+python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
+```
 
-- Vérifier les retours (`handle`/`funcptr`/`rc`) ≠ 0/NULL.
-- Conserver des handles en `globals`.
-- Compiler avec `-Os`, `--gc-sections`, `strip`.
-## Données binaires (BYTES)
+## Labels
 
-- Utilisez `HOST FILE_READ`/`HOST NET_RECV`/`HOST HTTP_REQUEST` pour obtenir des `bytes`.
-- `HOST PRINT` affiche les bytes en brut (utile pour HTTP); pour debug hex, utilisez `value_print` côté C.
+Labels are written as `name:` and are resolved to relative jumps.
+
+```asm
+loop:
+  ; ...
+  JT loop
+```
+
+## Host calls
+
+Host calls use:
+
+```asm
+HOST <NAME_OR_ID> <argc>
+```
+
+The assembler accepts host names listed in `tools/bcasm.py` (`HOST` mapping).
+
+See `host_api.md` for the full API.
+
+## Procedures
+
+BCVM supports bytecode procedures:
+
+- `PROCSET <proc_id> <argc> <label>` registers a procedure
+- `CALLP <proc_id> <argc>` calls it
+- `ARG <index>` reads an argument within a procedure
+- `RET` returns
+
+This enables modular bytecode and dynamic import of procedures via `HOST PROC_IMPORT`.
