@@ -58,22 +58,6 @@ Rules:
 - The first argument must be a **string literal**.
 - Arguments are positional only.
 
-### Tuning policy at runtime (CFG)
-
-MBC1 also exposes the VM config store via `config.*`:
-
-```python
-def main():
-    # Enable filesystem & pin to a root
-    config.set("POLY", "FS  ", 1)
-    config.set("POLY", "FSRT", "/tmp/sandbox")
-
-    # Disable fail-fast
-    config.set("VMRT", "NOFL", 1)
-```
-
-See `docs/security_policy.md` for the full list of policy keys.
-
 ## Working with BYTES and MEM
 
 ### BYTES
@@ -83,9 +67,9 @@ BYTES are immutable blobs. Write operations return a **new** BYTES value.
 Example:
 
 ```python
-b = bytes.new(16)
-b = bytes.set_le(b, 0, 4, 0x11223344)
-print(bytes.to_hex(b))
+b = host("BYTES_NEW", 16)
+b = host("BYTES_SET_LE", b, 0, 4, 0x11223344)
+print(host("BYTES_TO_HEX", b))
 ```
 
 ### MEM
@@ -95,9 +79,9 @@ MEM handles represent mutable, addressable memory. Use them for out-params and c
 Example:
 
 ```python
-h = mem.new(64)
-mem.set_le(h, 0, 8, 0x1122334455667788)
-ptr = mem.ptr(h)
+h = host("MEM_NEW", 64)
+host("MEM_SET_LE", h, 0, 8, 0x1122334455667788)
+ptr = host("MEM_PTR", h)
 print("ptr=", ptr)
 ```
 
@@ -110,14 +94,6 @@ The runner supports a "bootstrap" mode that loads an external bytecode file and 
 ```
 
 This is useful for deploying a single executable and swapping the payload at runtime.
-
-## Dynamic procedure import inside MBC1
-
-MBC1 can import bytecode into a procedure slot at runtime and then call it with `callp()`.
-
-See:
-- `examples/lang_v1_dyn_import_file.mbc1` (imports from disk)
-- `examples/lang_v1_dyn_import_http.mbc1` (imports over HTTP)
 
 ## Custom `mbc` that runs with no arguments (embedded payload)
 

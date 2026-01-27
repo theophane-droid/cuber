@@ -54,6 +54,9 @@ static void apply_policy_cfg(struct VM* vm, uint32_t key, const Value* v){
         case BCVM_CFGKEY_FS:
             if (value_to_bool_cfg(v, &b)==0) p->allow_fs = b;
             break;
+        case BCVM_CFGKEY_FFI:
+            if (value_to_bool_cfg(v, &b)==0) p->allow_ffi = b;
+            break;
         case BCVM_CFGKEY_TLSI:
             if (value_to_bool_cfg(v, &b)==0) p->allow_insecure_tls = b;
             break;
@@ -62,9 +65,6 @@ static void apply_policy_cfg(struct VM* vm, uint32_t key, const Value* v){
             break;
         case BCVM_CFGKEY_STEP:
             if (value_to_int64(v, &i)==0) p->max_steps = (int)i;
-            break;
-        case BCVM_CFGKEY_FFI:
-            if (value_to_bool_cfg(v, &b)==0) p->allow_ffi = b;
             break;
         case BCVM_CFGKEY_STAK:
             if (value_to_int64(v, &i)==0) p->max_stack = (int)i;

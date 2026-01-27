@@ -2,11 +2,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD="$ROOT/build_dbg"
 
-rm -rf "$BUILD"
-cmake -S "$ROOT" -B "$BUILD" -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON -DBCVM_ENABLE_CURL=OFF >/dev/null
-cmake --build "$BUILD" -j 4 >/dev/null
+# Reuse the Debug build produced by tools/test_nonregression.sh.
+# (Much faster than reconfiguring/rebuilding from scratch.)
+BUILD="$ROOT/build"
+
+if [ ! -f "$BUILD/mbc" ] || [ ! -f "$BUILD/libbcvm_shared.so" ]; then
+  echo "Missing Debug build artifacts in $BUILD (run tools/test_nonregression.sh)" >&2
+  exit 1
+fi
 
 # Build a trivial program (already present) and run a few hostcalls via the debugger API.
 BC="$ROOT/examples/arith.bc"

@@ -45,6 +45,17 @@ Ce fichier résume les évolutions apportées au projet BCVM + MBC1 pendant cett
 - POC de wrappers auto pour quelques patterns (Windows OUT WSTR + POSIX getcwd).
 - Documentation : `docs/mbc1_native_ffi.md`.
 
+### Native-FFI : refactor + règles + pack
+- Ajout de la clé de policy `config.set("POLY","FFI ",1)` côté VM (mirroring dans policy).
+- Split : le système Native-FFI est déplacé dans `tools/mbc1lib/nativeffi.py`.
+- Extension des wrappers auto :
+  - Windows : OUT WSTR + size **en fin de signature** (ex: `QueryFullProcessImageNameW`).
+  - Windows : pattern "size query then alloc" (ex: `GetTokenInformation`) → retourne `bytes`.
+  - Windows : `ReadProcessMemory` → wrapper auto qui retourne `bytes`.
+  - Fallback `raw` : conversion automatique des IN strings (LPCWSTR/const char*) si vous passez une `str`.
+- Pack d'exemples : `examples/nativeffi_pack/` + doc `docs/nativeffi_pack.md`.
+- Ajout d'un script de test dédié : `tools/test_nativeffi_pack.sh`, intégré à la non-régression.
+
 ## Exemples & tests
 - Ajout/maintenance d'exemples mbc1 (mémoire, structs, endian, dyn import, checkpoints, native-ffi).
 - Ajout de scripts de tests : `tools/test_nonregression.sh`, `tools/test_mbc1_examples.sh`, smoke-tests debugger.

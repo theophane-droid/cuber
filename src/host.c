@@ -1399,36 +1399,127 @@ int push_val(struct VM *vm, struct Value v) {
   return 0;
 }
 
+static struct ProcEnt* find_proc(struct VM* vm, uint16_t pid) {
+  if (!vm) return NULL;
+  for (int i = 0; i < BCVM_MAX_PROCS; i++) {
+    if (vm->procs[i].used == 1 && vm->procs[i].id == pid) return &vm->procs[i];
+  }
+  return NULL;
+}
+
+static void buf_append(char** b, size_t* len, size_t* cap, const char* s, size_t slen) {
+  if (!s || slen == 0) return;
+  size_t need = *len + slen + 1;
+  if (need > *cap) {
+    size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
+    while (ncap < need) ncap = (ncap * 3) / 2 + 16;
+    char* nb = (char*)realloc(*b, ncap);
+    if (!nb) return;
+    *b = nb; *cap = ncap;
+  }
+  memcpy(*b + *len, s, slen);
+  *len += slen;
+  (*b)[*len] = '\0';
+}
+
+static void buf_append_cstr(char** b, size_t* len, size_t* cap, const char* s) {
+  if (!s) return;
+  buf_append(b, len, cap, s, strlen(s));
+}
+
+static void buf_append_bytes_hex(char** b, size_t* len, size_t* cap, const unsigned char* d, size_t n) {
+  static const char* H = "0123456789abcdef";
+  if (!d || n == 0) return;
+  size_t need = *len + (n * 2) + 1;
+  if (need > *cap) {
+    size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
+    while (ncap < need) ncap = (ncap * 3) / 2 + 16;
+    char* nb = (char*)realloc(*b, ncap);
+    if (!nb) return;
+    *b = nb; *cap = ncap;
+  }
+  for (size_t i = 0; i < n; i++) {
+    unsigned char v = d[i];
+    (*b)[(*len)++] = H[(v >> 4) & 0xF];
+    (*b)[(*len)++] = H[v & 0xF];
+  }
+  (*b)[*len] = '\0';
+}
+
 static int host_print(struct VM *vm, int argc, struct Value *args) {
+  /*
+    PROC 2 print hook:
+      - if PROC 2 is defined, print() calls PROC 2 with one argument: the
+        rendered line (string). The call is fire-and-forget (return is discarded).
+      - if PROC 2 is absent, print() writes to stdout.
+  */
+  struct ProcEnt* hook = find_proc(vm, 2);
+  int use_hook = (hook != NULL) && (vm->print_hook_depth == 0);
+
+  char* out = NULL;
+  size_t out_len = 0, out_cap = 0;
+
   for (int i = 0; i < argc; i++) {
+    if (i > 0) buf_append_cstr(&out, &out_len, &out_cap, " ");
     switch (args[i].type) {
     case VAL_STRING:
-      printf("%s", _bc_str_cstr(args[i].as.s));
+      buf_append(&out, &out_len, &out_cap, _bc_str_cstr(args[i].as.s), _bc_str_len(args[i].as.s));
       break;
-    case VAL_INT:
-      printf("%lld", (long long)args[i].as.i);
-      break;
-    case VAL_FLOAT:
-      printf("%.9g", args[i].as.f);
-      break;
+    case VAL_INT: {
+      char tmp[64];
+      snprintf(tmp, sizeof(tmp), "%lld", (long long)args[i].as.i);
+      buf_append_cstr(&out, &out_len, &out_cap, tmp);
+    } break;
+    case VAL_FLOAT: {
+      char tmp[64];
+      snprintf(tmp, sizeof(tmp), "%.9g", args[i].as.f);
+      buf_append_cstr(&out, &out_len, &out_cap, tmp);
+    } break;
     case VAL_BOOL:
-      printf(args[i].as.b ? "true" : "false");
+      buf_append_cstr(&out, &out_len, &out_cap, args[i].as.b ? "true" : "false");
       break;
     case VAL_NIL:
-      printf("nil");
+      buf_append_cstr(&out, &out_len, &out_cap, "nil");
       break;
     case VAL_BYTES:
+      /* represent bytes as hex in the hook path to keep transport safe */
+      buf_append_cstr(&out, &out_len, &out_cap, "0x");
       if (args[i].as.by && args[i].as.by->data && args[i].as.by->len) {
-        fwrite(args[i].as.by->data, 1, args[i].as.by->len, stdout);
+        buf_append_bytes_hex(&out, &out_len, &out_cap, args[i].as.by->data, args[i].as.by->len);
       }
       break;
     default:
-      printf("?");
+      buf_append_cstr(&out, &out_len, &out_cap, "?");
     }
-    if (i + 1 < argc)
-      printf(" ");
   }
-  printf("\n");
+  buf_append_cstr(&out, &out_len, &out_cap, "\n");
+
+  if (use_hook) {
+    /* push arg and jump to PROC 2 (fire-and-forget) */
+    if (vm->fp >= BCVM_MAX_FRAMES) { free(out); return -1; }
+
+    Value v = _bc_make_string(out ? out : "", out ? out_len : 0);
+    free(out);
+    if (!vm_push(vm, v)) { value_free(&v); return -1; }
+
+    uint32_t ret_off = (uint32_t)(vm->ip - vm->bc->code);
+    struct CallFrame* fr = &vm->frames[vm->fp++];
+    fr->proc_id = 2;
+    fr->argc = 1;
+    fr->base_sp = vm->sp - 1;
+    fr->ret_off = ret_off;
+    fr->caller_bc = vm->bc;
+    fr->discard_ret = 1;
+
+    vm->print_hook_depth++;
+    if (hook->bc) { vm->bc = hook->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+    vm->ip = vm->bc->code + hook->addr;
+    return 0;
+  }
+
+  /* default: write to stdout */
+  if (out && out_len) fwrite(out, 1, out_len, stdout);
+  free(out);
   return 0;
 }
 

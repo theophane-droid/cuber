@@ -477,8 +477,23 @@ class Compiler:
                 params = [a.arg for a in node.args.args]
                 if node.args.vararg or node.args.kwarg or node.args.kwonlyargs:
                     die(f"Only positional args supported (function {node.name})")
-                pid = self.next_pid
-                self.next_pid += 1
+                # Allow reserving explicit proc ids via naming convention:
+                #   proc_1(...) / proc1(...)  -> PID 1
+                #   proc_2(...) / proc2(...)  -> PID 2
+                # This is used for system procedures (0–99 reserved).
+                m = re.match(r"^proc_?(\d+)$", node.name)
+                if m:
+                    pid = int(m.group(1))
+                    if pid < 0 or pid > 0xFFFF:
+                        die(f"Bad proc id in function name '{node.name}'")
+                    if pid in (fs.pid for fs in self.funcs.values()):
+                        die(f"Duplicate proc id {pid} (function '{node.name}')")
+                    # Keep next_pid ahead of reserved ids
+                    if pid >= self.next_pid:
+                        self.next_pid = pid + 1
+                else:
+                    pid = self.next_pid
+                    self.next_pid += 1
                 self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
 
     # ---- top-level compile
@@ -1536,10 +1551,17 @@ def compile_file(
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
     # Native-FFI preprocessor (directives: lib/abi/typedef/extern)
+    # Prefer the split implementation in tools/mbc1lib/nativeffi.py.
     try:
-        src = preprocess_nativeffi(src)
-    except Exception as e:
-        die(f"Native-FFI preprocessor error: {e}")
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+        from mbc1lib.nativeffi import preprocess_nativeffi as _preprocess_nativeffi  # type: ignore
+        src = _preprocess_nativeffi(src)
+    except Exception:
+        # Fallback to the inline POC (kept for backwards compatibility)
+        try:
+            src = preprocess_nativeffi(src)
+        except Exception as e:
+            die(f"Native-FFI preprocessor error: {e}")
     try:
         mod = ast.parse(src, filename=src_path)
     except SyntaxError as e:

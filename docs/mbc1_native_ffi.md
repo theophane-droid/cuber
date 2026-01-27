@@ -3,8 +3,10 @@
 But : appeler simplement des API Windows/Linux en mbc1 à partir de signatures C (docs Microsoft / man pages),
 **sans modifier la VM**.
 
-Implémentation : `tools/mbc1.py` exécute un **préprocesseur** (source->source) avant `ast.parse`. Les directives
-sont remplacées par des fonctions mbc1 ordinaires qui n'utilisent que :
+Implémentation : `tools/mbc1.py` exécute un **préprocesseur** (source->source) avant `ast.parse`.
+
+Le coeur est dans `tools/mbc1lib/nativeffi.py` (design extensible par "règles"),
+et les directives sont remplacées par des fonctions mbc1 ordinaires qui n'utilisent que :
 - `ffi.import_ / ffi.call / ffi.last_err`
 - `mem.*` (alloc, ptr, read/write, get_le/set_le)
 - `enc.*` (CSTRZ/UTF16LEZ)
@@ -33,9 +35,9 @@ Génère une fonction mbc1 wrapper à partir d'une signature.
 
 `bufsize` : taille par défaut utilisée par certains wrappers auto (ex : buffers).
 
-## Mode auto : ce qui est pris en charge dans la POC
+## Mode auto : ce qui est pris en charge
 
-### 1) OUT string Windows (pattern LPWSTR + LPDWORD)
+### 1) OUT string Windows (pattern ... LPWSTR + LPDWORD en fin de signature)
 Exemple :
 ```python
 lib("kernel32.dll")
@@ -68,7 +70,24 @@ La VM manipule surtout : `int`, `float`, `str`, `bytes` et des handles mémoire 
 - **Struct en sortie** : allouez la struct (`S.new()`), passez `mem.ptr(...)`, puis lisez les champs (`S.field(handle)`).
 - **HANDLE** : passez l'entier tel quel (un HANDLE est un pointeur opaque). Les wrappers auto ne "touchent" pas les HANDLE.
 
-## Extensibilité (design)
+## Règles auto (extensible)
+
+Le préprocesseur applique des règles dans cet ordre (première qui match) :
+- Windows : OUT WSTR + size → retourne `str`
+- POSIX : getcwd → retourne `str`
+- Windows : size-query-then-alloc (ex: GetTokenInformation) → retourne `bytes`
+- Windows : ReadProcessMemory → retourne `bytes`
+- fallback : wrapper `raw` (pas de magie, seulement conversion IN strings)
+
+## Ajouter une règle
+
+Éditer `tools/mbc1lib/nativeffi.py` :
+- ajouter une fonction `_gen_*` qui reçoit `(lib, fs, typedefs, ...)` et renvoie `str|None`
+- l'enregistrer dans `gen_wrapper(...): if mode=="auto": ...` avant le fallback.
+
+Contrainte : tout doit se faire via `ffi.*`, `mem.*`, `enc.*`, `bytes.*`, `sys.*` (pas de nouveau hostcall).
+
+## Extensibilité (notes)
 
 La POC est volontairement minimale. La suite logique consiste à :
 1) construire une table de règles de marshalling par type (win/posix) :

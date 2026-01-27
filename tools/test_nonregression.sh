@@ -13,10 +13,13 @@ done
 say "build Debug (build/)"
 rm -rf build
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON >/dev/null
-cmake --build build -j 4 >/dev/null
+cmake --build build -j 2 >/dev/null
 
 say "run mbc1 example suite (Debug)"
 ./tools/test_mbc1_examples.sh >/dev/null
+
+say "run nativeffi pack suite (Debug)"
+bash ./tools/test_nativeffi_pack.sh >/dev/null
 
 say "run debugger smoke"
 bash ./tools/test_bcdbg_rt_smoke.sh >/dev/null
@@ -24,7 +27,7 @@ bash ./tools/test_bcdbg_rt_smoke.sh >/dev/null
 say "build Release (build_rel/) with static curl"
 rm -rf build_rel
 cmake -S . -B build_rel -DCMAKE_BUILD_TYPE=Release -DBCVM_ENABLE_CURL=ON >/dev/null
-cmake --build build_rel -j 4 >/dev/null
+cmake --build build_rel -j 1 >/dev/null
 
 say "verify no dynamic libcurl in Release"
 if ldd build_rel/mbc | grep -i curl >/dev/null 2>&1; then
@@ -48,5 +51,12 @@ say "run key examples under Release"
 ./build_rel/mbc examples/lang_v1_dyn_import_file.bc >/dev/null
 ./build_rel/mbc examples/lang_v1_ckpt_rollback.bc >/dev/null
 BCVM_ALLOW_FFI=1 ./build_rel/mbc examples/lang_v1_linux_getcwd.bc >/dev/null
+
+say "run nativeffi pack suite (Release)"
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  ./build_rel/mbc examples/nativeffi_pack/linux_getcwd_auto.bc >/dev/null
+  ./build_rel/mbc examples/nativeffi_pack/linux_readlink_self_exe.bc >/dev/null
+  ./build_rel/mbc examples/nativeffi_pack/pointers_demo.bc >/dev/null
+fi
 
 say "OK"

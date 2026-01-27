@@ -28,13 +28,9 @@
           
             <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
           
-            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
-          
             <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
           
             <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
-          
-            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
           
             <li><a href="/docs/readme/">Documentation</a></li>
           
@@ -53,10 +49,6 @@
             <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
           
             <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
-          
-            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
-          
-            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
           
         </ul>
       </aside>
@@ -126,114 +118,12 @@ statements.</p>
 <li><code>name</code> must be a <strong>string literal</strong></li>
 <li>keyword arguments are not supported</li>
 </ul>
-<h3 id="configsetcat-key-value--configgetcat-key"><code>config.set(cat, key, value)</code> / <code>config.get(cat, key)</code></h3>
-<p>MBC1 can access the VM config store (CFG opcodes) using a Python-like surface:</p>
-<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">def</span> <span style="color:#a6e22e">main</span>():
-</span></span><span style="display:flex;"><span>    <span style="color:#75715e"># Enable network at runtime</span>
-</span></span><span style="display:flex;"><span>    config<span style="color:#f92672">.</span>set(<span style="color:#e6db74">&#34;POLY&#34;</span>, <span style="color:#e6db74">&#34;NET &#34;</span>, <span style="color:#ae81ff">1</span>)
-</span></span><span style="display:flex;"><span>
-</span></span><span style="display:flex;"><span>    <span style="color:#75715e"># Disable fail-fast (NOFAIL)</span>
-</span></span><span style="display:flex;"><span>    config<span style="color:#f92672">.</span>set(<span style="color:#e6db74">&#34;VMRT&#34;</span>, <span style="color:#e6db74">&#34;NOFL&#34;</span>, <span style="color:#ae81ff">1</span>)
-</span></span></code></pre></div><p>Supported methods:</p>
-<ul>
-<li><code>config.set(cat, key, value)</code> -&gt; <code>CFG_SET</code> (returns a dummy <code>0</code>)</li>
-<li><code>config.get(cat, key)</code> -&gt; <code>CFG_GET</code> (returns the stored value)</li>
-<li><code>config.has(cat, key)</code> -&gt; <code>CFG_HAS</code> (returns <code>0/1</code>)</li>
-<li><code>config.delete(cat, key)</code> -&gt; <code>CFG_DEL</code> (returns a dummy <code>0</code>)</li>
-</ul>
-<p><code>cat</code> and <code>key</code> can be:</p>
-<ul>
-<li>a <strong>4-char string literal</strong> (e.g. <code>&quot;POLY&quot;</code>, <code>&quot;NET &quot;</code>, <code>&quot;FS  &quot;</code>), compiled to a 32-bit FourCC integer</li>
-<li>or any expression that evaluates to an <code>int</code> at runtime</li>
-</ul>
-<p>See <code>docs/security_policy.md</code> for the built-in policy keys.</p>
-<h3 id="callppid-args"><code>callp(pid, *args)</code></h3>
-<p>Compile a direct VM procedure call (<code>CALLP</code>) with a <strong>fixed</strong> procedure id.</p>
-<p>This is mainly for <strong>dynamic procedure import</strong> (<code>PROC_IMPORT</code>), where you import
-bytecode into a well-known slot id and then call it.</p>
-<p>Rules:</p>
-<ul>
-<li><code>pid</code> must be an <strong>integer literal</strong> in V1.</li>
-</ul>
-<p>Example:</p>
-<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-python" data-lang="python"><span style="display:flex;"><span><span style="color:#66d9ef">def</span> <span style="color:#a6e22e">main</span>():
-</span></span><span style="display:flex;"><span>    err <span style="color:#f92672">=</span> proc<span style="color:#f92672">.</span>import_file(<span style="color:#ae81ff">200</span>, <span style="color:#ae81ff">2</span>, <span style="color:#e6db74">&#34;examples/remote_add_module.bc&#34;</span>)
-</span></span><span style="display:flex;"><span>    print(<span style="color:#e6db74">&#34;import_err=&#34;</span>, err)
-</span></span><span style="display:flex;"><span>    print(<span style="color:#e6db74">&#34;result=&#34;</span>, callp(<span style="color:#ae81ff">200</span>, <span style="color:#ae81ff">7</span>, <span style="color:#ae81ff">35</span>))
-</span></span></code></pre></div><h2 id="pseudo-modules-ergonomic-surface">Pseudo-modules (ergonomic surface)</h2>
-<p>MBC1 exposes a few <strong>compile-time</strong> pseudo-modules (they do not exist at runtime).
-They compile directly to hostcalls or VM opcodes.</p>
-<h3 id="mem--managed-memory-handles"><code>mem.*</code> — managed memory handles</h3>
-<p>Maps to <code>HOST MEM_*</code> calls (see <code>docs/host_api.md</code>). Useful for preparing native
-layouts for FFI:</p>
-<ul>
-<li><code>mem.new(size)</code></li>
-<li><code>mem.ptr(handle)</code></li>
-<li><code>mem.get_le(handle, off, width)</code> / <code>mem.set_le(handle, off, width, value)</code></li>
-<li><code>mem.read(handle, off, len)</code> / <code>mem.write(handle, off, bytes)</code></li>
-<li><code>mem.scope_push()</code> / <code>mem.scope_pop()</code> / <code>mem.promote(handle)</code></li>
-</ul>
-<h3 id="bytes--immutable-buffers"><code>bytes.*</code> — immutable buffers</h3>
-<p>Maps to <code>HOST BYTES_*</code> calls.</p>
-<h3 id="enc--encoding-helpers"><code>enc.*</code> — encoding helpers</h3>
-<p>Maps to helpers like <code>STR_TO_CSTRZ</code>, <code>BYTES_CSTRZ_TO_STR</code>, <code>STR_TO_UTF16LEZ</code>,
-<code>BYTES_UTF16LEZ_TO_STR</code>, etc.</p>
-<h3 id="ffi--dynamic-ffi"><code>ffi.*</code> — dynamic FFI</h3>
-<ul>
-<li><code>ffi.import_(lib, sym)</code> -&gt; <code>FFI_IMPORT</code></li>
-<li><code>ffi.call(fn_handle, *args)</code> -&gt; <code>FFI_CALL</code></li>
-<li><code>ffi.last_err()</code> / <code>ffi.clear_err()</code> / <code>ffi.close_lib(lib)</code></li>
-</ul>
-<h3 id="struct--ptr--big-endian-helpers"><code>struct(...)</code> + <code>ptr.*</code> + big-endian helpers</h3>
-<p>MBC1 supports a compile-time <code>struct(...)</code> directive to describe native layouts,
-generating ergonomic accessors like <code>MYSTRUCT.field(h)</code> and <code>MYSTRUCT.addr_field(h)</code>.</p>
-<p>It also provides:</p>
-<ul>
-<li><code>ptr.*</code> helpers (<code>ptr.of</code>, <code>ptr.from_mem</code>, &hellip;)</li>
-<li><code>mem.get_be</code> / <code>mem.set_be</code> and <code>bytes.get_be</code> / <code>bytes.set_be</code></li>
-</ul>
-<p>See: <code>docs/mbc1_structs.md</code>.</p>
-<h3 id="proc--dynamic-procedure-import"><code>proc.*</code> — dynamic procedure import</h3>
-<ul>
-<li><code>proc.import(pid, argc, payload_bytes_or_string)</code></li>
-<li><code>proc.import_file(pid, argc, path)</code></li>
-<li><code>proc.import_http(pid, argc, url)</code> <em>(requires network enabled at runner level)</em></li>
-</ul>
-<h3 id="vm--checkpoints-rollback-safety"><code>vm.*</code> — checkpoints (rollback safety)</h3>
-<p>Checkpoints snapshot VM state so you can <strong>rollback</strong> after running untrusted code.</p>
-<ul>
-<li><code>vm.ckpt_push([flags])</code> -&gt; returns a checkpoint id</li>
-<li><code>vm.ckpt_commit([id])</code> -&gt; drops the checkpoint</li>
-<li><code>vm.ckpt_rollback([id])</code> -&gt; restores snapshot then drops it</li>
-</ul>
-<p><code>flags</code> is a bitmask (default: ALL):</p>
-<ul>
-<li><code>1</code> = stack</li>
-<li><code>2</code> = globals</li>
-<li><code>4</code> = config <em>(and policy mirrors derived from config)</em></li>
-</ul>
-<p>Passing <code>id</code> is optional; <code>0</code> means &ldquo;top of checkpoint stack&rdquo;.</p>
-<p>Example: <code>examples/lang_v1_ckpt_rollback.mbc1</code>.</p>
-<h3 id="http--normalized-http-helpers"><code>http.*</code> — normalized HTTP helpers</h3>
-<p><code>HTTP_REQUEST</code> returns <strong>two</strong> stack values (<code>status</code>, <code>body</code>). In MBC1 V1, every
-expression must leave exactly one value on the stack, so you should use:</p>
-<ul>
-<li><code>http.request_body(method, url, [body], [headers])</code> -&gt; returns <code>body</code> and discards <code>status</code></li>
-<li><code>http.request_status(method, url, [body], [headers])</code> -&gt; returns <code>status</code> and discards <code>body</code></li>
-</ul>
-<h3 id="sys--small-system-helpers"><code>sys.*</code> — small system helpers</h3>
-<ul>
-<li><code>sys.os_name()</code> / <code>sys.ptr_size()</code></li>
-<li><code>sys.time_ms()</code></li>
-<li><code>sys.rand_int(lo, hi)</code> / <code>sys.rand_f01()</code></li>
-</ul>
 <h2 id="known-limitations-v1">Known limitations (V1)</h2>
 <ul>
 <li>No <code>None</code> literal (no <code>PUSH_NIL</code> opcode yet).</li>
 <li>No local variables.</li>
 <li>No keyword args, no <code>*args/**kwargs</code>.</li>
-<li>Calls are limited to <code>name(...)</code> and <code>module.func(...)</code> (pseudo-modules only).</li>
-<li>No attribute access on values (no <code>obj.method(...)</code>).</li>
+<li>Only simple calls: <code>name(...)</code>.</li>
 <li>No <code>and/or/not</code> (yet).</li>
 </ul>
 <h2 id="roadmap-to-v2">Roadmap to V2</h2>

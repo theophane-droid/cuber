@@ -1,0 +1,17 @@
+lib("libc.so.6")
+extern("ssize_t readlink(const char* path, char* buf, size_t bufsiz)", "raw")
+
+def main():
+    config.set("POLY", "FFI ", 1)
+
+    path = "/proc/self/exe"
+    n = 4096
+    buf = mem.new(n)
+    r = readlink(path, mem.ptr(buf), n)
+    if r <= 0:
+        print("readlink failed, err=", ffi.last_err())
+        return 0
+    b = mem.read(buf, 0, r)
+    s = enc.utf8_to_str(b, 0, r)
+    print("self_exe=", s)
+    return 0

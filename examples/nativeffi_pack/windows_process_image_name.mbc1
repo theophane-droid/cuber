@@ -1,0 +1,21 @@
+lib("kernel32.dll")
+extern("HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)", "raw")
+extern("BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)")
+extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+
+def main():
+    # Windows-only example (compiles everywhere). Run on Windows.
+    config.set("POLY", "FFI ", 1)
+
+    pid = 4  # replace
+    h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+    if h == 0:
+        print("OpenProcess failed, err=", ffi.last_err())
+        return 0
+
+    path = QueryFullProcessImageNameW(h, 0)
+    print("pid=", pid, "path=", path)
+    CloseHandle(h)
+    return 0

@@ -1,0 +1,14 @@
+# Windows bindings relevant for EDR/debug workflows.
+#
+# This file intentionally provides *bindings only* (no usage examples) for APIs
+# that are frequently abused for code injection.
+
+lib("kernel32.dll")
+extern("HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)", "raw")
+extern("BOOL WINAPI ReadProcessMemory(HANDLE hProcess, void* lpBaseAddress, void* lpBuffer, SIZE_T nSize, SIZE_T* lpNumberOfBytesRead)")
+extern("void* WINAPI VirtualAllocEx(HANDLE hProcess, void* lpAddress, SIZE_T dwSize, DWORD flAllocationType, DWORD flProtect)", "raw")
+extern("BOOL WINAPI WriteProcessMemory(HANDLE hProcess, void* lpBaseAddress, void* lpBuffer, SIZE_T nSize, SIZE_T* lpNumberOfBytesWritten)", "raw")
+extern("HANDLE WINAPI CreateRemoteThread(HANDLE hProcess, void* lpThreadAttributes, SIZE_T dwStackSize, void* lpStartAddress, void* lpParameter, DWORD dwCreationFlags, DWORD* lpThreadId)", "raw")
+
+lib("ntdll.dll")
+extern("DWORD NtMapViewOfSection(HANDLE SectionHandle, HANDLE ProcessHandle, void** BaseAddress, ULONG_PTR ZeroBits, SIZE_T CommitSize, void* SectionOffset, SIZE_T* ViewSize, DWORD InheritDisposition, DWORD AllocationType, DWORD Win32Protect)", "raw")

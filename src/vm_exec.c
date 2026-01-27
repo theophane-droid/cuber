@@ -14,6 +14,17 @@ VM* vm_create(const Bytecode* bc, Host* host, Policy* policy){
     vm->last_error = 0;
     vm->fp = 0;
     memset(vm->procs, 0, sizeof(vm->procs));
+    vm->print_hook_depth = 0;
+
+    /* Register PROC 0 (main entrypoint) at offset 0 in the initial bytecode.
+       This allows bytecode to CALLP 0 as a stable "main" reference.
+    */
+    vm->procs[0].used = 1;
+    vm->procs[0].id = 0;
+    vm->procs[0].argc = 0;
+    vm->procs[0].addr = 0;
+    vm->procs[0].bc = bc;
+    vm->procs[0].owned_bc = NULL;
     vm->cfg_head = NULL;
     vm->ckpt_head = NULL;
     vm->ckpt_next_id = 1;

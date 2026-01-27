@@ -28,13 +28,9 @@
           
             <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
           
-            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
-          
             <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
           
             <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
-          
-            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
           
             <li><a href="/docs/readme/">Documentation</a></li>
           
@@ -53,10 +49,6 @@
             <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
           
             <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
-          
-            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
-          
-            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
           
         </ul>
       </aside>
@@ -78,164 +70,6 @@ This makes it easier to embed the VM in higher-risk contexts (plugins, automatio
 <li><code>allow_insecure_tls</code>: allows HTTPS without certificate verification (use with care)</li>
 <li><code>max_steps</code>: max VM opcode steps before aborting</li>
 </ul>
-<h2 id="enabledisable-policies-runner">Enable/disable policies (runner)</h2>
-<h3 id="environment-variables">Environment variables</h3>
-<p>The default policy is <strong>deny-by-default</strong>.</p>
-<p>Boolean environment variables accept <code>1</code>, <code>true</code>, or <code>yes</code> (case-insensitive) to enable.</p>
-<table>
-  <thead>
-      <tr>
-          <th>Policy</th>
-          <th>Env var</th>
-          <th style="text-align: right">Default</th>
-          <th>Notes</th>
-      </tr>
-  </thead>
-  <tbody>
-      <tr>
-          <td>Network</td>
-          <td><code>BCVM_ALLOW_NETWORK=1</code></td>
-          <td style="text-align: right">off</td>
-          <td>Enables <code>HOST_NET_*</code>, <code>HOST_HTTP_REQUEST</code>, <code>HOST_WS_*</code></td>
-      </tr>
-      <tr>
-          <td>Process exec</td>
-          <td><code>BCVM_ALLOW_PROCESS=1</code></td>
-          <td style="text-align: right">off</td>
-          <td>Enables <code>HOST_PROC_*</code></td>
-      </tr>
-      <tr>
-          <td>Filesystem</td>
-          <td><code>BCVM_ALLOW_FS=1</code></td>
-          <td style="text-align: right">off</td>
-          <td>Enables <code>HOST_FILE_*</code></td>
-      </tr>
-      <tr>
-          <td>FS root</td>
-          <td><code>BCVM_FS_ROOT=/some/root</code></td>
-          <td style="text-align: right">unset</td>
-          <td>Optional chroot-like root for file accesses</td>
-      </tr>
-      <tr>
-          <td>FFI</td>
-          <td><code>BCVM_ALLOW_FFI=1</code></td>
-          <td style="text-align: right">off</td>
-          <td>Enables <code>HOST_FFI_*</code> (not runtime-tunable via CFG in V1)</td>
-      </tr>
-      <tr>
-          <td>Insecure TLS</td>
-          <td><code>BCVM_INSECURE_TLS=1</code></td>
-          <td style="text-align: right">off</td>
-          <td>Allows HTTPS without certificate verification</td>
-      </tr>
-      <tr>
-          <td>Loopback-only</td>
-          <td><code>BCVM_LOOPBACK_ONLY=0</code></td>
-          <td style="text-align: right">on</td>
-          <td>Default is loopback-only; set to <code>0/false/no</code> to disable</td>
-      </tr>
-      <tr>
-          <td>Max steps</td>
-          <td><code>BCVM_MAX_STEPS=200000</code></td>
-          <td style="text-align: right">100000</td>
-          <td>Instruction budget before abort</td>
-      </tr>
-      <tr>
-          <td>Max stack</td>
-          <td><code>BCVM_MAX_STACK=2048</code></td>
-          <td style="text-align: right">1024</td>
-          <td>VM stack limit</td>
-      </tr>
-  </tbody>
-</table>
-<h3 id="cli-flags-mbc-runner">CLI flags (mbc runner)</h3>
-<p>The <code>mbc</code> runner also supports a few flags:</p>
-<ul>
-<li><code>-n</code> : allow network</li>
-<li><code>-p</code> : allow process exec</li>
-<li><code>-s STEPS</code> : set max VM steps</li>
-</ul>
-<h2 id="runtime-tuning-via-cfg_set-inside-the-vm">Runtime tuning via CFG_SET (inside the VM)</h2>
-<p>BCVM exposes a small <strong>typed config store</strong> reachable from bytecode via opcodes:
-<code>CFG_SET</code>, <code>CFG_GET</code>, <code>CFG_HAS</code>, <code>CFG_DEL</code>.</p>
-<p>When the category is <code>POLY</code>, the VM also applies the value to the live <code>Policy</code> struct,
-so hostcall permission checks reflect changes immediately.</p>
-<h3 id="policy-config-keys">Policy config keys</h3>
-<p>Category <code>POLY</code> (ASCII <code>&quot;POLY&quot;</code>, hex <code>0x504F4C59</code>):</p>
-<table>
-  <thead>
-      <tr>
-          <th>Policy field</th>
-          <th style="text-align: right">Key (ASCII)</th>
-          <th style="text-align: right">Hex</th>
-          <th>Value</th>
-      </tr>
-  </thead>
-  <tbody>
-      <tr>
-          <td><code>allow_network</code></td>
-          <td style="text-align: right"><code>&quot;NET &quot;</code></td>
-          <td style="text-align: right"><code>0x4E455420</code></td>
-          <td>truthy/falsey</td>
-      </tr>
-      <tr>
-          <td><code>allow_process</code></td>
-          <td style="text-align: right"><code>&quot;PROC&quot;</code></td>
-          <td style="text-align: right"><code>0x50524F43</code></td>
-          <td>truthy/falsey</td>
-      </tr>
-      <tr>
-          <td><code>allow_fs</code></td>
-          <td style="text-align: right"><code>&quot;FS  &quot;</code></td>
-          <td style="text-align: right"><code>0x46532020</code></td>
-          <td>truthy/falsey</td>
-      </tr>
-      <tr>
-          <td><code>fs_root</code></td>
-          <td style="text-align: right"><code>&quot;FSRT&quot;</code></td>
-          <td style="text-align: right"><code>0x46535254</code></td>
-          <td>string path</td>
-      </tr>
-      <tr>
-          <td><code>allow_insecure_tls</code></td>
-          <td style="text-align: right"><code>&quot;TLSI&quot;</code></td>
-          <td style="text-align: right"><code>0x544C5349</code></td>
-          <td>truthy/falsey</td>
-      </tr>
-      <tr>
-          <td><code>restrict_loopback_only</code></td>
-          <td style="text-align: right"><code>&quot;LOOP&quot;</code></td>
-          <td style="text-align: right"><code>0x4C4F4F50</code></td>
-          <td>truthy/falsey</td>
-      </tr>
-      <tr>
-          <td><code>max_steps</code></td>
-          <td style="text-align: right"><code>&quot;STEP&quot;</code></td>
-          <td style="text-align: right"><code>0x53544550</code></td>
-          <td>int</td>
-      </tr>
-      <tr>
-          <td><code>max_stack</code></td>
-          <td style="text-align: right"><code>&quot;STAK&quot;</code></td>
-          <td style="text-align: right"><code>0x5354414B</code></td>
-          <td>int</td>
-      </tr>
-  </tbody>
-</table>
-<p>Notes:</p>
-<ul>
-<li>Keys are <strong>exactly 4 characters</strong>. Some include trailing spaces (<code>&quot;NET &quot;</code>, <code>&quot;FS  &quot;</code>).</li>
-<li>Values are typed (<code>int</code>, <code>bool</code>, <code>float</code>, <code>string</code>). Truthiness follows the VM rules.</li>
-</ul>
-<h3 id="nofail-disable-fail-fast">NOFAIL (disable fail-fast)</h3>
-<p>By default, the VM is <strong>fail-fast</strong>: on an error, execution stops.</p>
-<p>You can disable fail-fast by setting:</p>
-<ul>
-<li>Category <code>VMRT</code> (ASCII <code>&quot;VMRT&quot;</code>, hex <code>0x564D5254</code>)</li>
-<li>Key <code>NOFL</code> (ASCII <code>&quot;NOFL&quot;</code>, hex <code>0x4E4F464C</code>)</li>
-<li>Value: truthy enables <strong>NOFAIL</strong> (errors are reflected in <code>GETERR</code>, execution continues)</li>
-</ul>
-<p>See <code>examples/errors_nofail.bcasm</code>.</p>
 <h2 id="memory-layer-notes">Memory layer notes</h2>
 <p>The managed memory layer (BYTES/MEM) does not allow arbitrary pointer dereference.
 All mutation and reads happen through VM-owned buffers and handles, which helps keep the runtime safe.</p>

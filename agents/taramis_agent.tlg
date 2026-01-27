@@ -1,0 +1,59 @@
+# Taramis agent (taramis-lang / .tlg)
+#
+# Proc IDs:
+#   0: main bytecode (this file's top-level loop)
+#   1: poll/execute loop (proc_1)
+#   2: print hook (proc_2)
+
+SERVER_HOST = "127.0.0.1"
+SERVER_PORT = "9001"
+
+sock = -1
+
+
+def proc_2(line):
+    # Redirect stdout to the management server.
+    global sock
+    if sock < 0:
+        return 0
+    b = enc.utf8_bytes(line)
+    hx = bytes.to_hex(b)
+    host("NET_SEND", sock, "OUT " + hx + "\n")
+    return 0
+
+
+def proc_1():
+    # Poll the server and execute a bytecode module if present.
+    global sock
+    if sock < 0:
+        sock = host("NET_CONNECT", SERVER_HOST, SERVER_PORT)
+
+    # Ask for work.
+    host("NET_SEND", sock, "POLL\n")
+    resp = host("NET_RECV", sock, 1048576)
+
+    # If the operator did not queue anything, do nothing.
+    if resp == "NOOP\n":
+        return 0
+
+    # Otherwise, resp is hex-encoded .bc (whitespace/newlines allowed).
+    bc_blob = bytes.from_hex(resp)
+    err = proc.import(250, 0, bc_blob)
+    if err != 0:
+        print("import_err=", err)
+        host("NET_SEND", sock, "DONE\n")
+        return 0
+
+    callp(250)
+    host("NET_SEND", sock, "DONE\n")
+    return 0
+
+
+def main():
+    # Enable networking for the VM (runner must also allow it).
+    config.set("POLY", "NET ", 1)
+
+    while True:
+        callp(1)
+        host("SLEEP_MS", 2000)
+

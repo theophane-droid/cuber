@@ -1,0 +1,17 @@
+# Pointers in MBC1 are just integer addresses returned by mem.ptr(handle).
+# To create "T*" or "T**", you allocate memory slots and pass their addresses.
+
+def main():
+    # pointer to u32 (u32*)
+    x = mem.new(4)
+    mem.set_le(x, 0, 4, 123)
+    px = mem.ptr(x)
+    print("px=", px, "x=", mem.get_le(x, 0, 4))
+
+    # pointer to pointer (void** / u32** / ...)
+    slot = mem.new(sys.ptr_size())
+    mem.set_le(slot, 0, sys.ptr_size(), px)   # *slot = px
+    pslot = mem.ptr(slot)                     # address of the slot
+    px2 = mem.get_le(slot, 0, sys.ptr_size()) # read back *slot
+    print("pslot=", pslot, "*slot=", px2)
+    return 0

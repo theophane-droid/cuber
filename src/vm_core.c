@@ -109,13 +109,20 @@ static int unwind_proc(struct VM* vm, int code){
     vm->fp--;
         if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
 
+    /* Print hook recursion guard: PROC 2 is invoked as discard_ret. */
+    if (fr->proc_id == 2 && fr->discard_ret && vm->print_hook_depth > 0) {
+        vm->print_hook_depth--;
+    }
+
     /* resume after CALLP */
     if (fr->ret_off > vm->bc->code_size) return -1;
     vm->ip = vm->bc->code + fr->ret_off;
 
-    /* push status + nil result */
-    if (!vm_push(vm, _bc_make_int((int64_t)code))) return -1;
-    if (!vm_push(vm, _bc_make_nil())) return -1;
+    /* push status + nil result (unless the frame is discard_ret) */
+    if (!fr->discard_ret) {
+        if (!vm_push(vm, _bc_make_int((int64_t)code))) return -1;
+        if (!vm_push(vm, _bc_make_nil())) return -1;
+    }
     return 0;
 }
 
@@ -451,12 +458,21 @@ case OP_PROCSET: {
     uint8_t argc = *vm->ip++;
     uint32_t addr = (uint32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip += 4;
     if (addr >= vm->bc->code_size){ RETURN_ERROR(BCERR_PROC_OOB); }
-    if (proc_set(vm, pid, argc, addr, NULL, NULL) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
+    if (pid < 100) {
+        /* Reserved system range (0–99). Allowed but potentially dangerous. */
+        fprintf(stderr, "[proc] warning: PROCSET reserved pid %u\n", (unsigned)pid);
+    }
+    /* Bind the proc to the current module (vm->bc) so calls remain stable even
+       if invoked from another imported module later. */
+    if (proc_set(vm, pid, argc, addr, vm->bc, NULL) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
 } break;
 
 case OP_PROCDEL: {
     if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
     uint16_t pid = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
+    if (pid < 100) {
+        fprintf(stderr, "[proc] warning: PROCDEL reserved pid %u\n", (unsigned)pid);
+    }
     (void)proc_del(vm, pid);
 } break;
 
@@ -515,6 +531,7 @@ case OP_CALLP: {
     fr->base_sp = base_sp;
     fr->ret_off = (uint32_t)(vm->ip - vm->bc->code);
         fr->caller_bc = vm->bc; /* resume after CALLP operands */
+    fr->discard_ret = 0;
     if (pe->bc) { vm->bc = pe->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
         vm->ip = vm->bc->code + pe->addr;
 } break;
@@ -550,11 +567,21 @@ case OP_RET: {
     vm->fp--;
         if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
 
-    if (fr->ret_off > vm->bc->code_size){ value_free(&retv); RETURN_ERROR(BCERR_PROC_OOB); }
-    vm->ip = vm->bc->code + fr->ret_off;
+	if (fr->ret_off > vm->bc->code_size){ value_free(&retv); RETURN_ERROR(BCERR_PROC_OOB); }
+	vm->ip = vm->bc->code + fr->ret_off;
 
-    if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
-    if (!vm_push(vm, retv)){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
+	/* Print hook recursion guard: PROC 2 is invoked as discard_ret. */
+	if (fr->proc_id == 2 && fr->discard_ret && vm->print_hook_depth > 0) {
+		vm->print_hook_depth--;
+	}
+
+    if (!fr->discard_ret) {
+        if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
+        if (!vm_push(vm, retv)){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
+    } else {
+        /* Fire-and-forget call (used by PROC 2 print hook). */
+        value_free(&retv);
+    }
 } break;
 
 case OP_SWAP: {

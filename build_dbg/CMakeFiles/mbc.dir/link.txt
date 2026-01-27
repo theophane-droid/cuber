@@ -1,1 +1,0 @@
-/usr/bin/cc -g CMakeFiles/mbc.dir/src/main.c.o CMakeFiles/mbc.dir/src/embed_payload_bc_stub.c.o -o mbc  libbcvm_lib.a -ldl 

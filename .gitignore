@@ -1,3 +1,5 @@
 build/
 *.zip
 lib/
+*.pyc
+**/__pycache__/

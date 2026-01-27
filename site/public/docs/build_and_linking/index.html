@@ -28,13 +28,9 @@
           
             <li><a href="/docs/assembler/">BCVM Assembler (.bcasm)</a></li>
           
-            <li><a href="/docs/bcvm_lib/">bcvm_lib</a></li>
-          
             <li><a href="/docs/build_and_linking/">Building (CMake) &amp; linking notes</a></li>
           
             <li><a href="/docs/bytecode/">Bytecode format &amp; instructions</a></li>
-          
-            <li><a href="/docs/debugger/">Debugger runtime (Python)</a></li>
           
             <li><a href="/docs/readme/">Documentation</a></li>
           
@@ -53,10 +49,6 @@
             <li><a href="/docs/mbc1_language/">MBC1 — a tiny Python-subset language that compiles to BCVM</a></li>
           
             <li><a href="/docs/mbc1_guide/">MBC1 Guide</a></li>
-          
-            <li><a href="/docs/mbc1_structs/">MBC1 Structs, Pointers, and Endianness</a></li>
-          
-            <li><a href="/docs/mbc1_native_ffi/">Native-FFI haut niveau (POC)</a></li>
           
         </ul>
       </aside>
@@ -126,12 +118,7 @@ Path to the payload <code>.bc</code> to embed (required when <code>BCVM_EMBED_PA
 </li>
 </ul>
 <p>See <code>embedded_payload.md</code> for details.</p>
-<h2 id="build-example">Build example</h2>
-<p>This way you can build mbc with an embedded bytecode :</p>
-<div class="highlight"><pre tabindex="0" style="color:#f8f8f2;background-color:#272822;-moz-tab-size:4;-o-tab-size:4;tab-size:4;"><code class="language-bash" data-lang="bash"><span style="display:flex;"><span>mkdir build <span style="color:#f92672">&amp;&amp;</span> cd build
-</span></span><span style="display:flex;"><span>cmake -DBCVM_ENABLE_CURL<span style="color:#f92672">=</span>ON -DBCVM_EMBED_PAYLOAD<span style="color:#f92672">=</span>ON -DBCVM_EMBED_PAYLOAD_PATH<span style="color:#f92672">=</span>examples/config.bc ..
-</span></span><span style="display:flex;"><span>make
-</span></span></code></pre></div>
+
 </article>
 
       </main>

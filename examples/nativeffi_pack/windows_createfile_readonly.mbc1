@@ -1,0 +1,26 @@
+lib("kernel32.dll")
+extern("HANDLE WINAPI CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, void* lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)", "raw")
+extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
+
+GENERIC_READ = 0x80000000
+FILE_SHARE_READ = 0x00000001
+OPEN_EXISTING = 3
+FILE_ATTRIBUTE_NORMAL = 0x00000080
+
+def main():
+    # Windows-only example (compiles everywhere). Run on Windows.
+    config.set("POLY", "FFI ", 1)
+
+    h = CreateFileW(
+        "C:\\Windows\\System32\\notepad.exe",
+        GENERIC_READ,
+        FILE_SHARE_READ,
+        0,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        0,
+    )
+    print("handle=", h)
+    if h != 0:
+        CloseHandle(h)
+    return 0

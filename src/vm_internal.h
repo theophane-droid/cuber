@@ -43,18 +43,18 @@ const unsigned char* _bc_bytes_data(const BcBytes* b);
 
 /* ====== Config category/key for Policy tuning ======
    cat  = 'POLY' (0x504F4C59)
-   keys = fourcc: 'NET ', 'FFI' 'PROC', 'FS  ', 'FSRT', 'TLSI', 'LOOP', 'STEP', 'STAK'
+   keys = fourcc: 'NET ', 'PROC', 'FS  ', 'FSRT', 'FFI ', 'TLSI', 'LOOP', 'STEP', 'STAK'
 */
 #define BCVM_CFGCAT_POLY  (0x504F4C59u)
 #define BCVM_CFGKEY_NET   (0x4E455420u) /* 'NET ' */
 #define BCVM_CFGKEY_PROC  (0x50524F43u) /* 'PROC' */
 #define BCVM_CFGKEY_FS    (0x46532020u) /* 'FS  ' */
 #define BCVM_CFGKEY_FSRT  (0x46535254u) /* 'FSRT' */
+#define BCVM_CFGKEY_FFI   (0x46464920u) /* 'FFI ' */
 #define BCVM_CFGKEY_TLSI  (0x544C5349u) /* 'TLSI' */
 #define BCVM_CFGKEY_LOOP  (0x4C4F4F50u) /* 'LOOP' */
 #define BCVM_CFGKEY_STEP  (0x53544550u) /* 'STEP' */
 #define BCVM_CFGKEY_STAK  (0x5354414Bu) /* 'STAK' */
-#define BCVM_CFGKEY_FFI   (0x46464920u) /* 'FFI ' */
 
 /* ====== Internal config entry ====== */
 struct CfgEnt {
@@ -83,6 +83,7 @@ struct CallFrame {
     uint32_t ret_off;   /* absolute offset in code to resume */
     int      base_sp;   /* sp at entry (after args removed) */
     const Bytecode* caller_bc;
+    uint8_t  discard_ret; /* if set, RET does not push (status,result) */
 };
 
 /* ====== VM checkpoints ======
@@ -143,6 +144,9 @@ struct VM {
     /* Checkpoint stack */
     struct VmCkpt* ckpt_head;
     uint32_t ckpt_next_id;
+
+    /* Host hooks */
+    int print_hook_depth;
 };
 
 /* ====== Config helpers ====== */
