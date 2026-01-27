@@ -13,7 +13,6 @@ sock = -1
 
 def proc_2(line):
     # Redirect stdout to the management server.
-    global sock
     if sock < 0:
         return 0
     b = enc.utf8_bytes(line)
@@ -24,7 +23,6 @@ def proc_2(line):
 
 def proc_1():
     # Poll the server and execute a bytecode module if present.
-    global sock
     if sock < 0:
         sock = host("NET_CONNECT", SERVER_HOST, SERVER_PORT)
 
@@ -38,7 +36,7 @@ def proc_1():
 
     # Otherwise, resp is hex-encoded .bc (whitespace/newlines allowed).
     bc_blob = bytes.from_hex(resp)
-    err = proc.import(250, 0, bc_blob)
+    err = host("PROC_IMPORT", 250, 0, bc_blob)
     if err != 0:
         print("import_err=", err)
         host("NET_SEND", sock, "DONE\n")

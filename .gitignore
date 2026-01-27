@@ -3,3 +3,4 @@ build/
 lib/
 *.pyc
 **/__pycache__/
+site/
