@@ -1,0 +1,11 @@
+# Builtin: ls
+# Placeholder: __PATH__
+
+TARGET = "__PATH__"
+
+def main():
+    print(host("DIR_LIST", TARGET))
+    return 0
+
+
+main()

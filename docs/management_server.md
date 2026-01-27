@@ -1,49 +1,72 @@
-# Management Server + Agent
+# Management server
 
-This repo includes a minimal management server and a polling agent.
+The management server (`server/taramis_server.py`) provides an interactive CLI to control multiple agents.
 
-## Build / run the VM
-
-The runner must allow networking for the agent:
-
-```bash
-make    # or cmake build, depending on your setup
-```
-
-Run bytecode with network enabled (example flag may differ per runner):
-
-```bash
-./build/mbc -n agents/taramis_agent.bc
-```
-
-## Compile the agent (.tlg -> .bc)
-
-```bash
-python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc
-```
-
-## Start the server + CLI
+## Start
 
 ```bash
 python3 server/taramis_server.py --host 0.0.0.0 --port 9001
 ```
 
-In the CLI:
+Run an agent (example):
 
-- `agents` list connected agents
-- `use <id>` enter an agent
-- `runbc <file.bc>` send a bytecode module and wait
-- `bgbc <file.bc>` send a bytecode module in background
-- `jobs` list queued/running/done jobs
+```bash
+./build/mbc -n agents/taramis_agent.bc
+```
 
-## Behavior when no command is queued
+## CLI basics
 
-Agents send `POLL` every ~2 seconds. If the operator has not queued a new task,
-the server replies `NOOP` and the agent executes nothing.
+- `agents` — list connected agents
+- `use <id>` — enter an agent session
+- `back` — leave the agent session
 
-## Stdout capture
+## Running bytecode
 
-If the agent defines **PROC 2**, `print()` is redirected to PROC 2, which in the
-provided agent forwards output to the server over the socket.
+- `runbc <path.bc|path.tlg> [args...]` — run in foreground
+- `bgbc <path.bc|path.tlg> [args...]` — queue in background
 
-See: `docs/system_procs.md`.
+Positional arguments are exposed to the running module via hostcalls:
+
+- `host("ARGC") -> int`
+- `host("ARGV", i) -> string`
+- `host("ARGV_INT", i, default) -> int`
+
+When a `.tlg` path is provided, the server compiles it on the fly using:
+
+```bash
+python3 tools/taramis_lang.py <file.tlg> -o <temp.bc>
+```
+
+## Builtins (pwd/cd/ls/upload/download)
+
+These commands are compiled on the fly from templates under:
+
+- `agents/builtins/linux/`
+- `agents/builtins/win/`
+
+The server chooses the template directory based on the agent's `HELLO <platform>` line (sent once after connection).
+
+Builtins use VM hostcalls (see `docs/host_api.md`):
+
+- `pwd` uses `CWD`
+- `cd` uses `CHDIR`
+- `ls` uses `DIR_LIST`
+- `upload` uses `FILE_WRITE`
+- `download` uses `FILE_READ`
+
+### download framing
+
+`download` transfers bytes by having the bytecode print a single line prefixed with:
+
+```
+__BINHEX__<hex>
+```
+
+The server consumes this frame and writes the decoded bytes to the requested local path (the frame is not printed).
+
+## Autocomplete
+
+The CLI provides basic tab completion for:
+
+- `.bc` / `.tlg` paths in `runbc` / `bgbc`
+- local paths in `upload` and `download` (destination)

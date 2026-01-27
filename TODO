@@ -1,0 +1,8 @@
+# TODO
+
+Pb : pas d'output des commandes 
+- faire fonctionner le serveur pour pouvoir lancer plus mbc et plusieurs agents en même tps
+- pouvoir passer des arguments positionnels au mbc
+- builtin shell cd, ls, upload, download
+- auto complete path
+

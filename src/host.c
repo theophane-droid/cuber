@@ -26,10 +26,12 @@ static int sock_get(Host *h, int idx, sock_t *out);
 #include <fileapi.h>
 #include <processthreadsapi.h>
 #include <windows.h>
+#include <direct.h>
 #endif
 #include <sys/stat.h>
 #ifndef _WIN32
 #include <sys/statvfs.h>
+#include <dirent.h>
 #include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
@@ -161,6 +163,10 @@ struct Host {
     char* name;
     void* addr;
   } ffi_syms[256];
+
+  /* Runtime argv support (set by agent for runbc) */
+  int rt_argc;
+  char **rt_argv;
 };
 
 static uint64_t rng_next(Host *h) {
@@ -1312,6 +1318,16 @@ void host_destroy(Host *h) {
       memset(e, 0, sizeof(*e));
     }
   }
+
+  /* runtime argv cleanup */
+  if (h->rt_argv) {
+    for (int i = 0; i < h->rt_argc; i++) {
+      free(h->rt_argv[i]);
+    }
+    free(h->rt_argv);
+    h->rt_argv = NULL;
+    h->rt_argc = 0;
+  }
 for (int i = 0; i < BCVM_MAX_SOCKETS; i++) {
     if (h->sockets[i].in_use) {
       net_close(h->sockets[i].s);
@@ -1920,6 +1936,34 @@ static int host_net_connect(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, _bc_make_int(idx));
 }
 
+// Non-throwing variants: never signal BCERR_HOSTCALL.
+// They return a sentinel value on failure.
+//
+// NET_CONNECT_TRY(host:str, port:str) -> int socket_idx or -1
+static int host_net_connect_try(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_network(vm) != 0) {
+    return push_val(vm, _bc_make_int(-1));
+  }
+  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING) {
+    return push_val(vm, _bc_make_int(-1));
+  }
+  const char *host = _bc_str_cstr(args[0].as.s);
+  const char *port = _bc_str_cstr(args[1].as.s);
+  if (enforce_loopback_only(vm, host) != 0) {
+    return push_val(vm, _bc_make_int(-1));
+  }
+  sock_t s;
+  if (net_connect(host, port, &s) != 0) {
+    return push_val(vm, _bc_make_int(-1));
+  }
+  int idx = sock_store(vm->host, s);
+  if (idx < 0) {
+    net_close(s);
+    return push_val(vm, _bc_make_int(-1));
+  }
+  return push_val(vm, _bc_make_int(idx));
+}
+
 static int host_net_send(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_network(vm) != 0)
     return -1;
@@ -1934,6 +1978,23 @@ static int host_net_send(struct VM *vm, int argc, struct Value *args) {
       net_send(s, _bc_str_cstr(args[1].as.s), _bc_str_len(args[1].as.s), &sent);
   if (rc != 0)
     return -1;
+  return push_val(vm, _bc_make_int(sent));
+}
+
+// NET_SEND_TRY(sock:int, data:str) -> int bytes_sent or -1
+static int host_net_send_try(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_network(vm) != 0)
+    return push_val(vm, _bc_make_int(-1));
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING)
+    return push_val(vm, _bc_make_int(-1));
+  int idx = (int)args[0].as.i;
+  sock_t s;
+  if (sock_get(vm->host, idx, &s) != 0)
+    return push_val(vm, _bc_make_int(-1));
+  int sent = 0;
+  int rc = net_send(s, _bc_str_cstr(args[1].as.s), _bc_str_len(args[1].as.s), &sent);
+  if (rc != 0)
+    return push_val(vm, _bc_make_int(-1));
   return push_val(vm, _bc_make_int(sent));
 }
 
@@ -1962,6 +2023,35 @@ static int host_net_recv(struct VM *vm, int argc, struct Value *args) {
   free(buf);
   return push_val(vm, v);
 }
+
+// NET_RECV_TRY(sock:int, maxlen:int) -> string data or "" on failure
+static int host_net_recv_try(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_network(vm) != 0)
+    return push_val(vm, _bc_make_string("", 0));
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+    return push_val(vm, _bc_make_string("", 0));
+  int idx = (int)args[0].as.i;
+  int maxlen = (int)args[1].as.i;
+  if (maxlen <= 0 || maxlen > 1 << 20)
+    return push_val(vm, _bc_make_string("", 0));
+  sock_t s;
+  if (sock_get(vm->host, idx, &s) != 0)
+    return push_val(vm, _bc_make_string("", 0));
+  char *buf = (char *)calloc((size_t)maxlen + 1, 1);
+  if (!buf)
+    return push_val(vm, _bc_make_string("", 0));
+  int recvd = 0;
+  int rc = net_recv(s, buf, (size_t)maxlen, &recvd);
+  if (rc != 0) {
+    free(buf);
+    return push_val(vm, _bc_make_string("", 0));
+  }
+  Value v = _bc_make_string(buf, (size_t)recvd);
+  free(buf);
+  return push_val(vm, v);
+}
+
+
 
 static int host_net_close(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_network(vm) != 0)
@@ -2464,6 +2554,200 @@ static int host_disk_info(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, v);
 #endif
 }
+
+/* -------- Cross-platform FS helpers -------- */
+
+// SYS_PLATFORM() -> "linux" / "windows"
+static int host_sys_platform(struct VM *vm, int argc, struct Value *args) {
+  (void)args;
+  if (argc != 0) return -1;
+#ifdef _WIN32
+  return push_val(vm, _bc_make_string("windows", 7));
+#else
+  return push_val(vm, _bc_make_string("linux", 5));
+#endif
+}
+
+// CWD() -> string
+static int host_cwd(struct VM *vm, int argc, struct Value *args) {
+  (void)args;
+  if (argc != 0) return -1;
+  if (check_policy_fs(vm) != 0) return -1;
+  char buf[4096];
+#ifdef _WIN32
+  if (!_getcwd(buf, (int)sizeof(buf))) return -1;
+#else
+  if (!getcwd(buf, sizeof(buf))) return -1;
+#endif
+  struct Value v = _bc_make_string(buf, strlen(buf));
+  return push_val(vm, v);
+}
+
+// CHDIR(path:string) -> int 1 on success, 0 on failure
+static int host_chdir(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 1 || args[0].type != VAL_STRING) return -1;
+  if (check_policy_fs(vm) != 0) return -1;
+  const char *path = _bc_str_cstr(args[0].as.s);
+  if (path_allowed(vm, path) != 0) return -1;
+#ifdef _WIN32
+  int rc = _chdir(path);
+#else
+  int rc = chdir(path);
+#endif
+  return push_val(vm, _bc_make_int(rc == 0 ? 1 : 0));
+}
+
+// DIR_LIST(path:string) -> string (one entry per line)
+static int host_dir_list(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 1 || args[0].type != VAL_STRING) return -1;
+  if (check_policy_fs(vm) != 0) return -1;
+  const char *path = _bc_str_cstr(args[0].as.s);
+  if (path_allowed(vm, path) != 0) return -1;
+
+  char *out = NULL;
+  size_t out_len = 0, out_cap = 0;
+
+#ifdef _WIN32
+  char pattern[4096];
+  snprintf(pattern, sizeof(pattern), "%s\\*", path);
+  WIN32_FIND_DATAA ffd;
+  HANDLE h = FindFirstFileA(pattern, &ffd);
+  if (h == INVALID_HANDLE_VALUE) {
+    return push_val(vm, _bc_make_string("", 0));
+  }
+  do {
+    const char *name = ffd.cFileName;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+    buf_append_cstr(&out, &out_len, &out_cap, name);
+    buf_append_cstr(&out, &out_len, &out_cap, "\n");
+  } while (FindNextFileA(h, &ffd));
+  FindClose(h);
+#else
+  DIR *d = opendir(path);
+  if (!d) {
+    return push_val(vm, _bc_make_string("", 0));
+  }
+  struct dirent *de;
+  while ((de = readdir(d)) != NULL) {
+    const char *name = de->d_name;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+    buf_append_cstr(&out, &out_len, &out_cap, name);
+    buf_append_cstr(&out, &out_len, &out_cap, "\n");
+  }
+  closedir(d);
+#endif
+
+  struct Value v = _bc_make_string(out ? out : "", out ? out_len : 0);
+  free(out);
+  return push_val(vm, v);
+}
+
+/* -------- Runtime argv support -------- */
+
+// ARGC() -> int
+static int host_argc(struct VM *vm, int argc, struct Value *args) {
+  (void)args;
+  if (argc != 0) return -1;
+  return push_val(vm, _bc_make_int((int64_t)vm->host->rt_argc));
+}
+
+// ARGV(i:int) -> string
+static int host_argv(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 1 || args[0].type != VAL_INT) return -1;
+  int64_t i = args[0].as.i;
+  if (i < 0 || i >= vm->host->rt_argc) return push_val(vm, _bc_make_string("", 0));
+  const char *s = vm->host->rt_argv[i];
+  if (!s) return push_val(vm, _bc_make_string("", 0));
+  return push_val(vm, _bc_make_string(s, strlen(s)));
+}
+
+// ARGV_INT(i:int, default:int) -> int
+static int host_argv_int(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) return -1;
+  int64_t i = args[0].as.i;
+  int64_t defv = args[1].as.i;
+  if (i < 0 || i >= vm->host->rt_argc) return push_val(vm, _bc_make_int(defv));
+  const char *s = vm->host->rt_argv[i];
+  if (!s) return push_val(vm, _bc_make_int(defv));
+  char *end = NULL;
+  long long v = strtoll(s, &end, 10);
+  if (!end || end == s || *end != '\0') return push_val(vm, _bc_make_int(defv));
+  return push_val(vm, _bc_make_int((int64_t)v));
+}
+
+// ARGS_SET_HEX(argc:int, joined_hex:string) -> int 1 on success
+// joined_hex is a whitespace-separated list of hex-encoded UTF-8 tokens.
+static int host_args_set_hex(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING) return -1;
+  int n = (int)args[0].as.i;
+  if (n < 0 || n > 64) return -1;
+
+  // free previous
+  if (vm->host->rt_argv) {
+    for (int i = 0; i < vm->host->rt_argc; i++) free(vm->host->rt_argv[i]);
+    free(vm->host->rt_argv);
+    vm->host->rt_argv = NULL;
+    vm->host->rt_argc = 0;
+  }
+
+  const char *joined = _bc_str_cstr(args[1].as.s);
+  // Copy joined to tokenize
+ #ifdef _WIN32
+  char *tmp = _strdup(joined ? joined : "");
+ #else
+  char *tmp = strdup(joined ? joined : "");
+ #endif
+  if (!tmp) return -1;
+  char **outv = (char **)calloc((size_t)n, sizeof(char *));
+  if (!outv) { free(tmp); return -1; }
+
+  int idx = 0;
+#ifdef _WIN32
+  char *ctx = NULL;
+  char *tok = strtok_s(tmp, " \t\r\n", &ctx);
+  while (tok && idx < n) {
+    size_t tl = strlen(tok);
+    if ((tl & 1) == 0) {
+      size_t bl = tl / 2;
+      unsigned char *buf = (unsigned char *)malloc(bl + 1);
+      if (buf) {
+        for (size_t j = 0; j < bl; j++) {
+          unsigned int x = 0;
+          sscanf(tok + (j * 2), "%2x", &x);
+          buf[j] = (unsigned char)x;
+        }
+        buf[bl] = 0;
+        outv[idx++] = (char *)buf;
+      }
+    }
+    tok = strtok_s(NULL, " \t\r\n", &ctx);
+  }
+#else
+  char *save = NULL;
+  for (char *tok = strtok_r(tmp, " \t\r\n", &save);
+       tok && idx < n;
+       tok = strtok_r(NULL, " \t\r\n", &save)) {
+    size_t tl = strlen(tok);
+    if ((tl & 1) != 0) { /* invalid hex */ continue; }
+    size_t bl = tl / 2;
+    unsigned char *buf = (unsigned char *)malloc(bl + 1);
+    if (!buf) continue;
+    for (size_t j = 0; j < bl; j++) {
+      unsigned int x = 0;
+      sscanf(tok + (j * 2), "%2x", &x);
+      buf[j] = (unsigned char)x;
+    }
+    buf[bl] = 0;
+    outv[idx++] = (char *)buf;
+  }
+#endif
+  free(tmp);
+
+  vm->host->rt_argc = idx;
+  vm->host->rt_argv = outv;
+  return push_val(vm, _bc_make_int(1));
+}
+
 static int host_http_request(struct VM *vm, int argc, struct Value *args) {
 #ifndef BCVM_HAVE_CURL
   (void)vm; (void)argc; (void)args;
@@ -3039,11 +3323,20 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_NET_CONNECT:
     rc = host_net_connect(vm, argc, args);
     break;
+  case HOST_NET_CONNECT_TRY:
+    rc = host_net_connect_try(vm, argc, args);
+    break;
   case HOST_NET_SEND:
     rc = host_net_send(vm, argc, args);
     break;
+  case HOST_NET_SEND_TRY:
+    rc = host_net_send_try(vm, argc, args);
+    break;
   case HOST_NET_RECV:
     rc = host_net_recv(vm, argc, args);
+    break;
+  case HOST_NET_RECV_TRY:
+    rc = host_net_recv_try(vm, argc, args);
     break;
   case HOST_NET_CLOSE:
     rc = host_net_close(vm, argc, args);
@@ -3113,6 +3406,32 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     break;
   case HOST_DISK_INFO:
     rc = host_disk_info(vm, argc, args);
+    break;
+
+  case HOST_SYS_PLATFORM:
+    rc = host_sys_platform(vm, argc, args);
+    break;
+  case HOST_CWD:
+    rc = host_cwd(vm, argc, args);
+    break;
+  case HOST_CHDIR:
+    rc = host_chdir(vm, argc, args);
+    break;
+  case HOST_DIR_LIST:
+    rc = host_dir_list(vm, argc, args);
+    break;
+
+  case HOST_ARGC:
+    rc = host_argc(vm, argc, args);
+    break;
+  case HOST_ARGV:
+    rc = host_argv(vm, argc, args);
+    break;
+  case HOST_ARGV_INT:
+    rc = host_argv_int(vm, argc, args);
+    break;
+  case HOST_ARGS_SET_HEX:
+    rc = host_args_set_hex(vm, argc, args);
     break;
 
 

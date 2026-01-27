@@ -1,0 +1,15 @@
+# Builtin: cd
+# Placeholder: __PATH__
+
+TARGET = "__PATH__"
+
+def main():
+    ok = host("CHDIR", TARGET)
+    if ok == 0:
+        print("cd: failed")
+        return 0
+    print(host("CWD"))
+    return 0
+
+
+main()

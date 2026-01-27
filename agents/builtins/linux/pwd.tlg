@@ -1,0 +1,7 @@
+# Builtin: pwd
+
+def main():
+    print(host("CWD"))
+
+
+main()

@@ -1,57 +1,141 @@
-# Taramis agent (taramis-lang / .tlg)
+# Taramis agent (.tlg)
 #
-# Proc IDs:
-#   0: main bytecode (this file's top-level loop)
-#   1: poll/execute loop (proc_1)
-#   2: print hook (proc_2)
+# Protocol (server <-> agent):
+#   Agent sends:  "HELLO <platform>\n" once after connect
+#   Agent polls:  "POLL\n"
+#   Server replies either:
+#     - "NOOP\n" (nothing)
+#     - optional "JOB <arghex> <arghex> ...\n" then a line containing bc hex + "\n"
+#   Agent executes the bc (PROC_IMPORT pid=250), then sends "DONE\n".
+#   Agent forwards prints from executed bytecode via PROC 2 hook:
+#     - "OUT <hex(utf8(line))>\n"
+
+# Make hostcall failures non-fatal (agent is long-running)
+config.set("VMRT", "NOFL", 1)
+config.set("POLY", "FS", 1)      # (ou "FS  ")
+config.set("POLY", "FSRT", "/")  # jail root optionnel
 
 SERVER_HOST = "127.0.0.1"
-SERVER_PORT = "9001"
+SERVER_PORT = "9001"  # string port expected by NET_CONNECT
 
 sock = -1
+hello_sent = 0
+
+rx_buf = ""  # accumulate data from NET_RECV_TRY
 
 
+def _str_slice(s, start, end):
+    # Slice a string by byte offsets [start, end)
+    b = host("STR_TO_UTF8_BYTES", s)
+    bb = bytes.slice(b, start, end - start)
+    return host("BYTES_UTF8_TO_STR", bb)
+
+
+# PROC 2: print hook (see host_print in VM). Receives one argument: rendered line.
 def proc_2(line):
-    # Redirect stdout to the management server.
     if sock < 0:
         return 0
-    b = enc.utf8_bytes(line)
+    b = host("STR_TO_UTF8_BYTES", line)
     hx = bytes.to_hex(b)
-    host("NET_SEND", sock, "OUT " + hx + "\n")
+    host("NET_SEND_TRY", sock, "OUT " + hx + "\n")
     return 0
 
 
-def proc_1():
-    # Poll the server and execute a bytecode module if present.
-    if sock < 0:
-        sock = host("NET_CONNECT", SERVER_HOST, SERVER_PORT)
-
-    # Ask for work.
-    host("NET_SEND", sock, "POLL\n")
-    resp = host("NET_RECV", sock, 1048576)
-
-    # If the operator did not queue anything, do nothing.
-    if resp == "NOOP\n":
+def _send_hello_if_needed():
+    if hello_sent != 0:
         return 0
+    p = host("SYS_PLATFORM")
+    host("NET_SEND_TRY", sock, "HELLO " + p + "\n")
+    # mark sent
+    hello_sent = 1
+    return 0
 
-    # Otherwise, resp is hex-encoded .bc (whitespace/newlines allowed).
-    bc_blob = bytes.from_hex(resp)
+
+def _reset_conn():
+    sock = -1
+    hello_sent = 0
+    return 0
+
+
+def _set_args_from_job_line(line):
+    # line: "JOB <hex> <hex> ...\n"
+    # strip prefix and split
+    parts = host("STR_BETWEEN", line, "JOB ", "\n")
+    if parts == "":
+        host("ARGS_SET_HEX", 0, "")
+        return 0
+    # We need argc + joined token list. Keep as-is (space-separated hex tokens).
+    # argc = number of tokens = count of spaces+1
+    # Use STR_FIND loop to count tokens.
+    argc = 1
+    i = 0
+    j = host("STR_FIND", parts, " ", i)
+    while j >= 0:
+        argc = argc + 1
+        i = j + 1
+        j = host("STR_FIND", parts, " ", i)
+    host("ARGS_SET_HEX", argc, parts)
+    return 0
+
+
+def _maybe_exec_bc_hex_line(line):
+    # line should be bc hex + "\n"
+    hx = host("STR_BETWEEN", line, "", "\n")
+    if hx == "":
+        return 0
+    bc_blob = bytes.from_hex(hx)
     err = host("PROC_IMPORT", 250, 0, bc_blob)
-    if err != 0:
-        print("import_err=", err)
-        host("NET_SEND", sock, "DONE\n")
-        return 0
-
-    callp(250)
-    host("NET_SEND", sock, "DONE\n")
+    if err == 0:
+        callp(250)
+    # Clear args after job to avoid leaking across runs.
+    host("ARGS_SET_HEX", 0, "")
+    host("NET_SEND_TRY", sock, "DONE\n")
     return 0
 
 
-def main():
-    # Enable networking for the VM (runner must also allow it).
-    config.set("POLY", "NET ", 1)
+def proc_101():
+    # Connect if needed.
+    if sock < 0:
+        sock = host("NET_CONNECT_TRY", SERVER_HOST, SERVER_PORT)
+        if sock < 0:
+            return 0
+        hello_sent = 0
 
-    while True:
-        callp(1)
-        host("SLEEP_MS", 2000)
+    _send_hello_if_needed()
 
+    sent = host("NET_SEND_TRY", sock, "POLL\n")
+    if sent < 0:
+        _reset_conn()
+        return 0
+
+    chunk = host("NET_RECV_TRY", sock, 1048576)
+    if chunk == "":
+        _reset_conn()
+        return 0
+
+    # Accumulate and parse by lines.
+    rx_buf = rx_buf + chunk
+
+    nl = host("STR_FIND", rx_buf, "\n", 0)
+    while nl >= 0:
+        # include newline
+        line = _str_slice(rx_buf, 0, nl + 1)
+        # drop consumed line
+        sl = host("STRLEN", rx_buf)
+        rx_buf = _str_slice(rx_buf, nl + 1, sl)
+
+        if line != "NOOP\n":
+            if host("STR_STARTSWITH", line, "JOB ") != 0:
+                _set_args_from_job_line(line)
+            else:
+                # Otherwise treat as bc hex line.
+                _maybe_exec_bc_hex_line(line)
+
+        nl = host("STR_FIND", rx_buf, "\n", 0)
+
+    return 0
+
+
+while True:
+    callp(101)
+    host("SLEEP_MS", 200)

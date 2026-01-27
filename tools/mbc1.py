@@ -336,7 +336,9 @@ class Compiler:
     def __init__(self, ptr_size: int = 8) -> None:
         self.globals: Dict[str, int] = {}
         self.funcs: Dict[str, FuncSig] = {}
-        self.next_pid = 1  # reserve 0 optionally
+        # Auto-assigned procedure IDs start above 100 to avoid collisions with
+        # reserved/system pids and user-specified proc_XXX ids.
+        self.next_pid = 101
         self.asm = AsmBuilder()
 
         # Struct registry (compile-time)
@@ -465,36 +467,45 @@ class Compiler:
 
     # ---- function registry
     def register_functions(self, mod: ast.Module) -> None:
-        for node in mod.body:
-            if isinstance(node, ast.FunctionDef):
-                if node.name in self.funcs:
-                    die(f"Duplicate function '{node.name}'")
-                if node.decorator_list:
-                    die(f"Decorators not supported (function {node.name})")
-                if node.returns is not None:
-                    # ignore annotations, but keep strict in V1
-                    pass
-                params = [a.arg for a in node.args.args]
-                if node.args.vararg or node.args.kwarg or node.args.kwonlyargs:
-                    die(f"Only positional args supported (function {node.name})")
-                # Allow reserving explicit proc ids via naming convention:
-                #   proc_1(...) / proc1(...)  -> PID 1
-                #   proc_2(...) / proc2(...)  -> PID 2
-                # This is used for system procedures (0–99 reserved).
-                m = re.match(r"^proc_?(\d+)$", node.name)
-                if m:
-                    pid = int(m.group(1))
-                    if pid < 0 or pid > 0xFFFF:
-                        die(f"Bad proc id in function name '{node.name}'")
-                    if pid in (fs.pid for fs in self.funcs.values()):
-                        die(f"Duplicate proc id {pid} (function '{node.name}')")
-                    # Keep next_pid ahead of reserved ids
-                    if pid >= self.next_pid:
-                        self.next_pid = pid + 1
-                else:
-                    pid = self.next_pid
-                    self.next_pid += 1
-                self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
+        # Two-pass registration so that explicit proc_XXX ids never collide with
+        # auto-assigned ids, regardless of definition order.
+        fdefs = [n for n in mod.body if isinstance(n, ast.FunctionDef)]
+
+        # First pass: validate + register explicit proc ids
+        for node in fdefs:
+            if node.name in self.funcs:
+                die(f"Duplicate function '{node.name}'")
+            if node.decorator_list:
+                die(f"Decorators not supported (function {node.name})")
+            params = [a.arg for a in node.args.args]
+            if node.args.vararg or node.args.kwarg or node.args.kwonlyargs:
+                die(f"Only positional args supported (function {node.name})")
+
+            m = re.match(r"^proc_?(\d+)$", node.name)
+            if not m:
+                continue
+            pid = int(m.group(1))
+            if pid < 0 or pid > 0xFFFF:
+                die(f"Bad proc id in function name '{node.name}'")
+            if pid in (fs.pid for fs in self.funcs.values()):
+                die(f"Duplicate proc id {pid} (function '{node.name}')")
+            self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
+            if pid >= self.next_pid:
+                self.next_pid = pid + 1
+
+        # Second pass: assign ids to everything else
+        used = set(fs.pid for fs in self.funcs.values())
+        for node in fdefs:
+            if node.name in self.funcs:
+                continue
+            params = [a.arg for a in node.args.args]
+            # find next free pid
+            while self.next_pid in used:
+                self.next_pid += 1
+            pid = self.next_pid
+            self.next_pid += 1
+            used.add(pid)
+            self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
 
     # ---- top-level compile
     def compile_module(self, mod: ast.Module) -> Tuple[str, int]:
@@ -1238,8 +1249,12 @@ class Compiler:
         """
         if isinstance(e, ast.Constant) and isinstance(e.value, str):
             s = e.value
+            # Convenience: allow shorter literals and right-pad with spaces.
+            # Example: config.set("POLY", "FS", 1) -> FourCC("FS  ")
+            if 1 <= len(s) <= 4:
+                s = s.ljust(4, " ")
             if len(s) != 4:
-                die("CFG cat/key string literals must be exactly 4 characters (FourCC)")
+                die("CFG cat/key string literals must be 1-4 characters (FourCC); shorter literals are space-padded")
             self.asm.emit(f"PUSHI #{fourcc(s)}")
             return
         self.compile_expr(e, cur_func)

@@ -75,6 +75,10 @@
     X(HOST_NET_CLOSE, 23) \
     X(HOST_NET_LISTEN, 24) \
     X(HOST_NET_ACCEPT, 25) \
+    /* non-throwing network calls (return -1/"" on failure) */ \
+    X(HOST_NET_CONNECT_TRY, 120) \
+    X(HOST_NET_SEND_TRY, 121) \
+    X(HOST_NET_RECV_TRY, 122) \
     X(HOST_STR_FIND, 30) \
     X(HOST_STR_REPLACE, 31) \
     X(HOST_RE_MATCH, 32) \
@@ -89,8 +93,18 @@
     X(HOST_FILE_EXISTS, 43) \
     X(HOST_FILE_STAT, 44) \
     X(HOST_DISK_INFO, 45) \
+    /* cross-platform FS helpers */ \
+    X(HOST_SYS_PLATFORM, 46) \
+    X(HOST_CWD, 47) \
+    X(HOST_CHDIR, 48) \
+    X(HOST_DIR_LIST, 49) \
     X(HOST_HTTP_REQUEST, 50) \
     X(HOST_PROC_IMPORT, 51) \
+    /* runtime argv support */ \
+    X(HOST_ARGC, 52) \
+    X(HOST_ARGV, 53) \
+    X(HOST_ARGV_INT, 54) \
+    X(HOST_ARGS_SET_HEX, 55) \
     X(HOST_WS_CONNECT, 60) \
     X(HOST_WS_SEND, 61) \
     X(HOST_WS_RECV, 62) \

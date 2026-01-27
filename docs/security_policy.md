@@ -69,7 +69,9 @@ Category `POLY` (ASCII `"POLY"`, hex `0x504F4C59`):
 | `max_stack` | `"STAK"` | `0x5354414B` | int |
 
 Notes:
-- Keys are **exactly 4 characters**. Some include trailing spaces (`"NET "`, `"FS  "`).
+- Internally keys are **FourCC** (4 characters). Some include trailing spaces (`"NET "`, `"FS  "`).
+- The `taramis_lang` compiler accepts shorter string literals (1-4 chars) and right-pads them with spaces,
+  so `config.set("POLY", "FS", 1)` is equivalent to `config.set("POLY", "FS  ", 1)`.
 - Values are typed (`int`, `bool`, `float`, `string`). Truthiness follows the VM rules.
 
 ### NOFAIL (disable fail-fast)

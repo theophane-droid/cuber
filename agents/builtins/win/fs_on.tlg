@@ -1,0 +1,5 @@
+config.set("POLY", "FS", 1)
+root = "__ROOT__"
+if root != "":
+    config.set("POLY", "FSRT", root)
+print("fs enabled\n")

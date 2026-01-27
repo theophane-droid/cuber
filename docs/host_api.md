@@ -79,6 +79,22 @@ If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are all
 - `FILE_STAT (44)` — `(path:string) -> string(JSON)`
 - `DISK_INFO (45)` — `() -> string(JSON)`
 
+
+- `SYS_PLATFORM (46)` — `() -> string` (`"linux"` or `"windows"`)
+- `CWD (47)` — `() -> string` (current working directory)
+- `CHDIR (48)` — `(path:string) -> bool`
+- `DIR_LIST (49)` — `([path:string]) -> string` (newline-separated entry names)
+
+### Job / module arguments
+
+These are **positional arguments** provided by the management server when using `runbc`/`bgbc`.
+
+- `ARGC (52)` — `() -> int`
+- `ARGV (53)` — `(i:int) -> string` (empty string if out of range)
+- `ARGV_INT (54)` — `(i:int, default:int) -> int` (base-10 parse or default)
+- `ARGS_SET_HEX (55)` — `(argc:int, joined_hex:string) -> bool`
+  - Internal: sets args from a whitespace-separated list of hex-encoded UTF-8 tokens.
+
 If `fs_root` is set, paths are restricted to that subtree.
 
 ---
