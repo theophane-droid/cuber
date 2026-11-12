@@ -1,9 +1,56 @@
-# whoami - current user (exec `whoami`; exists on Linux and Windows).
+# whoami - current user, WITHOUT spawning a single system command.
+#   Linux   : uid from /proc/self/status, name from /etc/passwd
+#   Windows : GetUserNameW (advapi32, dynamic FFI)
+
+lib("advapi32.dll")
+extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+
+def _whoami_slice(ws_s, ws_start, ws_end):
+    # slice a string by byte offsets [start, end)
+    ws_b = enc.utf8_bytes(ws_s)
+    return enc.utf8_to_str(bytes.slice(ws_b, ws_start, ws_end - ws_start))
+
+
+def _whoami_linux():
+    # uid: first numeric field of the "Uid:" line in /proc/self/status
+    st = fs.read("/proc/self/status")
+    i = bytes.find(st, enc.utf8_bytes("Uid:"), 0)
+    if i < 0:
+        print("whoami: no Uid line in /proc/self/status")
+        return 0
+    t1 = bytes.find_byte(st, 9, i)
+    if t1 < 0:
+        return 0
+    t2 = bytes.find_byte(st, 9, t1 + 1)
+    if t2 < 0:
+        return 0
+    uid = enc.utf8_to_str(bytes.slice(st, t1 + 1, t2 - t1 - 1))
+
+    # username: the /etc/passwd line whose uid field matches
+    pw = enc.utf8_to_str(fs.read("/etc/passwd"))
+    needle = ":" + uid + ":"
+    while host("STR_CONTAINS", pw, needle) != 0:
+        nl = host("STR_FIND", pw, "\n", 0)
+        if nl < 0:
+            if host("STR_CONTAINS", pw, needle) != 0:
+                print(host("STR_BETWEEN", pw, "", ":"))
+                return 0
+            return 0
+        line = _whoami_slice(pw, 0, nl)
+        if host("STR_CONTAINS", line, needle) != 0:
+            print(host("STR_BETWEEN", line, "", ":"))
+            return 0
+        pw = _whoami_slice(pw, nl + 1, host("STRLEN", pw))
+    print("uid=" + uid)
+    return 0
+
 
 def main():
-    config.set("POLY", "PROC", 1)
-    print(process.capture("whoami"))
-    return 0
+    if sys.platform() == "windows":
+        config.set("POLY", "FFI", 1)
+        print(GetUserNameW())
+        return 0
+    return _whoami_linux()
 
 
 main()

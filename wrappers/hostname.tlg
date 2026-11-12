@@ -1,8 +1,17 @@
-# hostname - the machine name the agent runs on.
+# hostname - machine name, WITHOUT spawning a single system command.
+#   Linux   : /proc/sys/kernel/hostname
+#   Windows : GetComputerNameW (kernel32, dynamic FFI)
+
+lib("kernel32.dll")
+extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 
 def main():
-    config.set("POLY", "PROC", 1)
-    print(process.capture("hostname"))
+    if sys.platform() == "windows":
+        config.set("POLY", "FFI", 1)
+        print(GetComputerNameW())
+        return 0
+    name = enc.utf8_to_str(fs.read("/proc/sys/kernel/hostname"))
+    print(host("STR_BETWEEN", name, "", "\n"))
     return 0
 
 

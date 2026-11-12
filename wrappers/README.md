@@ -1,5 +1,14 @@
 # Job wrappers (ready-to-use MBC1 modules)
 
+**House rule: introspection wrappers never spawn system commands.** Process
+listing, user identity, environment, machine name are read through the OS
+APIs and pseudo-filesystems instead - `/proc` scanning on Linux, dynamic-FFI
+system-API calls on Windows (Toolhelp32, GetUserNameW, GetComputerNameW,
+GetEnvironmentStringsA...). Nothing shows up as a `cmd.exe` / `sh` child
+process. `exec_capture` is the only wrapper that runs a program, because
+that is its documented purpose; it is the explicit opt-in, not a building
+block for the others.
+
 Each file here is a small, self-contained job module written in the MBC1
 language (`tlg` source, compiled `.bc` bytecode). They run in two modes:
 
@@ -32,6 +41,11 @@ with the host program that runs them (see `docs/agent.md`).
 | `net_probe`    | TCP connect probe                                | `<host> <port>`                     | NETWORK  |
 | `exec_capture` | run a program, print captured stdout             | `<cmd> [one arg]`                   | PROCESS  |
 | `native_os_pid`   | native OS PID via dynamic FFI (getpid / GetCurrentProcessId) | -                        | FFI      |
+| `ps`          | process list, zero fork: /proc walk (Linux) / Toolhelp32 FFI (Windows) | -        | FS (Linux) / FFI (Windows) |
+| `whoami`      | current user: /proc+/etc/passwd (Linux) / GetUserNameW FFI (Windows) | -  | FS (Linux) / FFI (Windows) |
+| `env`         | environment dump: /proc/self/environ (Linux) / GetEnvironmentStringsA walk (Windows) | - | FS (Linux) / FFI (Windows) |
+| `hostname`    | machine name: /proc/sys/kernel/hostname (Linux) / GetComputerNameW FFI (Windows) | - | FS (Linux) / FFI (Windows) |
+| `c2set`       | change the live agent C2 profile (console `c2` uses it)  | `<KEY> <value>`                   | -        |
 
 ## Usage examples
 

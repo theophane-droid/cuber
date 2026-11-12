@@ -200,6 +200,32 @@ def main() -> int:
                 print("[e2e] ls ok")
 
         if not failures:
+            # Zero-fork introspection wrappers (no system command spawned).
+            out = run_job("runbc ps", 6.0)
+            if "job failed" in out or "1 " not in out:
+                failures.append(f"runbc ps (zero-fork /proc walk): {out[:120]!r}")
+            else:
+                print("[e2e] runbc ps ok (no exec)")
+
+            out = run_job("runbc whoami", 6.0)
+            if "job failed" in out or ("theo" not in out and "uid=" not in out):
+                failures.append(f"runbc whoami (/proc + /etc/passwd): {out[:120]!r}")
+            else:
+                print("[e2e] runbc whoami ok (no exec)")
+
+            out = run_job("runbc env", 6.0)
+            if "job failed" in out or "SHELL" not in out:
+                failures.append(f"runbc env (/proc/self/environ): {out[:120]!r}")
+            else:
+                print("[e2e] runbc env ok (no exec)")
+
+            out = run_job("runbc hostname", 6.0)
+            if "job failed" in out or "done in" not in out:
+                failures.append(f"runbc hostname: {out[:120]!r}")
+            else:
+                print("[e2e] runbc hostname ok (no exec)")
+
+        if not failures:
             # A crashing job must not kill the agent nor block the console:
             # the agent reports the error line and still sends DONE.
             fail_src = tmp / "failjob.mbc1"

@@ -1,17 +1,78 @@
-# ps - list running processes (exec `ps`, optional extra arg e.g. `ps aux`).
+# ps - list running processes ("<pid> <name>" per line), WITHOUT spawning a
+# single system command.
+#   Linux   : walk /proc and read each numeric <pid>/comm (zero fork)
+#   Windows : CreateToolhelp32Snapshot + Process32FirstW/NextW (dynamic FFI,
+#             the same snapshot API Task Manager uses; no cmd/wmic/powershell)
 #
-# Uses process capture (the agent self-enables the PROCESS policy; the
-# wrapper also sets it to run standalone). For zero-fork enumeration on
-# Linux, a /proc-based variant can roam wrappers/ the same way.
+# Usage: ps   (no arguments on any platform)
+
+def _ps_slice(ps_s, ps_start, ps_end):
+    ps_b = enc.utf8_bytes(ps_s)
+    return enc.utf8_to_str(bytes.slice(ps_b, ps_start, ps_end - ps_start))
+
+
+def _ps_linux():
+    listing = host("DIR_LIST", "/proc")
+    nl = host("STR_FIND", listing, "\n", 0)
+    while nl >= 0:
+        pid = _ps_slice(listing, 0, nl)
+        listing = _ps_slice(listing, nl + 1, host("STRLEN", listing))
+        nl = host("STR_FIND", listing, "\n", 0)
+        # numeric directory = a process; /proc/<pid>/comm holds its name.
+        # "self" and "thread-self" are symlinks to our own pid - skip them.
+        if pid == "self":
+            pid = ""
+        else:
+            if pid == "thread-self":
+                pid = ""
+        if pid != "":
+            comm_path = "/proc/" + pid + "/comm"
+            if host("FILE_EXISTS", comm_path) != 0:
+                comm = enc.utf8_to_str(fs.read(comm_path))
+                print(pid + " " + host("STR_BETWEEN", comm, "", "\n"))
+    if listing != "":
+        if listing != "self":
+            if listing != "thread-self":
+                comm_path = "/proc/" + listing + "/comm"
+                if host("FILE_EXISTS", comm_path) != 0:
+                    comm = enc.utf8_to_str(fs.read(comm_path))
+                    print(listing + " " + host("STR_BETWEEN", comm, "", "\n"))
+    return 0
+
+
+def _ps_windows():
+    config.set("POLY", "FFI", 1)
+    f_snap = ffi.import_("kernel32.dll", "CreateToolhelp32Snapshot")
+    f_first = ffi.import_("kernel32.dll", "Process32FirstW")
+    f_next = ffi.import_("kernel32.dll", "Process32NextW")
+    f_close = ffi.import_("kernel32.dll", "CloseHandle")
+
+    snap = ffi.call(f_snap, 2, 0)      # TH32CS_SNAPPROCESS
+    if snap == 0:
+        print("[ps] snapshot failed, gle=", ffi.last_err())
+        return 0
+    if snap == -1:
+        print("[ps] snapshot failed, gle=", ffi.last_err())
+        return 0
+
+    pe_size = 568                     # sizeof(PROCESSENTRY32W)
+    pe = mem.new(pe_size)
+    mem.set_le(pe, 0, 4, pe_size)     # dwSize must be set
+
+    ok = ffi.call(f_first, snap, mem.ptr(pe))
+    while ok != 0:
+        wpid = mem.get_le(pe, 8, 4)
+        name_bytes = mem.read(pe, 44, 520)   # szExeFile WCHAR[260]
+        print(str(wpid) + " " + enc.utf16lez_to_str(name_bytes, 0, 260))
+        ok = ffi.call(f_next, snap, mem.ptr(pe))
+    ffi.call(f_close, snap)
+    return 0
+
 
 def main():
-    config.set("POLY", "PROC", 1)
-    n = args.count()
-    if n == 0:
-        print(process.capture("ps"))
-        return 0
-    print(process.capture("ps", args.get(0)))
-    return 0
+    if sys.platform() == "windows":
+        return _ps_windows()
+    return _ps_linux()
 
 
 main()

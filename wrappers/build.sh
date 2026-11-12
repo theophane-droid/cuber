@@ -41,4 +41,20 @@ BCVM_ALLOW_PROCESS=1 ./build/mbc wrappers/exec_capture.bc hostname
 say "smoke: native_os_pid (FFI policy)"
 BCVM_ALLOW_FFI=1 ./build/mbc wrappers/native_os_pid.bc
 
+say "smoke: ps (zero-fork process list via /proc)"
+out="$(./build/mbc wrappers/ps.bc)"
+echo "$out" | grep -q "1 systemd" && echo "ps listed the init process"
+
+say "smoke: whoami (no exec: /proc + /etc/passwd)"
+out="$(./build/mbc wrappers/whoami.bc)"
+[ -n "$out" ] && echo "whoami -> $out"
+
+say "smoke: hostname (no exec: /proc/sys/kernel/hostname)"
+out="$(./build/mbc wrappers/hostname.bc)"
+[ -n "$out" ] && echo "hostname -> $out"
+
+say "smoke: env (no exec: /proc/self/environ)"
+out="$(./build/mbc wrappers/env.bc)"
+echo "$out" | grep -q "SHELL" && echo "env dump OK"
+
 say "done"
