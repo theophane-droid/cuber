@@ -151,7 +151,7 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "get_int": ("ARGV_INT", (2,)),
     },
     "fs": {
-        "read": ("FILE_READ", (1,)),          # (path) -> bytes
+        "read": ("FILE_READ", (1, 2)),        # (path [, soft]) -> bytes
         "write": ("FILE_WRITE", (2,)),        # (path, bytes|string) -> written
         "create": ("FILE_CREATE", (1,)),       # (path) -> status
         "exists": ("FILE_EXISTS", (1,)),      # (path) -> bool

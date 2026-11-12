@@ -1,6 +1,10 @@
-# ps - list running processes ("<pid> <name>" per line), WITHOUT spawning a
-# single system command.
-#   Linux   : walk /proc and read each numeric <pid>/comm (zero fork)
+# ps - list running processes, WITHOUT spawning a single system command.
+#   Linux   : walk /proc and show "<pid> <full command line>" (args included,
+#             read from <pid>/cmdline, NUL-separated like `ps aux`).
+#             cmdline is only readable by the process owner, so the owner uid
+#             is read from <pid>/status first; foreign processes fall back to
+#             "<pid> [comm]" (kernel threads always do - they have no cmdline;
+#             comm alone is capped at 15 chars by the kernel, cmdline is not).
 #   Windows : CreateToolhelp32Snapshot + Process32FirstW/NextW (dynamic FFI,
 #             the same snapshot API Task Manager uses; no cmd/wmic/powershell)
 #
@@ -12,6 +16,7 @@ def _ps_slice(ps_s, ps_start, ps_end):
 
 
 def _ps_linux():
+    ps_my_uid = _ps_uid("self")
     listing = host("DIR_LIST", "/proc")
     nl = host("STR_FIND", listing, "\n", 0)
     while nl >= 0:
@@ -26,17 +31,67 @@ def _ps_linux():
             if pid == "thread-self":
                 pid = ""
         if pid != "":
-            comm_path = "/proc/" + pid + "/comm"
-            if host("FILE_EXISTS", comm_path) != 0:
-                comm = enc.utf8_to_str(fs.read(comm_path))
-                print(pid + " " + host("STR_BETWEEN", comm, "", "\n"))
+            _ps_print_proc(pid, ps_my_uid)
     if listing != "":
         if listing != "self":
             if listing != "thread-self":
-                comm_path = "/proc/" + listing + "/comm"
-                if host("FILE_EXISTS", comm_path) != 0:
-                    comm = enc.utf8_to_str(fs.read(comm_path))
-                    print(listing + " " + host("STR_BETWEEN", comm, "", "\n"))
+                _ps_print_proc(listing, ps_my_uid)
+    return 0
+
+
+def _ps_uid(pu_dir):
+    # owner uid of a /proc entry, from the "Uid:" line of status
+    # (status is world-readable even when cmdline is owner-only)
+    st = fs.read("/proc/" + pu_dir + "/status", 1)
+    i = bytes.find(st, enc.utf8_bytes("Uid:"), 0)
+    if i < 0:
+        return ""
+    t1 = bytes.find_byte(st, 9, i)
+    if t1 < 0:
+        return ""
+    t2 = bytes.find_byte(st, 9, t1 + 1)
+    if t2 < 0:
+        return ""
+    return enc.utf8_to_str(bytes.slice(st, t1 + 1, t2 - t1 - 1))
+
+
+def _ps_print_proc(pp_pid, pp_my_uid):
+    # All reads are soft: entries that vanish mid-walk (short-lived
+    # processes) or deny permission yield empty instead of aborting.
+    # cmdline is only readable by the owner (or root): gate on uid.
+    mine = 0
+    uid = _ps_uid(pp_pid)
+    if uid != "":
+        if uid == pp_my_uid:
+            mine = 1
+    if pp_my_uid == "0":
+        mine = 1
+    if mine == 1:
+        # Full command line: each arg is NUL-separated in cmdline,
+        # joined back with spaces -> "<pid> /usr/bin/curl https://...".
+        cb = fs.read("/proc/" + pp_pid + "/cmdline", 1)
+        total = bytes.len(cb)
+        cmd = ""
+        pos = 0
+        z = bytes.find_byte(cb, 0, pos)
+        while z >= 0:
+            if pos > 0:
+                cmd = cmd + " "
+            cmd = cmd + enc.utf8_to_str(bytes.slice(cb, pos, z - pos))
+            pos = z + 1
+            z = bytes.find_byte(cb, 0, pos)
+        if pos < total:
+            if pos > 0:
+                cmd = cmd + " "
+            cmd = cmd + enc.utf8_to_str(bytes.slice(cb, pos, total - pos))
+        if cmd != "":
+            print(pp_pid + " " + cmd)
+            return 0
+    # Foreign process or kernel thread: fall back to comm (15-char limit).
+    comm = fs.read("/proc/" + pp_pid + "/comm", 1)
+    if bytes.len(comm) == 0:
+        return 0
+    print(pp_pid + " [" + host("STR_BETWEEN", enc.utf8_to_str(comm), "", "\n") + "]")
     return 0
 
 

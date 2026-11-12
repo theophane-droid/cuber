@@ -43,7 +43,8 @@ BCVM_ALLOW_FFI=1 ./build/mbc wrappers/native_os_pid.bc
 
 say "smoke: ps (zero-fork process list via /proc)"
 out="$(./build/mbc wrappers/ps.bc)"
-echo "$out" | grep -q "1 systemd" && echo "ps listed the init process"
+# pid 1 shows as "<cmdline>" when we own it / are root, else "[comm]"
+echo "$out" | grep -qE "^1 (\[?systemd|/sbin/init|\[init\])" && echo "ps listed the init process"
 
 say "smoke: whoami (no exec: /proc + /etc/passwd)"
 out="$(./build/mbc wrappers/whoami.bc)"

@@ -2400,19 +2400,24 @@ static int path_allowed(struct VM *vm, const char *path) {
 static int host_file_read(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_fs(vm) != 0)
     return -1;
-  if (argc != 1 || args[0].type != VAL_STRING)
+  if (argc < 1 || argc > 2 || args[0].type != VAL_STRING)
     return -1;
+  /* optional 2nd arg "soft": missing/unreadable file yields empty bytes
+     instead of a host-call failure (races on /proc, permission checks) */
+  int soft = (argc == 2 && args[1].type == VAL_INT && args[1].as.i != 0);
   const char *path = _bc_str_cstr(args[0].as.s);
   if (path_allowed(vm, path) != 0)
     return -1;
   FILE *f = fopen(path, "rb");
   if (!f)
-    return -1;
+    return soft ? push_val(vm, _bc_make_bytes((const unsigned char*)"", 0))
+                : -1;
   size_t cap = 4096, len = 0;
   unsigned char *buf = (unsigned char *)malloc(cap);
   if (!buf) {
     fclose(f);
-    return -1;
+    return soft ? push_val(vm, _bc_make_bytes((const unsigned char*)"", 0))
+                : -1;
   }
   for (;;) {
     size_t n = fread(buf + len, 1, cap - len, f);
@@ -2425,7 +2430,9 @@ static int host_file_read(struct VM *vm, int argc, struct Value *args) {
       if (!nb) {
         free(buf);
         fclose(f);
-        return -1;
+        return soft
+                   ? push_val(vm, _bc_make_bytes((const unsigned char*)"", 0))
+                   : -1;
       }
       buf = nb;
       cap = ncap;

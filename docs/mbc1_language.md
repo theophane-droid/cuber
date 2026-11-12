@@ -195,7 +195,7 @@ arguments sent with `runbc`/`bgbc`.
 
 ### `fs.*` — filesystem (policy: allow_fs)
 
-- `fs.read(path)` -> bytes
+- `fs.read(path, soft=0)` -> bytes (soft: unreadable/missing file returns empty bytes instead of failing the job)
 - `fs.write(path, data)` -> written count
 - `fs.create(path)`, `fs.exists(path)`, `fs.list(path)` -> string listing
 
