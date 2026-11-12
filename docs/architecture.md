@@ -1,85 +1,120 @@
 # Architecture & execution model
 
-BCVM is a small stack-based bytecode VM. The runtime is split into a few clear layers.
+BCVM is a small stack-based bytecode VM. The runtime is split into a few
+clear layers, with one rule that shapes everything: **the interpreter must
+survive hostile bytecode.**
 
 ## Components
 
-- **VM / interpreter** (`vm.c`, `vm_core.c`, `vm_exec.c`): stack, globals, const pools, opcode dispatch.
-- **Bytecode loader** (`bytecode.c`): parses the `.bc` header, loads pools and the code section.
-- **Values** (`value.c`, `bcvm.h`): tagged `Value` (NIL/BOOL/INT/FLOAT/STRING/BYTES) with refcounted strings/buffers.
-- **Host layer** (`host.c`): OS primitives (print, networking, files, processes, HTTP/WebSocket) and the **BYTES/MEM** memory layer.
-- **Platform layer** (`platform_posix.c` / `platform_win.c`): OS-specific implementations.
-- **Policy** (`policy.c`): runtime permissions and restrictions.
-- **CLI entrypoint** (`main.c`): parses args, builds VM/Host/Policy, runs `vm_execute()`.
+- **VM / interpreter** (`vm_core.c`, `vm_exec.c`): stack, globals, constant
+  pools, opcode dispatch, procedure table, error raising/unwinding.
+- **Bytecode loader** (`bytecode.c`): parses the `.bc` header, loads pools
+  and the code section. Module pools hold *references*; module unload is
+  reference-safe (see "Module isolation" below).
+- **Values** (`value.c`, `bcvm.h`): tagged `Value`
+  (NIL/BOOL/INT/FLOAT/STRING/BYTES) with refcounted strings and byte buffers.
+- **Host layer** (`host.c`): the syscall-like hostcall surface (print, strings,
+  files, processes, networking, HTTP/WebSocket, runtime argv, dynamic FFI)
+  plus the BYTES/MEM managed memory layer.
+- **Platform layer** (`platform_posix.c` / `platform_win.c`): OS-specific
+  implementations, including the **guarded native call** primitive used by
+  the FFI hostcalls.
+- **Policy** (`policy.c`, `vm_cfg.c`): runtime permissions; typed config store
+  allows bytecode to change its own policy at runtime (`CFG_SET`).
+- **CLI runner** (`main.c`): builds Policy/Host/VM, wires command-line
+  arguments as runtime argv, executes, reports the final error code.
 
-## High-level flow
+## Execution flow
 
 ```mermaid
 flowchart LR
-  BC[bytecode .bc] -->|bc_load_file| VM[VM]
+  BC[bytecode .bc] -->|bc_load_file / PROC_IMPORT| VM[VM]
   subgraph Runtime
-    VM -->|opcodes| Exec[vm_exec]
-    VM -->|HOST id,argc| Host[host.c]
-    Host --> OS[(OS)]
+    VM -->|opcodes| Exec[vm_core]
+    Exec -->|HOST id,argc| Host[host.c]
+    Host --> OS[(OS / libc / FFI targets)]
   end
-  Policy[Policy (env/CLI)] --> VM
+  Policy[Policy (env/CLI/CFG)] --> Exec
+  Policy --> Host
 ```
 
-## Key data structures (simplified)
+1. `vm_execute()` repeatedly calls `vm_step_once()` until `HALT` at top level
+   (`rc > 0`), a fatal condition (`rc < 0`), or the step budget expires.
+2. Each opcode validates its operands and stack slots; violations raise a
+   typed `BcErr` code (see `errors.md`).
+3. `HOST <id> <argc>` dispatches to a hostcall. A failed hostcall behaves
+   like any other error (raise), except a few documented hostcalls that
+   return failure *values* instead (FFI calls, `NET_*_TRY`, ...).
 
-```c
-typedef enum {
-  VAL_NIL, VAL_BOOL, VAL_INT, VAL_FLOAT, VAL_STRING, VAL_BYTES
-} ValueType;
+## Error model and crash isolation
 
-typedef struct Value {
-  ValueType type;
-  union {
-    int64_t   i;
-    double    f;
-    bool      b;
-    BcString* s;
-    BcBytes*  by;
-  } as;
-} Value;
+Two independent mechanisms keep the process alive:
 
-struct VM {
-  const Bytecode* bc;
-  Host*   host;
-  Policy* policy;
-  Value   stack[BCVM_MAX_STACK];
-  int     sp;
-  Value   globals[BCVM_MAX_GLOBALS];
-  const uint8_t* ip;
-  const uint8_t* code_end;
-};
-```
+- **VM-level errors** (bad opcode, stack under/overflow, bad import, type
+  errors, hostcall failure, ...) raise a typed code. With fail-fast (the
+  default) the program aborts cleanly with a diagnostic. With `NOFL`
+  (non-fatal mode, settable from bytecode) the error unwinds only the
+  failing procedure frame and execution continues; `GETERR` exposes the
+  last code. `bcvm_errstr()` names every code for the host program.
+- **Native faults** (only reachable through dynamic FFI, where no signature
+  information exists): `sys_ffi_call_guarded()` wraps every native invocation.
+  On POSIX, SIGSEGV/SIGBUS/SIGFPE/SIGILL handlers + `sigsetjmp/siglongjmp`
+  recover the fault; on Windows a vectored exception handler does the same.
+  The calling bytecode receives `nil` and `FFI_LAST_ERR == 6` instead of a
+  number. The runner survives.
+- **HALT semantics**: `HALT` ends the program only at the top level. Inside a
+  procedure frame (e.g. a dynamically imported module invoked with `CALLP`),
+  `HALT` returns from that frame with a nil result. A misbehaving module
+  cannot terminate its host.
 
-Notes:
+## Procedure model
 
-- The **stack** is bounded (`BCVM_MAX_STACK`, ~1024).
-- **Globals** are convenient for persistent handles/objects.
-- The instruction pointer (`ip`) advances byte-by-byte.
+Procedures are identified by a 16-bit numeric proc id, stored in a hashed table
+(`BCVM_MAX_PROC` slots). A proc entry can point at an address in the initial
+bytecode or be bound to an imported module:
 
-## Execution loop (overview)
+- `PROCSET proc id argc addr` registers/overwrites a proc; the VM warns when
+  writing proc ids in the reserved system range (0-99).
+- `CALLP proc id argc` pushes a frame, saves the caller's bytecode binding and
+  resumes after the operands on `RET`/`HALT`-in-frame.
+- `HASH`-addressed writes mean duplicate registrations overwrite in place;
+  module imports (`vm_proc_import`, `PROC_IMPORT` hostcall) bind the whole
+  imported module as one owned bytecode (freed when the proc is deleted,
+  replaced, or the VM is destroyed).
 
-1. Fetch opcode at `ip`.
-2. Decode operands and validate bounds.
-3. Execute: stack/global ops, const pool reads, or host call.
-4. Errors are recorded as `BcErr` and can be retrieved via `GETERR`.
+**proc-id namespaces** (enforced by convention through the compiler, see
+`system_procs.md`): system 0-99, management-agent 100-299, host-program
+300-2999 (mbc1 auto-assignment base), dynamically imported job modules
+3000-64999 (cleared with `PROC_CLEAR`), compiler helpers 6000+ (job modules)
+/ 65000+ (host programs).
 
-## Stack model
+## Global model and module isolation
 
-- `PUSH*` pushes a `Value`.
-- Binary ops pop `rhs` then `lhs`, then push the result.
-- `STOREG i` pops into `globals[i]`. `LOADG i` pushes `globals[i]`.
-- `HOST <id> <argc>` pops `argc` args and may push return values.
+The VM has a single flat global table (`BCVM_MAX_GLOBALS` slots). All
+modules share it, which is why the MBC1 compiler relocates each module's
+globals through `--globals-base`:
+
+- host/base program: `--globals-base 128` (slots 128-255)
+- dynamically imported job modules: slots 0-127 (default base 0, capped)
+
+Procedures and globals are the only cross-module shared state. The managed
+string's **refcounted pools** make unloading safe: `bc_free` drops only the
+pool's own reference, so values still held by the host survive module
+unload and die with their last value.
 
 ## Managed memory (BYTES + MEM)
 
-BCVM provides a dedicated layer for building native-compatible layouts:
+For native interop without raw pointers, BCVM provides:
 
-- **BYTES**: immutable buffers (functional style, safe sharing)
-- **MEM handles**: pinned mutable blocks with stable addresses, tracked by the runtime
+- **BYTES**: immutable refcounted buffers (functional style, safe sharing).
+- **MEM handles**: pinned, mutable blocks with stable addresses, tracked by
+  the runtime, optionally scoped (`MEM_SCOPE_PUSH/POP`).
 
 See `memory_layer.md`.
+
+## Sizing
+
+The interpreter is built for small footprints: `-Os`, function/data section
+GC, no required third-party libraries (libcurl is optional and off by
+default). A stripped static-linked Release build is tens of KB; dedicated
+sections in `build_and_linking.md` track the flags.

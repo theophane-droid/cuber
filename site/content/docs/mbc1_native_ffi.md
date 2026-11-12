@@ -1,0 +1,145 @@
+---
+title: "Native-FFI: calling system APIs from MBC1"
+---
+
+
+Goal: call Windows/Linux system APIs simply, from C signatures (Microsoft
+docs / man pages), **without modifying the VM**.
+
+Implementation: `tools/mbc1.py` runs a source-to-source **preprocessor**
+before `ast.parse`. The core lives in `tools/mbc1lib/nativeffi.py` (a
+rule-driven design), and directives expand into ordinary MBC1 functions
+that use only:
+
+- `ffi.import_` / `ffi.call` / `ffi.last_err`
+- `mem.*` (allocation, pointers, reads/writes)
+- `enc.*` (CSTRZ / UTF16LEZ conversions)
+
+Every `ffi.call` executes under the VM's **native fault guard**: a wrong
+signature or a bad pointer returns `nil` (never a process crash) and
+`FFI_LAST_ERR` reports `6`. See `errors.md`.
+
+## Low-level surface
+
+The `ffi.*` pseudo-module is a thin mapping over the hostcalls:
+
+- `ffi.import_("libc.so.6", "getpid")` -> function handle
+- `ffi.call(handle, *args)` -> int result (u64) or nil when the call faulted
+  - `int/bool/nil` arguments pass as u64; `bytes` pass as a pointer to the
+    buffer data (strings must be converted with `enc.*` first)
+- `ffi.last_err()` -> error code (6 = native fault; other codes are
+  library/symbol errors or the raw OS error)
+- `ffi.clear_err()`, `ffi.close_lib(name)`
+
+Restrictions by design: integer/pointer arguments only, no floats, no
+structs-by-value, no varargs, no callbacks, 64-bit builds only.
+
+## Preprocessor directives
+
+### `lib("...")`
+
+Selects the library used by subsequent `extern(...)` directives:
+`lib("kernel32.dll")`, `lib("libc.so.6")`, ...
+
+### `abi("auto"|"win64"|"posix64")`
+
+Chooses calling-convention defaults. `auto` heuristically picks `win64` for
+`.dll` else `posix64`.
+
+### `typedef("NAME", "ALIAS")`
+
+Adds or overrides a compile-time alias, e.g. `typedef("LPDWORD", "DWORD*")`.
+
+### `extern("<signature>", ["auto"|"raw"], [bufsize])`
+
+Generates a wrapper function from a C signature:
+
+- `mode="raw"`: minimal wrapper; you pass every argument in exact order and
+  it forwards to `ffi.call` (with automatic in-string conversion).
+- `mode="auto"`: the compiler synthesizes an ergonomic wrapper for a few
+  known patterns.
+- `bufsize`: default buffer size used by auto wrappers.
+
+## Auto mode patterns
+
+1. **Windows OUT-string** (signature ending `LPWSTR, LPDWORD`):
+
+   ```python
+   lib("kernel32.dll")
+   extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+
+   def main():
+       config.set("POLY", "FFI", 1)
+       name = GetComputerNameW()   # zero user arguments
+       print("name=", name)
+   ```
+
+   The auto wrapper allocates a UTF-16 buffer and a DWORD size handle,
+   calls the API through `mem.ptr`, and returns the decoded string.
+
+2. **POSIX `getcwd`** (`char* buf, size_t size`): allocates `bufsize` bytes
+   and returns the string.
+
+3. **Windows size-query-then-alloc** (e.g. `GetTokenInformation`): returns
+   `bytes`.
+
+4. **`ReadProcessMemory`**: returns `bytes`.
+
+5. Fallback: a `raw` wrapper with in-string conversion only.
+
+## Structs, pointers and HANDLEs
+
+The VM values are `int`, `float`, `str`, `bytes` and memory handles
+(`mem.*`, `struct(...)`):
+
+- **Struct as input**: declare it with `struct(...)`, create a handle with
+  `S.new()`, pass `mem.ptr(handle)` to the FFI call (or use `raw` mode).
+- **Struct as output**: allocate (`S.new()`), pass `mem.ptr(...)`, then read
+  fields via the struct accessor functions.
+- **HANDLE**: pass the integer as-is (opaque pointer). Auto rules never
+  touch HANDLE arguments.
+
+`mbc1_structs.md` covers the compile-time struct declarations, and
+`memory_layer.md` the backing MEM layer.
+
+## Example pack
+
+`examples/nativeffi_pack/` contains executable and executable-ready demos:
+
+| file | demonstrates |
+|---|---|
+| `linux_getcwd_auto.mbc1` | `extern("char* getcwd(char* buf, size_t size)")` in auto mode, returns `str` |
+| `linux_readlink_self_exe.mbc1` | raw `readlink` (no NUL on purpose), decoded via `enc.utf8_to_str` |
+| `linux_ffi_fault_guard.mbc1` | **survives a deliberate fault** (bad pointer to `strlen`), errors reported via `FFI_LAST_ERR == 6` |
+| `pointers_demo.mbc1` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
+| `windows_process_image_name.mbc1` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
+| `windows_token_info_blob.mbc1` | auto `GetTokenInformation` (size-query-then-alloc), minimal `TOKEN_ELEVATION` parsing |
+| `windows_createfile_readonly.mbc1` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |
+| `windows_edr_bindings_only.mbc1` | bindings only (no usage): VirtualAllocEx, WriteProcessMemory, CreateRemoteThread, NtMapViewOfSection |
+| `windows_ffi_fault_guard.mbc1` | Windows equivalent of the fault-guard demo (lstrlenA with a bad pointer) |
+
+The Linux demos run in CI (`tools/test_nativeffi_pack.sh`); the Windows
+demos run unmodified on Windows or under Wine (fault guard included).
+
+## Quick pointer patterns
+
+`u32*` out-parameter:
+
+```python
+out = mem.new(4)
+mem.set_le(out, 0, 4, 0)
+SomeApi(mem.ptr(out))
+val = mem.get_le(out, 0, 4)
+```
+
+`T**` (pointer to a pointer):
+
+```python
+slot = mem.new(sys.ptr_size())
+mem.set_le(slot, 0, sys.ptr_size(), 0)
+SomeApiThatWritesPointer(mem.ptr(slot))
+p = mem.get_le(slot, 0, sys.ptr_size())
+```
+
+Built-in-memory output buffers are also frequently packed with
+`struct("...")` multi-line declarations; see `mbc1_structs.md`.

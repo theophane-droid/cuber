@@ -1,0 +1,117 @@
+---
+title: "Quickstart"
+---
+
+
+From a fresh clone to executing bytecode, in five minutes.
+
+## 1. Build the runner
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+This produces `build/mbc` — the interpreter (a few tens of KB). Optional
+feature flags are described in `build_and_linking.md`; none are needed here.
+
+## 2. Run bytecode
+
+```sh
+./build/mbc examples/arith.bc
+```
+
+Arguably more interesting, a program that talks to the host:
+
+```sh
+BCVM_ALLOW_FS=1 ./build/mbc examples/file_io.bc
+```
+
+Note `BCVM_ALLOW_FS=1`: host features are **deny-by-default** (see
+`security_policy.md`).
+
+## 3. Write MBC1 (the fast way)
+
+MBC1 is a Python subset compiled to `.bc`. One command compiles *and runs*:
+
+```sh
+python3 tools/taramis_lang.py wrappers/sysinfo.tlg --run
+```
+
+Compile only (place `<name>.bc` next to the source):
+
+```sh
+python3 tools/taramis_lang.py wrappers/fs_list.tlg
+```
+
+Arguments after the path (or after `--`) are passed to the program:
+
+```sh
+BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/file_peek.tlg --run -- /etc/hostname 16
+# equivalent low-level form:
+BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/file_peek.tlg -o /tmp/peek.bc
+BCVM_ALLOW_FS=1 ./build/mbc /tmp/peek.bc /etc/hostname 16
+```
+
+Write your first program (`hello.tlg`):
+
+```python
+def main():
+    print("hello from mbc1")
+    print("cwd is", sys.cwd())
+
+main()
+```
+
+Run it (the compiler auto-calls `main` if you did not):
+
+```sh
+python3 tools/taramis_lang.py hello.tlg --run
+```
+
+## 4. Deploy a remotely-controlled runner (agent + server)
+
+Terminal 1 — the operator console:
+
+```sh
+python3 server/taramis_server.py --port 9001
+```
+
+Terminal 2 — an agent (edit `SERVER_HOST`/`SERVER_PORT` at the top of
+`agents/taramis_agent.tlg`, then compile it):
+
+```sh
+python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc --globals-base 128
+./build/mbc -n agents/taramis_agent.bc
+```
+
+Back in the console:
+
+```
+taramis> agents
+1: 127.0.0.1:54321  platform=linux  jobs=0
+taramis> use 1
+taramis(agent:1)> runbc wrappers/native_pid.bc
+taramis(agent:1)> runbc wrappers/fs_list.bc /etc
+taramis(agent:1)> download /etc/hostname ./hostname.txt
+```
+
+The agent is a bytecode program: poll the server, import the next job as a
+procedure, run it, stream prints back to the operator, unload it, repeat.
+Read `agent.md` for the protocol and conventions.
+
+## 5. Run the test suites
+
+```sh
+bash tools/test_mbc1_examples.sh
+BCVM_ALLOW_FFI=1 bash tools/test_nativeffi_pack.sh
+bash wrappers/build.sh
+python3 tools/test_taramis_e2e.py
+```
+
+## Where to go next
+
+- Language reference: `mbc1_language.md` and the pseudo-module table it includes.
+- Talking to native system APIs dynamically: `mbc1_native_ffi.md`.
+- The full hostcall surface: `host_api.md`.
+- Policy model (what the runner may do): `security_policy.md`.

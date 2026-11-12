@@ -22,6 +22,9 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
 
   say "run pointers_demo"
   ./build/mbc examples/nativeffi_pack/pointers_demo.bc >/dev/null
+
+  say "run linux_ffi_fault_guard (faulting native call must not crash the VM)"
+  ./build/mbc examples/nativeffi_pack/linux_ffi_fault_guard.bc >/dev/null
 fi
 
 say "done"

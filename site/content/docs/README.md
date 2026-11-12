@@ -1,54 +1,43 @@
 ---
-title: "Documentation"
+title: "Documentation index"
 ---
 
 
-This folder contains the VM documentation in Markdown.
+All BCVM documentation lives here, in English.
 
-## Read locally
+## Suggested reading order
 
-Any Markdown viewer works. Start here:
+1. `quickstart.md` — build and run your first bytecode / MBC1 program.
+2. `architecture.md` — how the VM is layered and what keeps it stable.
+3. `bytecode.md` and `assembler.md` — the wire format and its assembly form.
+4. `mbc1_guide.md` — the high-level authoring language (recommended).
+5. `host_api.md` — the syscall-like hostcall surface.
+6. `agent.md` + `management_server.md` — remote control of deployed runners.
+7. `security_policy.md` — what a runner is allowed to do, and how to change it at runtime.
 
-- `architecture.md`
-- `bytecode.md`
-- `assembler_guide.md`
-- `host_api.md`
-- `memory_layer.md`
+## Reference
 
-## Build a documentation website with Hugo
+| Area | Documents |
+|---|---|
+| Building | `quickstart.md`, `build_and_linking.md`, `embedded_payload.md` |
+| Bytecode | `bytecode.md`, `assembler.md`, `errors.md`, `system_procs.md` |
+| Language | `mbc1_guide.md`, `mbc1_language.md`, `mbc1_structs.md` |
+| Native interop | `mbc1_native_ffi.md`, `memory_layer.md` |
+| Host API | `host_api.md`, `security_policy.md` |
+| Remote control | `agent.md`, `management_server.md` |
+| Embedding & dev | `bcvm_lib.md`, `extending_vm.md`, `debugger.md` |
+| Tour | `examples.md` |
 
-This repository includes a minimal Hugo site in `site/`.
-
-### Prerequisites
-
-- Hugo (recommended: Hugo Extended)
-
-### Build steps
-
-From the repository root:
-
-```sh
-make docs
-```
-
-This will:
-
-1. Sync `docs/*.md` into `site/content/docs/`
-2. Run `hugo` to generate a static site into `site/public/`
-
-### Serve locally
+## Render as a website (Hugo)
 
 ```sh
-make docs-serve
+make docs         # tools/sync_docs.sh + hugo build into site/public
+make docs-serve   # live preview
 ```
 
-Then open the printed URL in your browser.
-
-### Manual commands
+Manual equivalent:
 
 ```sh
 ./tools/sync_docs.sh
 hugo -s site -d public
 ```
-
-The generated site will be in `site/public/`.

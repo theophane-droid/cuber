@@ -1,5 +1,6 @@
 
 #ifndef _WIN32
+#define _XOPEN_SOURCE 700
 #include "platform.h"
 #include <spawn.h>
 #include <sys/wait.h>
@@ -11,6 +12,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <signal.h>
+#include <setjmp.h>
 
 extern char **environ;
 
@@ -126,3 +129,66 @@ int platform_realpath(const char* in, char* out, size_t outsz){
     free(r);
     return 0;
 }
+
+/* ===== Guarded dynamic FFI call =====
+ * Native calls resolved at runtime have no signature information, so a
+ * mismatched argument can fault the whole process. This wrapper installs
+ * temporary handlers for SIGSEGV/SIGBUS/SIGFPE/SIGILL around the call and
+ * recovers with siglongjmp, so the VM survives a faulting native call.
+ */
+#ifndef _WIN32
+
+static uint64_t ffi_call_u64(void* fn, const uint64_t* argv, int n){
+  switch(n){
+    case 0: return ((uint64_t(*)(void))fn)();
+    case 1: return ((uint64_t(*)(uint64_t))fn)(argv[0]);
+    case 2: return ((uint64_t(*)(uint64_t,uint64_t))fn)(argv[0],argv[1]);
+    case 3: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2]);
+    case 4: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3]);
+    case 5: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4]);
+    case 6: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5]);
+    case 7: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6]);
+    case 8: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7]);
+    case 9: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]);
+    case 10: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8],argv[9]);
+    default: return 0;
+  }
+}
+
+static __thread sigjmp_buf g_ffi_jmp;
+static __thread volatile sig_atomic_t g_ffi_active;
+
+static void ffi_fault_sig(int sig){
+    if (g_ffi_active) siglongjmp(g_ffi_jmp, 1);
+    /* Not ours: restore default handling. */
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+int sys_ffi_call_guarded(void* fn, const uint64_t* argv, int n, uint64_t* out_ret){
+    static const int sigs[4] = { SIGSEGV, SIGBUS, SIGFPE, SIGILL };
+    struct sigaction oldsa[4];
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = ffi_fault_sig;
+    sigemptyset(&sa.sa_mask);
+    sa.sa_flags = SA_NODEFER;
+    for (int i = 0; i < 4; i++){
+        if (sigaction(sigs[i], &sa, &oldsa[i]) != 0) return -1;
+    }
+    int rc = 0;
+    if (sigsetjmp(g_ffi_jmp, 1) == 0){
+        g_ffi_active = 1;
+        *out_ret = ffi_call_u64(fn, argv, n);
+        g_ffi_active = 0;
+    } else {
+        g_ffi_active = 0;
+        rc = -1; /* native call faulted */
+    }
+    for (int i = 0; i < 4; i++){
+        sigaction(sigs[i], &oldsa[i], NULL);
+    }
+    return rc;
+}
+
+#endif /* !_WIN32 */

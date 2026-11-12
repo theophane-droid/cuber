@@ -1,4 +1,4 @@
-; Test des erreurs et récupération avec GETERR
+; Test errors and recovery with GETERR
 
 ; --- Erreur de pile (POP sans rien)
 POP
@@ -6,7 +6,7 @@ GETERR
 HOST PRINT 1        ; devrait afficher 10 (BCERR_STACK_UNDER)
 
 ; --- Type error (CFG_SET avec mauvais type)
-PUSHI #123          ; pas une string
+PUSHI #123          ; not a string
 PUSHI #1
 PUSHI #0xAABBCCDD
 CFG_SET
@@ -20,7 +20,7 @@ CFG_GET
 GETERR
 HOST PRINT 1        ; devrait afficher 50 (BCERR_CFG_NOTFOUND)
 
-; --- Division par zéro
+; --- Division by zero
 PUSHI #1
 PUSHI #0
 DIV

@@ -80,6 +80,9 @@ static int proc_del(struct VM* vm, uint16_t id){
 
 int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len){
     if (!vm || !bc_blob || bc_len < 8) { set_error(vm, BCERR_BC_FORMAT); return -1; }
+    /* Scope last_error to the imported job: the supervisor reads the error
+       code of THIS module right after invoke, so stale codes must not leak. */
+    vm->last_error = 0;
     Bytecode* mod = (Bytecode*)calloc(1, sizeof(Bytecode));
     if (!mod) { set_error(vm, BCERR_OOM); return -1; }
     if (!bc_load_mem(bc_blob, bc_len, mod)){
@@ -95,6 +98,25 @@ int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_b
         return -1;
     }
     return 0;
+}
+
+int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id){
+    if (!vm) return 0;
+    int removed = 0;
+    for (int i = 0; i < BCVM_MAX_PROCS; i++){
+        struct ProcEnt* e = &vm->procs[i];
+        if (e->used == 1 && e->id >= min_id && e->id <= max_id){
+            if (e->owned_bc){
+                bc_free(e->owned_bc);
+                free(e->owned_bc);
+            }
+            e->used = 2;
+            e->bc = NULL;
+            e->owned_bc = NULL;
+            removed++;
+        }
+    }
+    return removed;
 }
 
 static int unwind_proc(struct VM* vm, int code){
@@ -154,13 +176,55 @@ bool vm_peek(struct VM* vm, int idx, Value* out){
 
 #define RETURN_ERROR(code) do { if (vm_raise(vm, (code)) < 0) return -1; else return 0; } while(0)
 
+/* Returns from the current procedure frame with `retv` as result.
+   Shared by OP_RET and OP_HALT-in-frame. */
+static int vm_ret_frame(struct VM* vm, Value retv){
+    struct CallFrame* fr = &vm->frames[vm->fp-1];
+
+    /* free remaining values in frame (locals + args) */
+    for (int i = fr->base_sp; i < vm->sp; i++){
+        value_free(&vm->stack[i]);
+    }
+    vm->sp = fr->base_sp;
+    vm->fp--;
+    if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+
+    if (fr->ret_off > vm->bc->code_size){ value_free(&retv); return -1; }
+    vm->ip = vm->bc->code + fr->ret_off;
+
+    /* Print hook recursion guard: PROC 2 is invoked as discard_ret. */
+    if (fr->proc_id == 2 && fr->discard_ret && vm->print_hook_depth > 0) {
+        vm->print_hook_depth--;
+    }
+
+    if (!fr->discard_ret) {
+        if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); return -1; }
+        if (!vm_push(vm, retv)){ value_free(&retv); return -1; }
+    } else {
+        /* Fire-and-forget call (used by PROC 2 print hook). */
+        value_free(&retv);
+    }
+    return 0;
+}
+
+
 int vm_step_once(struct VM* vm){
     if (vm->ip >= vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
     uint8_t op = *vm->ip++;
 
     switch (op) {
     case OP_NOP: break;
-    case OP_HALT: return 1;
+    case OP_HALT:
+        /* Top-level HALT stops the VM. Inside a procedure frame (e.g. a
+           dynamically imported module invoked via CALLP), HALT instead
+           returns from the frame with a nil result, so a misbehaving or
+           imported payload can never terminate the host program. */
+        if (vm->fp > 0){
+            if (vm_ret_frame(vm, _bc_make_nil()) != 0){ RETURN_ERROR(BCERR_PROC_OOB); }
+        } else {
+            return 1;
+        }
+        break;
 
     case OP_PUSHI: {
         if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
@@ -454,35 +518,35 @@ case OP_ISTYPE: {
 
 case OP_PROCSET: {
     if (vm->ip + 7 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t pid = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
+    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
     uint8_t argc = *vm->ip++;
     uint32_t addr = (uint32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip += 4;
     if (addr >= vm->bc->code_size){ RETURN_ERROR(BCERR_PROC_OOB); }
-    if (pid < 100) {
+    if (proc_id < 100) {
         /* Reserved system range (0–99). Allowed but potentially dangerous. */
-        fprintf(stderr, "[proc] warning: PROCSET reserved pid %u\n", (unsigned)pid);
+        fprintf(stderr, "[proc] warning: PROCSET reserved proc id %u\n", (unsigned)proc_id);
     }
     /* Bind the proc to the current module (vm->bc) so calls remain stable even
        if invoked from another imported module later. */
-    if (proc_set(vm, pid, argc, addr, vm->bc, NULL) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
+    if (proc_set(vm, proc_id, argc, addr, vm->bc, NULL) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
 } break;
 
 case OP_PROCDEL: {
     if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t pid = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
-    if (pid < 100) {
-        fprintf(stderr, "[proc] warning: PROCDEL reserved pid %u\n", (unsigned)pid);
+    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
+    if (proc_id < 100) {
+        fprintf(stderr, "[proc] warning: PROCDEL reserved proc id %u\n", (unsigned)proc_id);
     }
-    (void)proc_del(vm, pid);
+    (void)proc_del(vm, proc_id);
 } break;
 
 case OP_CALLP: {
         BCVM_DBG("CALLP");
     if (vm->ip + 3 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t pid = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
+    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
     uint8_t argc = *vm->ip++;
     struct ProcEnt* pe = NULL;
-    if (proc_get(vm, pid, &pe) != 0){
+    if (proc_get(vm, proc_id, &pe) != 0){
         set_error(vm, BCERR_PROC_NOTFOUND);
         if (!vm_push(vm, _bc_make_int((int64_t)BCERR_PROC_NOTFOUND))){ RETURN_ERROR(BCERR_STACK_OVER); }
         if (!vm_push(vm, _bc_make_nil())){ RETURN_ERROR(BCERR_STACK_OVER); }
@@ -526,7 +590,7 @@ case OP_CALLP: {
 
     /* save frame and jump */
     struct CallFrame* fr = &vm->frames[vm->fp++];
-    fr->proc_id = pid;
+    fr->proc_id = proc_id;
     fr->argc = argc;
     fr->base_sp = base_sp;
     fr->ret_off = (uint32_t)(vm->ip - vm->bc->code);
@@ -559,29 +623,8 @@ case OP_RET: {
         if (!vm_pop(vm, &retv)){ RETURN_ERROR(BCERR_STACK_UNDER); }
     }
 
-    /* free remaining values in frame (locals + args) */
-    for (int i = fr->base_sp; i < vm->sp; i++){
-        value_free(&vm->stack[i]);
-    }
-    vm->sp = fr->base_sp;
-    vm->fp--;
-        if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
-
-	if (fr->ret_off > vm->bc->code_size){ value_free(&retv); RETURN_ERROR(BCERR_PROC_OOB); }
-	vm->ip = vm->bc->code + fr->ret_off;
-
-	/* Print hook recursion guard: PROC 2 is invoked as discard_ret. */
-	if (fr->proc_id == 2 && fr->discard_ret && vm->print_hook_depth > 0) {
-		vm->print_hook_depth--;
-	}
-
-    if (!fr->discard_ret) {
-        if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
-        if (!vm_push(vm, retv)){ value_free(&retv); RETURN_ERROR(BCERR_STACK_OVER); }
-    } else {
-        /* Fire-and-forget call (used by PROC 2 print hook). */
-        value_free(&retv);
-    }
+    /* vm_ret_frame consumes retv on every path (pushes or frees it) */
+    if (vm_ret_frame(vm, retv) != 0){ RETURN_ERROR(BCERR_PROC_OOB); }
 } break;
 
 case OP_SWAP: {

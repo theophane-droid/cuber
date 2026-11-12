@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <setjmp.h>
+
 
 int platform_init(){
     WSADATA wsa;
@@ -122,3 +124,75 @@ int platform_realpath(const char* in, char* out, size_t outsz){
     if (n==0 || n >= outsz) return -1;
     return 0;
 }
+
+/* ===== Guarded dynamic FFI call =====
+ * Native calls resolved at runtime have no signature information, so a
+ * mismatched argument can fault the whole process. This wrapper installs a
+ * vectored exception handler (works with both MSVC and MinGW) and recovers
+ * with longjmp, so the VM survives a faulting native call.
+ */
+#ifdef _WIN32
+
+#if defined(_MSC_VER)
+#define BCVM_TLS __declspec(thread)
+#else
+#define BCVM_TLS __thread
+#endif
+
+static uint64_t ffi_call_u64(void* fn, const uint64_t* argv, int n){
+  switch(n){
+    case 0: return ((uint64_t(*)(void))fn)();
+    case 1: return ((uint64_t(*)(uint64_t))fn)(argv[0]);
+    case 2: return ((uint64_t(*)(uint64_t,uint64_t))fn)(argv[0],argv[1]);
+    case 3: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2]);
+    case 4: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3]);
+    case 5: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4]);
+    case 6: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5]);
+    case 7: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6]);
+    case 8: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7]);
+    case 9: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]);
+    case 10: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8],argv[9]);
+    default: return 0;
+  }
+}
+
+static BCVM_TLS jmp_buf g_ffi_jmp;
+static BCVM_TLS volatile int g_ffi_active;
+static void* g_ffi_veh = NULL;
+
+static LONG WINAPI ffi_veh(EXCEPTION_POINTERS* ep){
+    if (g_ffi_active){
+        switch ((DWORD)ep->ExceptionRecord->ExceptionCode){
+            case EXCEPTION_ACCESS_VIOLATION:
+            case EXCEPTION_DATATYPE_MISALIGNMENT:
+            case EXCEPTION_ILLEGAL_INSTRUCTION:
+            case EXCEPTION_INT_DIVIDE_BY_ZERO:
+            case EXCEPTION_PRIV_INSTRUCTION:
+                /* NOTE: stack overflow (0xC00000FD) is deliberately not
+                   caught: recovery from a stack overflow is not safe. */
+                longjmp(g_ffi_jmp, 1);
+                break;
+            default:
+                break;
+        }
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+int sys_ffi_call_guarded(void* fn, const uint64_t* argv, int n, uint64_t* out_ret){
+    if (!g_ffi_veh){
+        void* veh = AddVectoredExceptionHandler(1, ffi_veh);
+        /* Best-effort publish; a benign race repeats the Add call. */
+        if (veh) g_ffi_veh = veh;
+    }
+    if (setjmp(g_ffi_jmp) == 0){
+        g_ffi_active = 1;
+        *out_ret = ffi_call_u64(fn, argv, n);
+        g_ffi_active = 0;
+        return 0;
+    }
+    g_ffi_active = 0;
+    return -1; /* native call faulted */
+}
+
+#endif /* _WIN32 */

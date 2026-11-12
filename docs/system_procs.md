@@ -1,36 +1,64 @@
-# System Procedures (reserved Proc IDs)
+# System procedures and proc-ID namespaces
 
-Proc IDs **0–99** are reserved for system-level behavior. They *can* be modified
-in bytecode (via `PROCSET` / `PROCDEL`), but doing so may break the runtime.
+Procedure IDs (proc ids) are a flat 16-bit space shared by every module in a
+running VM. BCVM reserves ranges and the MBC1 compiler enforces the
+namespace by relocating auto-assigned ids (see `--proc-id-base`).
 
-This project uses the following reserved IDs:
+## Standard ranges
 
-## PROC 0 — main entrypoint
+| Range | Owner | Notes |
+|---|---|---|
+| 0-99 | system | PROCSET warns when writing this range |
+| 100-299 | management agent | the agent's poller and import slots |
+| 300-2999 | host/base program functions | mbc1 default `--proc-id-base 300` |
+| 3000-64999 | dynamically imported job modules | server compiles `.tlg` jobs with `--proc-id-base 3000` |
+| 30000-64999 | user-explicit `proc_NNN` ids | free for hand-named procedures |
+| 6000-64999 (helpers) | job-module compiler helpers | `--helper-base 6000` for jobs |
+| 65000+ (helpers) | host-program compiler helpers | default base |
 
-- **Meaning:** The initial bytecode loaded by the runner.
-- **Runtime behavior:** the VM automatically registers PROC `0` to point to
-  offset `0` in the initially loaded bytecode.
-- **Why:** lets any module reliably `CALLP 0` as “main”.
+`PROC_CLEAR(min,max)` (hostcall) deletes whole ranges; the standard agent
+clears 3000-64999 after every job, which both frees slots and releases
+module-owned bytecodes.
 
-## PROC 1 — agent poll loop
+## System procedures (0-99)
 
-- **Meaning:** the “communication” loop for a compiled agent.
-- **Expected behavior:** connects to the management server and performs a
-  `POLL` every ~2 seconds.
+They *can* be redefined in bytecode (with a warning), but doing so can break
+the runtime.
 
-## PROC 2 — print hook
+### PROC 0 — main entrypoint
 
-- **Meaning:** overrides the behavior of `print()`.
+- The runner automatically registers PROC `0` at offset 0 of the initially
+  loaded bytecode, so any module can reliably `CALLP 0` as "main".
 
-### Semantics
+### PROC 2 — print hook
 
-- If PROC `2` **is not defined**, `print(...)` writes to **stdout** (default).
-- If PROC `2` **is defined**, `print(...)` becomes a **fire‑and‑forget call**
-  to PROC `2` with **exactly one argument**:
-  - a single **string** containing the fully rendered line, including the
-    trailing `\n`.
+- If PROC `2` is **not defined**, `print(...)` writes to **stdout**.
+- If PROC `2` **is defined**, `print(...)` becomes a **fire-and-forget call**
+  to PROC `2` with exactly one argument: the fully rendered line, including
+  the trailing `\n`, as a string.
+- The executing PROC 2's OWN prints go to stdout (recursion guard via a
+  call-depth counter).
 
-### Recursion / safety
+### PROC 1 — embedded bootstrap (runner-provided)
 
-To avoid infinite recursion, the VM disables the hook while PROC `2` is
-executing (so any `print()` inside PROC `2` goes to stdout).
+- `mbc --program payload.bc` (and the embedded-payload build mode) imports the
+  payload as PROC `1` (argc 0); the built-in bootstrap calls it and halts.
+- Programs that implement their own supervision (like the management agent)
+  are free to keep 100+ for their own loop:
+  the shipped agent uses PROC `101` as its poll cycle and PROC `250` as the
+  import slot for jobs.
+
+## Management agent convention (100-299)
+
+`agents/taramis_agent.tlg` uses:
+
+| proc id | role |
+|---|---|
+| 2 | print hook (streams output to the operator) |
+| 101 | one poll cycle (connect/HELLO/POLL/parse/run/DONE/unload) |
+| 250 | imported job module entry |
+| 300+ | the agent's own helper functions (`--proc-id-base 300` default) |
+
+Job modules compiled by the management server use `--proc-id-base 3000` and
+`--helper-base 6000` (and globals slots 0-127) so they can never collide
+with the agent's own procedures or globals.

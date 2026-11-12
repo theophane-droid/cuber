@@ -15,6 +15,9 @@ enum {
 typedef struct Host Host;
 
 Host* host_create(void);
+/* Set runtime argv exposed to bytecode through ARGC/ARGV/ARGV_INT.
+   argc is limited to 64; strings are copied. */
+void host_set_args(Host* host, int argc, const char* const* argv);
 void  host_destroy(Host* h);
 
 int host_call(Host* h, struct VM* vm, uint16_t id, uint8_t argc);

@@ -119,7 +119,7 @@ Supported methods:
 
 See `docs/security_policy.md` for the built-in policy keys.
 
-### `callp(pid, *args)`
+### `callp(proc id, *args)` / `calltry(proc id, *args)`
 
 Compile a direct VM procedure call (`CALLP`) with a **fixed** procedure id.
 
@@ -127,7 +127,11 @@ This is mainly for **dynamic procedure import** (`PROC_IMPORT`), where you impor
 bytecode into a well-known slot id and then call it.
 
 Rules:
-- `pid` must be an **integer literal** in V1.
+- `proc id` must be an **integer literal** in V1.
+- `callp` **raises** the procedure status when it is nonzero (`errors.md`).
+- `calltry` never raises: it drops the status and returns the result value
+  (nil when the call failed). Use it for supervision code that must keep
+  running when an imported module errors out.
 
 Example:
 
@@ -180,11 +184,38 @@ It also provides:
 
 See: `docs/mbc1_structs.md`.
 
+### `args.*` — runtime argv (set by the runner or the management server)
+
+- `args.count()` -> number of arguments
+- `args.get(i)` -> argument `i` as a string
+- `args.get_int(i, default)` -> argument `i` parsed as base-10 int
+
+Sources: trailing command-line arguments of `mbc <file.bc> ...`, or job
+arguments sent with `runbc`/`bgbc`.
+
+### `fs.*` — filesystem (policy: allow_fs)
+
+- `fs.read(path)` -> bytes
+- `fs.write(path, data)` -> written count
+- `fs.create(path)`, `fs.exists(path)`, `fs.list(path)` -> string listing
+
+### `net.*` — non-raising TCP client helpers (policy: allow_network)
+
+- `net.connect(host, port)` -> socket handle or -1
+- `net.send(sock, data)` -> sent or -1
+- `net.recv(sock, maxlen)` -> data or "" (empty when nothing available)
+- `net.close(sock)`
+
+### `process.*` — run external programs (policy: allow_process)
+
+- `process.exec(cmd, [args...])` -> exit code
+- `process.capture(cmd, [args...])` -> captured stdout/stderr as string
+
 ### `proc.*` — dynamic procedure import
 
-- `proc.import(pid, argc, payload_bytes_or_string)`
-- `proc.import_file(pid, argc, path)`
-- `proc.import_http(pid, argc, url)` *(requires network enabled at runner level)*
+- `proc.import(proc id, argc, payload_bytes_or_string)`
+- `proc.import_file(proc id, argc, path)`
+- `proc.import_http(proc id, argc, url)` *(requires network enabled at runner level)*
 
 ### `vm.*` — checkpoints (rollback safety)
 
@@ -213,6 +244,12 @@ expression must leave exactly one value on the stack, so you should use:
 - `http.request_status(method, url, [body], [headers])` -> returns `status` and discards `body`
 
 ### `sys.*` — small system helpers
+
+- `sys.platform()` -> `"linux"` or `"windows"`
+- `sys.os_name()` -> OS name string
+- `sys.cwd()` -> current working directory
+- `sys.chdir(path)` -> change working directory
+- plus `sys.ptr_size()`, `sys.time_ms()`, `sys.rand_int(min,max)`, `sys.rand_f01()`
 
 - `sys.os_name()` / `sys.ptr_size()`
 - `sys.time_ms()`

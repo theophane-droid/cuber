@@ -124,16 +124,16 @@ def disassemble(code: bytes, strings: List[str], ref, start: int = 0, count: int
             hname = ref.host_id_to_name.get(hid, f"HOST_{hid}")
             args = f"{hname}({hid}) argc={argc}"
         elif name == "PROCSET":
-            pid = struct.unpack_from('<H', code, i)[0]
+            proc_id = struct.unpack_from('<H', code, i)[0]
             pargc = code[i+2]
             addr = struct.unpack_from('<I', code, i+3)[0]
             i += 7
-            args = f"id={pid} argc={pargc} addr={addr}"
+            args = f"proc id={proc_id} argc={pargc} addr={addr}"
         elif name == "CALLP":
-            pid = struct.unpack_from('<H', code, i)[0]
+            proc_id = struct.unpack_from('<H', code, i)[0]
             pargc = code[i+2]
             i += 3
-            args = f"id={pid} argc={pargc}"
+            args = f"proc id={proc_id} argc={pargc}"
         elif name == "ARG":
             idx = code[i]
             i += 1

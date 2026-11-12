@@ -1,8 +1,24 @@
 # TODO
 
-Pb : pas d'output des commandes 
-- faire fonctionner le serveur pour pouvoir lancer plus mbc et plusieurs agents en même tps
-- pouvoir passer des arguments positionnels au mbc
-- builtin shell cd, ls, upload, download
-- auto complete path
+Done in the current rewrite:
 
+- [x] Agent job output flowing to operators (STR_FIND offset, pid/global
+      namespaces, always-DONE, module unload safety)
+- [x] Multiple agents / positional job args / path autocompletion in the console
+- [x] Builtins: cd, ls, upload, download (+ fs on/off)
+- [x] Crash isolation: HALT-in-frame returns; native FFI calls are guarded
+      (POSIX signals / Windows VEH); vm survives and reports error 6
+- [x] Cross-compilation to Windows from Linux (MinGW-w64) verified,
+      warning-free, smoke-tested under Wine
+- [x] One-shot mbc1 execution (taramis_lang.py --run, runtime argv)
+- [x] Ready-to-use wrapper library (wrappers/)
+- [x] Documentation rework (English, restructured, Hugo site rebuilt)
+
+Ideas for later:
+
+- [ ] mbc1: true locals (LOADL/STOREL) to reduce global pressure
+- [ ] TLS/mTLS transport option for the agent<->server channel
+- [ ] Agent: jitter / adaptive poll intervals (config-driven)
+- [ ] More auto-FFI rules (size-query-then-alloc for other APIs)
+- [ ] VM: per-module global relocation in the VM itself (drop --globals-base)
+- [ ] Remote config sync (persist CFG deltas server-side per agent)

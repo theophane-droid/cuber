@@ -46,13 +46,52 @@ cmake --build build-win64
 Notes:
 
 - `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK.
-- The produced binary is `build-win64/mbc.exe`.
-- On Windows, dynamic FFI is gated by `BCVM_ALLOW_FFI=1` (see `host_api.md`).
+- The produced binary `build-win64/mbc.exe` links only against the system
+  DLLs (ws2_32 via the static import lib) — no extra runtime dependencies.
+- The cross-build is exercised by the test workflow and produces no
+  warnings; a Windows fault-guard/agent smoke test under Wine is included
+  (`examples/nativeffi_pack/windows_ffi_fault_guard.mbc1`, the agent).
+- FFI is enabled by default everywhere; gate it off with `BCVM_ALLOW_FFI=0` (see `host_api.md`).
 
 ## Recommended flags
 
-- Compile: `-Os -fdata-sections -ffunction-sections`
-- Link: `-Wl,--gc-sections`
+- Compile: `-Os -fdata-sections -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables`
+- Link: `-Wl,--gc-sections -s`
+
+`BCVM_SIZEOPT` (default `ON`) adds the extra Release-only flags that make the
+smallest working binary:
+
+- ELF: `-fno-ident -Wl,--build-id=none` always; with clang additionally
+  `-flto -fuse-ld=lld -Wl,--icf=all` (link-time optimization plus identical
+  code folding — the single biggest win, several KiB off the interpreter).
+- MinGW PE: only `-fno-ident`. Lowering `--file-alignment` below the default
+  512 saves ~700 bytes but produced loaders-mangled binaries in testing
+  (crash under Wine); it is deliberately NOT used.
+
+Set `-DBCVM_SIZEOPT=OFF` if your linker does not understand one of these
+options.
+
+## Binary size (the goal: smallest working engine)
+
+Measured with `BCVM_ENABLE_CURL=OFF`, default feature set, no embedded payload:
+
+| Target                    | Toolchain                     | Size (bytes) |
+|---------------------------|-------------------------------|--------------|
+| Linux x86_64              | gcc, Release                   | 72,392       |
+| Linux x86_64              | clang + lld, LTO + ICF        | 68,600       |
+| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 74,752       |
+
+To get the smallest Linux binary, configure with clang:
+
+```sh
+CC=clang cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
+`host_call` (the hostcall switch) and the CLI usage text in `main` — i.e. the
+features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
+hundred KiB because of its dependency tree.
 
 Windows networking often requires linking `ws2_32` (handled in the CMake configuration).
 

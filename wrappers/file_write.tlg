@@ -1,0 +1,28 @@
+# file_write.mbc1 - write text to a file (creates or truncates it).
+#
+# Usage:
+#   taramis> runbc wrappers/file_write.bc <path> <text...>
+#
+# Standalone:
+#   BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py file_write.mbc1 --run -- out.txt hello world
+
+def main():
+    n = args.count()
+    if n < 2:
+        print("usage: file_write <path> <text...>")
+        return 1
+    path = args.get(0)
+
+    # Join remaining arguments with spaces.
+    text = args.get(1)
+    i = 2
+    while i < n:
+        text = text + " " + args.get(i)
+        i = i + 1
+
+    b = enc.utf8_bytes(text)
+    written = fs.write(path, b)
+    print("wrote ", written, " bytes to ", path)
+    return 0
+
+main()

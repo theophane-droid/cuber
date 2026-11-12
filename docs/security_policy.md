@@ -1,7 +1,13 @@
 # Execution policy & security
 
-BCVM can be run with a policy that restricts which host features are available.
-This makes it easier to embed the VM in higher-risk contexts (plugins, automation, sandboxed scripting).
+BCVM ships in **lab posture**: every capability (network, process exec, native
+FFI, filesystem) is ON by default and the step budget is unlimited. This is a
+purple-team exercise engine that an operator runs deliberately - an agent that
+dies after 100 instructions or cannot open a socket misses the point.
+
+Restrictions still exist for embedding the VM in higher-risk contexts (plugins,
+automation, sandboxed rendering): every capability can be turned OFF with the
+same variables, and a step budget can be set at will.
 
 ## Policy options
 
@@ -21,29 +27,28 @@ Common flags:
 
 ### Environment variables
 
-The default policy is **deny-by-default**.
-
-Boolean environment variables accept `1`, `true`, or `yes` (case-insensitive) to enable.
+Every capability is **on by default**. Each variable works as a toggle:
+`1`/`true`/`yes` forces it on, `0`/`false`/`no` forces it off, unset keeps the
+default (on). Step budget: **0 (unlimited) is the default**.
 
 | Policy | Env var | Default | Notes |
 |---|---|---:|---|
-| Network | `BCVM_ALLOW_NETWORK=1` | off | Enables `HOST_NET_*`, `HOST_HTTP_REQUEST`, `HOST_WS_*` |
-| Process exec | `BCVM_ALLOW_PROCESS=1` | off | Enables `HOST_PROC_*` |
-| Filesystem | `BCVM_ALLOW_FS=1` | off | Enables `HOST_FILE_*` |
+| Network | `BCVM_ALLOW_NETWORK=1/0` | on | `HOST_NET_*`, `HOST_HTTP_REQUEST`, `HOST_WS_*` |
+| Process exec | `BCVM_ALLOW_PROCESS=1/0` | on | `HOST_PROC_*` |
+| Filesystem | `BCVM_ALLOW_FS=1/0` | on | `HOST_FILE_*` |
 | FS root | `BCVM_FS_ROOT=/some/root` | unset | Optional chroot-like root for file accesses |
-| FFI | `BCVM_ALLOW_FFI=1` | off | Enables `HOST_FFI_*` (not runtime-tunable via CFG in V1) |
-| Insecure TLS | `BCVM_INSECURE_TLS=1` | off | Allows HTTPS without certificate verification |
-| Loopback-only | `BCVM_LOOPBACK_ONLY=0` | on | Default is loopback-only; set to `0/false/no` to disable |
-| Max steps | `BCVM_MAX_STEPS=200000` | 100000 | Instruction budget before abort |
+| FFI | `BCVM_ALLOW_FFI=1/0` | on | `HOST_FFI_*` |
+| Insecure TLS | `BCVM_INSECURE_TLS=1/0` | on | HTTPS without certificate verification |
+| Loopback-only | `BCVM_LOOPBACK_ONLY=1` | off | Lock networking to `127.0.0.1`/`::1`/`localhost` |
+| Max steps | `BCVM_MAX_STEPS=N` (0 = unlimited) | 0 | Instruction budget for the whole run |
 | Max stack | `BCVM_MAX_STACK=2048` | 1024 | VM stack limit |
 
 ### CLI flags (mbc runner)
 
 The `mbc` runner also supports a few flags:
 
-- `-n` : allow network
-- `-p` : allow process exec
-- `-s STEPS` : set max VM steps
+- `-n`, `-p` : accepted for compatibility (capabilities are on by default)
+- `-s STEPS` : step budget for the whole run (`-s 0` = unlimited, the default)
 
 ## Runtime tuning via CFG_SET (inside the VM)
 
@@ -85,6 +90,16 @@ You can disable fail-fast by setting:
 - Value: truthy enables **NOFAIL** (errors are reflected in `GETERR`, execution continues)
 
 See `examples/errors_nofail.bcasm`.
+
+## Filesystem jail (`fs_root` / `FSRT`)
+
+When a jail root is set, every path passed to a filesystem hostcall is
+resolved and checked against the root prefix (`FS_PATH` when rejected).
+
+- Paths that **exist** are validated through their real path.
+- Paths that do **not** exist yet (writing new files) are validated through
+  their **parent directory**, so creating files inside the jail works.
+- On Windows the comparison is case-insensitive and accepts both separators.
 
 ## Memory layer notes
 

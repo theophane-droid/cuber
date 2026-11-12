@@ -1,89 +1,128 @@
-# MBC / BCVM
+# MBC — a bytecode implant you actually want to operate
 
-MBC ("BCVM") is a small portable bytecode VM written in C.
+MBC is a tiny bytecode VM for adversary-emulation and purple-team work.
+Drop one binary on a box, and from that point on you barely touch the
+machine again: everything the operator does afterwards — recon, module
+runs, tooling, cleanup — is bytecode, sent over the wire and executed by
+the VM.
 
-It provides:
+We built it around four ideas that make exercises pleasant instead of
+painful:
 
-- A compact stack-based VM executing `.bc` bytecode
-- A minimal assembler (`.bcasm`) to build bytecode programs
-- A host layer (optional) for I/O, files, networking, processes, HTTP/WebSocket
-- A **managed memory layer** (BYTES + MEM handles) to build native-compatible layouts safely
+**Removable logic, disposable code.**
+The implant is a ~70 KB interpreter with no compiled-in capability of its
+own. Capabilities are small bytecode modules you send at runtime
+(`runbc wrappers/native_os_pid.bc`). Both red and blue teams can study,
+capture and replay exactly the bytes that ran — perfect for tea-room
+arguments about detection gaps.
 
-## Build (Linux/macOS)
+**One binary, every host.**
+One C codebase, no mandatory dependencies, builds to Linux, macOS and
+Windows — including a warning-clean MinGW cross-build straight from
+Linux, smoke-tested under Wine. Same agent behavior on both platforms.
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-./build/mbc examples/arith.bc
-```
+**It should not die on you.**
+A faulting native call (bad signature, bad pointer — dynamic FFI is
+exactly where that happens) is caught by the guarded-call layer: the VM
+reports `ffi error 6` and keeps running, on Windows and POSIX alike. A
+module that raises, halts, or blows up unloads and the loop carries on.
+Mistakes cost you a job, not the implant.
 
-Debug build (extra logs to stderr):
+**You can reason about it, and so can the defenders.**
+Deny-by-default policy (network, filesystem, process, FFI), a typed config
+store the alter both sides can flip at runtime, per-module namespace
+isolation, and full English documentation. Training value comes from
+things being explainable, not from obscurity.
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_DEBUG=ON
-cmake --build build
-```
-
-## Build (Windows / MinGW)
-
-Install dependencies (example with Chocolatey):
-
-```powershell
-choco install cmake pkgconfiglite mingw make git -y
-```
-
-Then:
-
-```powershell
-cmake -G "MinGW Makefiles" -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-```
-
-## Cross-compile to Windows from Linux (MinGW-w64)
-
-See `docs/build_and_linking.md` for details. Quick example:
+## The loop, in practice
 
 ```sh
-cmake -S . -B build-win64 \
-  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DBCVM_ENABLE_CURL=OFF
-cmake --build build-win64
+# one terminal: your console
+python3 server/taramis_server.py --port 9001
+
+# the target: one binary, one line
+./mbc -n agents/taramis_agent.bc
 ```
 
-## Assemble bytecode
+```
+taramis> use 1
+taramis(1·linux)> runbc sysinfo
+taramis(1·linux)> runbc proc_list
+taramis(1·linux)> download /etc/hostname hostname.txt
+taramis(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
+```
+
+That's the whole experience: TAB-complete a module name, stream its
+output, `last` to re-run it, an empty line repeats it. Jobs print their
+failure reason when they die — debugging a module happens from the same
+console, no shell on the target needed.
+
+## Modules: written like normal code
+
+Jobs are written in MBC1 — a deliberate Python subset (`.tlg`/`.mbc1`)
+that compiles to bytecode. If you can read Python, you can read an
+implant module:
+
+```python
+lib("kernel32.dll")
+extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+
+def main():
+    config.set("POLY", "FFI", 1)
+    print("hostname:", GetComputerNameW())   # the extern auto-wraps OUT WSTR
+```
+
+The interesting part is the FFI layer: resolve a symbol by name, call it,
+pass `mem.ptr(...)` buffers for structs — the same workflow you'd use in C,
+here scripted. Each native call runs under the fault guard; get the
+signature wrong and you get an error value, not a dead implant.
+
+`wrappers/` ships a growing pack of ready-made modules for both platforms —
+process and user enumeration, environment discovery, network state, file
+transfer jobs — compile-checked on Linux and Windows, runnable from the
+console by bare name.
+
+## Beacons: the way agents talk
+
+The standard transport is plain TCP, but agents can beacon over HTTP too,
+speak both, and are configured live:
+
+- transport, C2 host/port and sleep/jitter are **runtime config**: change
+  them on a live agent with `c2 ...` and the next beacon adapts — redirect
+  a beacon mid-exercise without re-dropping anything;
+- jitter (`c2 jitter <ms>`) randomizes the cycle 0..N ms around the base;
+
+And agents can relay each other: an agent in link mode accepts TCP from
+downstream agents and multiplexes them up the chain — one direct box
+exposes the whole segment to your console.
+
+## Under the hood
+
+| piece | what it is |
+|---|---|
+| `src/` | C11 VM (stack, procs, typed config), hostcalls, platform layer |
+| `tools/` | `taramis_lang` compiler, `bcasm` assembler, debugger, test harnesses |
+| `wrappers/` | the purple-team module pack |
+| `agents/` | the bytecode agent + server-side builtins |
+| `server/` | the operator console (TCP + HTTP beacon listeners) |
+| `docs/` | full documentation, in English |
+
+Tests matter here — the repo runs a full regression on every change: VM
+unit tests, bytecode suites, native-FFI suites (including deliberate
+faults), wrapper smoke, a real server+agent end-to-end (TCP and HTTP,
+including an agent that re-points its C2 live), and the cross-build.
 
 ```sh
-python3 tools/bcasm.py examples/processentry32w_pack.bcasm -o examples/processentry32w_pack.bc --globals 8
-./build/mbc examples/processentry32w_pack.bc
+bash tools/test_nonregression.sh
+python3 tools/test_taramis_e2e.py
 ```
 
-## Alternative build (Makefile)
+Defenders: yes, read the source. Detection engineering against tooling
+you fully understand is the entire point of purple work.
 
-```sh
-make
-./bcvm examples/arith.bc
-```
+## A note on scope
 
-## Documentation
-
-The repository documentation lives in `docs/`.
-
-To render it as a static website using **Hugo**, see `docs/README.md`.
-
-## MBC1 (Python-subset compiler)
-
-```sh
-python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -o examples/lang_v1_hello.bc -S
-./build/mbc examples/lang_v1_hello.bc
-```
-
-## Runner bootstrap mode
-
-Run an embedded bootstrap program and import an external payload as procedure id `1`:
-
-```sh
-./build/mbc --program program.bc
-```
-
-This is useful for deploying a single executable and swapping a pre-recorded bytecode payload at runtime.
+MBC ships no exploits, no evasion tricks, no credential theft. It is a
+programmable runtime for authorized exercises — the payload of the
+payload is yours, and the operator shoulders the authorization checks.
+Use it on networks you are paid to be on.

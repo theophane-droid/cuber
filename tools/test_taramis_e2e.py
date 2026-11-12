@@ -1,0 +1,293 @@
+#!/usr/bin/env python3
+"""End-to-end test: Taramis management server + MBC agent.
+
+Spawns the real server CLI and the real agent bytecode, drives the CLI over
+stdin, and checks that job output flows back and file transfer works.
+
+Usage:  python3 tools/test_taramis_e2e.py [--port 9077]
+
+Exit code 0 = all checks passed.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def read_all(p, chunks: int = 8) -> str:
+    """Read a text file, tolerating a not-yet-flushed writer."""
+    for _ in range(chunks):
+        try:
+            return p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            time.sleep(0.25)
+    return ""
+
+
+def free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def compile_agent(tmp: Path) -> Path:
+    # Server host/port are placeholders in the agent source.
+    return None
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=None)
+    ap.add_argument("--mbc", default=str(REPO / "build" / "mbc"))
+    args = ap.parse_args()
+    port = args.port or free_port()
+    http_port = free_port()
+
+    tmp = Path(tempfile.mkdtemp(prefix="taramis_e2e_"))
+    failures: list[str] = []
+    procs: list[subprocess.Popen] = []
+
+    try:
+        # Compile a fresh agent bound to this port.
+        agent_src = (REPO / "agents" / "taramis_agent.tlg").read_text(encoding="utf-8")
+        agent_src = agent_src.replace('SERVER_HOST = "127.0.0.1"', 'SERVER_HOST = "127.0.0.1"')
+        agent_src = agent_src.replace(
+            'config.set("C2", "PORT", "9001")',
+            f'config.set("C2", "PORT", "{port}")')
+        agent_tlg = tmp / "agent.tlg"
+        agent_tlg.write_text(agent_src, encoding="utf-8")
+        agent_bc = tmp / "agent.bc"
+        r = subprocess.run(
+            [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+             str(agent_tlg), "-o", str(agent_bc),
+             "--globals-base", "128"],
+            capture_output=True, text=True)
+        if r.returncode != 0:
+            print("[e2e] agent compile failed:\n" + r.stdout + r.stderr)
+            return 1
+        print(f"[e2e] agent compiled ({agent_bc.stat().st_size} bytes)")
+
+        # Start server CLI.
+        server_log = tmp / "server.log"
+        server_fh = open(server_log, "wb")
+        server = subprocess.Popen(
+            [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+             "--port", str(port), "--http-port", str(http_port)],
+            stdin=subprocess.PIPE, stdout=server_fh, stderr=subprocess.STDOUT)
+        procs.append(server)
+
+        # Start agent.
+        agent_log = tmp / "agent.log"
+        agent_fh = open(agent_log, "wb")
+        agent = subprocess.Popen(
+            [args.mbc, "-n", "-p", str(agent_bc)],
+            stdout=agent_fh, stderr=subprocess.STDOUT)
+        procs.append(agent)
+
+        def send(line: str) -> None:
+            assert server.stdin is not None
+            server.stdin.write((line + "\n").encode())
+            server.stdin.flush()
+
+        # Wait for connection: the CLI prints nothing on connect, so probe
+        # by asking for the agent list until it appears.
+        ok_agent = False
+        for _ in range(40):
+            time.sleep(0.25)
+            if agent.poll() is not None:
+                failures.append("agent process exited early")
+                break
+            send("agents")
+            log = read_all(server_log)
+            if "platform=linux" in log or "platform=windows" in log:
+                ok_agent = True
+                break
+        if not ok_agent and "agent process exited early" not in failures:
+            failures.append("agent never registered")
+
+        send("use 1")
+        time.sleep(0.5)
+
+        def run_job(cmd: str, wait: float) -> str:
+            pos0 = len(server_log.read_bytes())
+            send(cmd)
+            time.sleep(wait)
+            data = server_log.read_bytes()
+            return data[pos0:].decode("utf-8", errors="replace")
+
+        if not failures:
+            out = run_job("pwd", 3.0)
+            print("[e2e] pwd ->", out.strip().replace("\n", " | ")[:200])
+            cwd = str(REPO)
+            if cwd not in out:
+                failures.append("pwd: expected cwd in output")
+
+        if not failures:
+            out = run_job("cd /tmp", 3.0)
+            print("[e2e] cd ->", out.strip().replace("\n", " | ")[:120])
+            out = run_job("pwd", 3.0)
+            if "/tmp" not in out:
+                failures.append("cd/pwd: cwd did not change to /tmp")
+
+        if not failures:
+            up_src = tmp / "upload_src.txt"
+            up_src.write_text("e2e-upload-payload\n", encoding="utf-8")
+            out = run_job(f'upload "{up_src}" "{tmp / "uploaded.txt"}"', 4.0)
+            got = read_all(tmp / "uploaded.txt")
+            if got != "e2e-upload-payload\n":
+                failures.append(f"upload: file content mismatch ({got!r})")
+            else:
+                print("[e2e] upload ok")
+
+        if not failures:
+            dl_src = tmp / "download_src.txt"
+            dl_src.write_text("e2e-download-payload\n", encoding="utf-8")
+            out = run_job(f'download "{dl_src}" "{tmp / "downloaded.txt"}"', 4.0)
+            got = read_all(tmp / "downloaded.txt")
+            if got != "e2e-download-payload\n":
+                failures.append(f"download: file content mismatch ({got!r})")
+            else:
+                print("[e2e] download ok")
+
+        if not failures:
+            # New TUI conveniences: bare wrapper name, `last`, typo hints.
+            out = run_job("runbc sysinfo", 5.0)
+            if "platform" not in out or "ptr size" not in out:
+                failures.append(f"runbc sysinfo (bare wrapper name): {out!r}")
+            else:
+                print("[e2e] runbc bare wrapper name ok")
+
+            out = run_job("", 5.0)   # empty line repeats the last command
+            if "repeat" not in out or "ptr size" not in out:
+                failures.append(f"empty-line repeat: {out!r}")
+            else:
+                print("[e2e] empty-line repeat ok")
+
+            out = run_job("jobs", 1.0)
+            if "done" not in out:
+                failures.append(f"jobs table: {out!r}")
+            else:
+                print("[e2e] jobs table ok")
+
+            out = run_job("last", 5.0)
+            if "ptr size" not in out or "re-run" not in out:
+                failures.append(f"last (re-run): {out!r}")
+            else:
+                print("[e2e] last re-run ok")
+
+            out = run_job("runbx sysinfo", 2.0)
+            if "did you mean" not in out:
+                failures.append(f"typo hint missing: {out!r}")
+            else:
+                print("[e2e] typo hint ok")
+
+        if not failures:
+            out = run_job("ls /etc", 4.0)
+            if "hostname" not in out:
+                failures.append(f"ls: expected 'hostname' entry in output: {out!r}")
+            else:
+                print("[e2e] ls ok")
+
+        if not failures:
+            # A crashing job must not kill the agent nor block the console:
+            # the agent reports the error line and still sends DONE.
+            fail_src = tmp / "failjob.mbc1"
+            fail_src.write_text(
+                "def main():\n"
+                "    z = args.count()\n"
+                "    print(10 / z)\n"
+                "    return 0\n",
+                encoding="utf-8")
+            out = run_job(f"runbc {fail_src}", 6.0)
+            if "job failed" not in out or "division by zero" not in out:
+                failures.append(f"failing job report missing: {out!r}")
+            else:
+                print("[e2e] failing job error report ok")
+            # The agent must survive the crashing job.
+            out = run_job("pwd", 3.0)
+            if str(REPO) not in out and "/tmp" not in out:
+                failures.append(f"agent unhealthy after crashing job: {out!r}")
+            else:
+                print("[e2e] agent alive after crashing job")
+
+        if not failures:
+            # ---- C2 profile + transports --------------------------------
+            out = run_job("c2 show", 4.0)
+            if "transport : tcp" not in out:
+                failures.append(f"c2 show: expected tcp profile: {out!r}")
+            else:
+                print("[e2e] c2 show (tcp) ok")
+
+            out = run_job("c2 set poll 300", 4.0)
+            out = run_job("c2 jitter 50", 4.0)
+            out = run_job("c2 show", 4.0)
+            if "poll ms   : 300" not in out or "jitter ms : 50" not in out:
+                failures.append(f"c2 set poll/jitter: profile not applied: {out!r}")
+            else:
+                print("[e2e] c2 set poll/jitter ok")
+
+            # Switch the LIVE agent to HTTP beacons (server's http port).
+            out = run_job(f"c2 set transport http {http_port}", 8.0)
+            out = run_job("c2 show", 6.0)
+            if "transport : http" not in out:
+                failures.append(f"transport switch to http failed: {out!r}")
+            else:
+                print("[e2e] transport switch to http ok")
+
+            # Jobs must still flow over pure HTTP beacons.
+            out = run_job("runbc sysinfo", 6.0)
+            if "platform" not in out:
+                failures.append(f"runbc over http: no output: {out!r}")
+            else:
+                print("[e2e] runbc over http ok")
+
+            # And back to TCP (the console session must survive both ways).
+            out = run_job(f"c2 set transport tcp {port}", 8.0)
+            out = run_job("c2 show", 6.0)
+            if "transport : tcp" not in out:
+                failures.append(f"transport switch back to tcp failed: {out!r}")
+            else:
+                print("[e2e] transport switch back to tcp ok")
+
+            out = run_job("pwd", 4.0)
+            if str(REPO) not in out and "/tmp" not in out:
+                failures.append(f"agent unhealthy after transport round-trip: {out!r}")
+            else:
+                print("[e2e] agent alive after transport round-trip")
+
+        send("exit")
+        server.stdin.close()
+        server.wait(timeout=5)
+
+        print(f"[e2e] logs kept in {tmp}")
+        if failures:
+            print("[e2e] FAILURES:")
+            for f in failures:
+                print("  -", f)
+            print("[e2e] server tail:")
+            print("\n".join(read_all(server_log).splitlines()[-30:]))
+            print("[e2e] agent log:")
+            print(read_all(agent_log))
+            return 1
+        print("[e2e] all checks passed")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return 0
+    finally:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

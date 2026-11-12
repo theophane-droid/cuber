@@ -13,15 +13,17 @@ static void usage(const char* prog){
     fprintf(stderr, "       %s --program payload.bc [options]\n", prog);
     fprintf(stderr, "       %s (no args) runs embedded payload (if built with -DBCVM_EMBED_PAYLOAD=ON)\n", prog);
     fprintf(stderr, "Options:\n");
-    fprintf(stderr, "  -n                  allow network (or BCVM_ALLOW_NETWORK=1)\n");
-    fprintf(stderr, "  -p                  allow process exec (or BCVM_ALLOW_PROCESS=1)\n");
-    fprintf(stderr, "  -s STEPS            max VM steps\n");
+    fprintf(stderr, "  -n                  allow network (accepted for compat; network is ON by default)\n");
+    fprintf(stderr, "  -p                  allow process exec (accepted for compat; process is ON by default)\n");
+    fprintf(stderr, "  -s STEPS            step budget for the WHOLE run (0 = unlimited, the default; see BCVM_MAX_STEPS)\n");
     fprintf(stderr, "  --program FILE       run embedded bootstrap and import FILE as proc id 1 (argc 0)\n");
-    fprintf(stderr, "  --replace PID ARGC FILE  import FILE as proc PID with argc ARGC before running the main bytecode\n");
+    fprintf(stderr, "  --replace PROCID ARGC FILE  import FILE as procedure PROCID with argc ARGC before running the main bytecode\n");
+    fprintf(stderr, "All capabilities (network, process, FFI, filesystem) are ON by default.\n");
+    fprintf(stderr, "Restrict per capability with BCVM_ALLOW_{NETWORK,PROCESS,FFI,FS}=0 (see docs/security_policy.md).\n");
 }
 
 typedef struct ReplaceSpec {
-    uint16_t pid;
+    uint16_t proc_id;
     uint8_t argc;
     const char* path;
 } ReplaceSpec;
@@ -62,14 +64,14 @@ int main(int argc, char** argv){
                 fprintf(stderr, "Too many --replace entries\n");
                 return 1;
             }
-            int pid = atoi(argv[++i]);
+            int proc_id = atoi(argv[++i]);
             int pargc = atoi(argv[++i]);
             const char* f = argv[++i];
-            if (pid < 0 || pid > 0xFFFF || pargc < 0 || pargc > 0xFF){
-                fprintf(stderr, "Bad --replace PID/ARGC\n");
+            if (proc_id < 0 || proc_id > 0xFFFF || pargc < 0 || pargc > 0xFF){
+                fprintf(stderr, "Bad --replace PROCID/ARGC\n");
                 return 1;
             }
-            replaces[nrepl].pid = (uint16_t)pid;
+            replaces[nrepl].proc_id = (uint16_t)proc_id;
             replaces[nrepl].argc = (uint8_t)pargc;
             replaces[nrepl].path = f;
             nrepl++;
@@ -85,6 +87,14 @@ int main(int argc, char** argv){
             path = argv[i];
             break;
         }
+    }
+    /* Remaining command-line entries after the bytecode path become the
+       runtime argv exposed to bytecode via ARGC/ARGV/ARGV_INT. */
+    const char** rt_args = NULL;
+    int rt_n = 0;
+    if (path && i + 1 < argc){
+        rt_args = (const char**)&argv[i+1];
+        rt_n = argc - (i + 1);
     }
 
     /* If --program is used, we run the embedded bootstrap and import the payload as proc id 1. */
@@ -137,6 +147,7 @@ int main(int argc, char** argv){
     }
 
     Host* host = host_create();
+    if (rt_n > 0) host_set_args(host, rt_n, rt_args);
     VM* vm = vm_create(&bc, host, pol);
     if (!vm){
         fprintf(stderr, "Failed to create VM\n");
@@ -159,8 +170,8 @@ int main(int argc, char** argv){
             policy_destroy(pol);
             return 1;
         }
-        if (vm_proc_import(vm, replaces[r].pid, replaces[r].argc, buf, len) != 0){
-            fprintf(stderr, "vm_proc_import failed (pid=%u)\n", (unsigned)replaces[r].pid);
+        if (vm_proc_import(vm, replaces[r].proc_id, replaces[r].argc, buf, len) != 0){
+            fprintf(stderr, "vm_proc_import failed (proc id=%u)\n", (unsigned)replaces[r].proc_id);
             free(buf);
             vm_destroy(vm);
             host_destroy(host);
@@ -188,7 +199,9 @@ int main(int argc, char** argv){
 
     int rc = vm_execute(vm, pol->max_steps);
     int last_error = bcvm_get_last_error(vm);
-    (void)last_error;
+    if (rc != 0){
+        fprintf(stderr, "mbc: runtime error %d (%s)\n", last_error, bcvm_errstr(last_error));
+    }
 
     vm_destroy(vm);
     host_destroy(host);

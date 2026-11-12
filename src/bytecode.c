@@ -149,10 +149,13 @@ void bc_free(Bytecode* bc) {
     free(bc->int_pool);
     free(bc->float_pool);
     if (bc->str_pool) {
+        /* Each pool string carries one reference for the pool itself.
+           Unloading the module drops only that reference: strings still held
+           by values (globals, stack, proc args) stay valid until their own
+           last reference goes away. This keeps module unload safe. */
         for (uint16_t i=0;i<bc->n_strings;i++){
             if (bc->str_pool[i]) {
-                free(bc->str_pool[i]->data);
-                free(bc->str_pool[i]);
+                _bc_str_unref(bc->str_pool[i]);
             }
         }
         free(bc->str_pool);

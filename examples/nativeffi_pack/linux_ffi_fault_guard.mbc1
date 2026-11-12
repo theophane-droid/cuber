@@ -1,0 +1,34 @@
+# Fault isolation demo: call a native function with an invalid pointer on
+# purpose. Before the guarded FFI layer this faulted the whole process.
+# The VM now survives, FFI_CALL returns nil, and FFI_LAST_ERR reports 6
+# (native fault). A subsequent valid call works normally.
+#
+# Run (Linux): BCVM_ALLOW_FFI=1 mbc examples/nativeffi_pack/linux_ffi_fault_guard.bc
+
+def main():
+    config.set("POLY", "FFI", 1)
+    h = ffi.import_("libc.so.6", "strlen")
+    print("handle= ", h)
+
+    # Deliberately invalid pointer (unmapped address, not a bytes buffer).
+    bad_ptr = 1099511627776
+    r = ffi.call(h, bad_ptr)
+    print("faulty call returned: ", r)        # nil: the call faulted
+    err = ffi.last_err()
+    print("ffi_last_err= ", err)              # 6 = native fault
+    if err != 6:
+        print("unexpected: expected ffi error 6")
+        return 1
+
+    # The VM is still healthy: a correct call succeeds afterwards.
+    # (ffi.call passes bytes values as pointers; strings must be converted.)
+    s = enc.utf8_bytes("hello")
+    r2 = ffi.call(h, s)
+    print("recovery call ok: ", r2)
+    if r2 != 5:
+        print("unexpected: strlen(\"hello\") should be 5")
+        return 1
+    print("vm survived the faulting native call")
+    return 0
+
+main()

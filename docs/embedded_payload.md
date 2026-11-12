@@ -16,7 +16,10 @@ This is useful when you want to ship a **single binary** that contains its progr
   2. Imports the embedded payload as **procedure id 1** (argc 0).
   3. Executes the bootstrap, which calls `CALLP 1 0` and then `HALT`.
 
-Because the payload is executed via `CALLP`, the embedded payload **must be a module** (it must end with `RET`, not `HALT`).
+Because the payload is executed via `CALLP`, the embedded payload should
+be a **module** ending with `RET`. A `HALT` inside the frame is also
+tolerated (it returns from the module frame instead of stopping the VM),
+but `RET` is the canonical form.
 
 ## Building an embedded launcher
 

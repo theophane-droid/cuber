@@ -55,18 +55,18 @@ def strip_inline_semicolon_comment(line:str) -> str:
         if c in ('"', "'"):
             in_str = True; quote = c; out.append(c); continue
         if c == ';':
-            break  # début commentaire
+            break  # start of comment
         out.append(c)
     return ''.join(out)
 
-# --- Tokenizer (préserve les chaînes, gère ';' en string) ---
+# --- Tokenizer (preserves strings, handles ';' inside a string) ---
 def tokenize_line(line:str):
     ls = line.lstrip()
     if not ls: return None
     # commentaire pleine ligne : '#' ou ';' en tête
     if ls[0] in ('#',';'): return None
 
-    # commentaire inline: strip via analyse caractère-par-caractère
+    # inline comment: strip via character-by-character scan
     line = strip_inline_semicolon_comment(line).rstrip()
     if not line: return None
 
@@ -74,7 +74,7 @@ def tokenize_line(line:str):
     m = re.match(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:\s*$', line)
     if m: return ("LABEL", m.group(1))
 
-    # découpe en tokens en gardant les guillemets
+    # split into tokens, preserving quotes
     tokens = []
     i, n = 0, len(line)
     while i < n:
@@ -118,7 +118,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
             if not t: continue
             items.append((ln, t[0], t[1]))
 
-    # IR intermédiaire + labels
+    # intermediate IR + labels
     code = bytearray()
     labels = {}      # name -> offset
     fixups = []      # (pos, op, label)
@@ -130,7 +130,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
         x = int(x) & 0xFFFFFFFF
         code.extend((x & 0xFF, (x>>8)&0xFF, (x>>16)&0xFF, (x>>24)&0xFF))
 
-    # première passe : générer code + fixups
+    # first pass: generate code + fixups
     for ln, kind, data in items:
         if kind == "LABEL":
             if data in labels:
@@ -173,28 +173,28 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
 
         elif op == "PROCSET":
             if len(toks) < 4: need_arg("PROCSET <id> <argc> <label>")
-            pid = int(toks[1], 0)
+            proc_id = int(toks[1], 0)
             argc = int(toks[2], 0)
             lbl = toks[3]
-            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            if proc_id < 0 or proc_id > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
             if argc < 0 or argc > 0xFF: raise SystemExit(f"{src_path}:{ln}: argc out of range")
-            emit_u16(pid); emit_u8(argc)
+            emit_u16(proc_id); emit_u8(argc)
             fixups.append((len(code), "ABS32", lbl))
             emit_u32(0)
 
         elif op == "PROCDEL":
             if len(toks) < 2: need_arg("PROCDEL <id>")
-            pid = int(toks[1], 0)
-            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
-            emit_u16(pid)
+            proc_id = int(toks[1], 0)
+            if proc_id < 0 or proc_id > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            emit_u16(proc_id)
 
         elif op == "CALLP":
             if len(toks) < 3: need_arg("CALLP <id> <argc>")
-            pid = int(toks[1], 0)
+            proc_id = int(toks[1], 0)
             argc = int(toks[2], 0)
-            if pid < 0 or pid > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
+            if proc_id < 0 or proc_id > 0xFFFF: raise SystemExit(f"{src_path}:{ln}: proc id out of range")
             if argc < 0 or argc > 0xFF: raise SystemExit(f"{src_path}:{ln}: argc out of range")
-            emit_u16(pid); emit_u8(argc)
+            emit_u16(proc_id); emit_u8(argc)
 
         elif op == "ARG":
             if len(toks) < 2: need_arg("ARG <idx>")
@@ -205,7 +205,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
         elif op in ("JMP","JT","JF"):
             if len(toks) < 2: need_arg()
             target = toks[1]
-            # support numérique relatif direct (+/-), sinon label
+            # direct relative (+/-) numbers, otherwise label
             if re.fullmatch(r'[+-]?\d+', target):
                 rel = int(target)
                 emit_s32(rel)
@@ -228,7 +228,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
             emit_u16(hid); emit_u8(argc)
 
         else:
-            # opcodes sans opérande -> rien à faire
+            # opcodes without operands -> nothing to do
             pass
 
     # fixups : rel32 = target_offset - (pos_after_operand)

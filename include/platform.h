@@ -47,3 +47,13 @@ void platform_sleep_ms(int ms);
 
 /* Path normalization to absolute real path. Returns 0 on success. */
 int platform_realpath(const char* in, char* out, size_t outsz);
+
+/* Guarded dynamic native call: invokes (*fn)(argv[0..n-1]) with up to 10
+   64-bit arguments (bytes arguments are passed as pointers). The calling
+   convention used is the platform's default C convention (SysV / Win64) and
+   the return value is reinterpreted as uint64_t.
+   Returns 0 and stores the return value via *out_ret on success.
+   Returns -1 when the call raised a hardware fault (SIGSEGV/SIGBUS/SIGFPE/
+   SIGILL on POSIX, a structured exception on Windows); the host program
+   survives a faulting native call. */
+int sys_ffi_call_guarded(void* fn, const uint64_t* argv, int n, uint64_t* out_ret);

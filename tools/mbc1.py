@@ -43,6 +43,7 @@ import argparse
 import ast
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -140,8 +141,32 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
     },
     "proc": {
         "import": ("PROC_IMPORT", (3,)),
-        # import_file(pid, argc, path) and import_http(...) are compiled as
+        # import_file(proc_id, argc, path) and import_http(...) are compiled as
         # higher-level sequences (see compile_module_call).
+    },
+    "args": {
+        # Runtime arguments set by the host (management agent) via ARGS_SET_HEX.
+        "count": ("ARGC", (0,)),
+        "get": ("ARGV", (1,)),
+        "get_int": ("ARGV_INT", (2,)),
+    },
+    "fs": {
+        "read": ("FILE_READ", (1,)),          # (path) -> bytes
+        "write": ("FILE_WRITE", (2,)),        # (path, bytes|string) -> written
+        "create": ("FILE_CREATE", (1,)),       # (path) -> status
+        "exists": ("FILE_EXISTS", (1,)),      # (path) -> bool
+        "list": ("DIR_LIST", (1,)),            # (path) -> string listing
+    },
+    "net": {
+        "connect": ("NET_CONNECT_TRY", (2,)), # (host, port) -> sock handle or -1
+        "send": ("NET_SEND_TRY", (2,)),       # (sock, data) -> sent or -1
+        "recv": ("NET_RECV_TRY", (2,)),        # (sock, maxlen) -> data or ""
+        "close": ("NET_CLOSE", (1,)),          # (sock)
+    },
+    "process": {
+        # Both gated by the PROCESS policy (BCVM_ALLOW_PROCESS=1 / -p).
+        "exec": ("PROC_EXEC", tuple(range(1, 17))),        # (cmd, [args...]) -> exit code
+        "capture": ("PROC_RUN_CAPTURE", tuple(range(1, 17))), # (cmd, [args...]) -> output
     },
     "sys": {
         "ptr_size": ("SYS_PTR_SIZE", (0,)),
@@ -149,6 +174,10 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "time_ms": ("TIME_MS", (0,)),
         "rand_int": ("RANDOM_INT", (2,)),
         "rand_f01": ("RANDOM_F01", (0,)),
+        "platform": ("SYS_PLATFORM", (0,)),  # "linux" | "windows"
+        "cwd": ("CWD", (0,)),
+        "chdir": ("CHDIR", (1,)),
+        "errstr": ("ERRSTR", (1,)),  # (code) -> human-readable error name
     },
     "vm": {
         "ckpt_push": ("VM_CKPT_PUSH", (0, 1)),
@@ -311,7 +340,7 @@ def qstr(s: str) -> str:
 
 @dataclass
 class FuncSig:
-    pid: int
+    proc_id: int
     argc: int
     params: List[str]
 
@@ -333,12 +362,20 @@ class AsmBuilder:
 
 
 class Compiler:
-    def __init__(self, ptr_size: int = 8) -> None:
+    def __init__(self, ptr_size: int = 8, proc_id_base: int = 300, helper_base: int = 65000,
+                 globals_base: int = 0) -> None:
         self.globals: Dict[str, int] = {}
         self.funcs: Dict[str, FuncSig] = {}
-        # Auto-assigned procedure IDs start above 100 to avoid collisions with
-        # reserved/system pids and user-specified proc_XXX ids.
-        self.next_pid = 101
+        # Auto-assigned procedure IDs start above the system (0-99) and
+        # management-agent (100-299) reserved ranges, so imported job modules
+        # can never collide with the agent's internal procedures.
+        # `proc_id_base` can be moved (e.g. 3000) when compiling a module that is
+        # dynamically imported into a running program (see docs/agent.md).
+        self.next_proc_id = proc_id_base
+        # Global-slot relocation. Imported modules share the host's global
+        # table, so a base/host program must be compiled with a nonzero base
+        # (e.g. 128) to keep its globals away from job modules (base 0).
+        self.globals_base = globals_base
         self.asm = AsmBuilder()
 
         # Struct registry (compile-time)
@@ -350,24 +387,24 @@ class Compiler:
         self.ptr_size = ptr_size
 
         # Internal helper procs (reserved PIDs)
-        self._init_helpers()
+        self._init_helpers(base=helper_base)
 
-    def _init_helpers(self) -> None:
+    def _init_helpers(self, base: int = 65000) -> None:
         # These helpers implement BE <-> LE conversions using BYTES_SET/GET_LE.
         # They are always registered so we can reference them during compilation.
         helpers = {
-            "__mbc_bytes_get_be": (65000, 3, ["b", "off", "width"]),
-            "__mbc_bytes_set_be": (65001, 4, ["b", "off", "width", "val"]),
-            "__mbc_mem_get_be": (65002, 3, ["h", "off", "width"]),
-            "__mbc_mem_set_be": (65003, 4, ["h", "off", "width", "val"]),
+            "__mbc_bytes_get_be": (0, 3, ["b", "off", "width"]),
+            "__mbc_bytes_set_be": (1, 4, ["b", "off", "width", "val"]),
+            "__mbc_mem_get_be": (2, 3, ["h", "off", "width"]),
+            "__mbc_mem_set_be": (3, 4, ["h", "off", "width", "val"]),
         }
-        for name, (pid, argc, params) in helpers.items():
-            self.funcs[name] = FuncSig(pid=pid, argc=argc, params=params)
+        for name, (off, argc, params) in helpers.items():
+            self.funcs[name] = FuncSig(proc_id=base + off, argc=argc, params=params)
 
     # ---- globals
     def gidx(self, name: str) -> int:
         if name not in self.globals:
-            self.globals[name] = len(self.globals)
+            self.globals[name] = self.globals_base + len(self.globals)
         return self.globals[name]
 
     # ---- structs (compile-time)
@@ -484,28 +521,28 @@ class Compiler:
             m = re.match(r"^proc_?(\d+)$", node.name)
             if not m:
                 continue
-            pid = int(m.group(1))
-            if pid < 0 or pid > 0xFFFF:
+            proc_id = int(m.group(1))
+            if proc_id < 0 or proc_id > 0xFFFF:
                 die(f"Bad proc id in function name '{node.name}'")
-            if pid in (fs.pid for fs in self.funcs.values()):
-                die(f"Duplicate proc id {pid} (function '{node.name}')")
-            self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
-            if pid >= self.next_pid:
-                self.next_pid = pid + 1
+            if proc_id in (fs.proc_id for fs in self.funcs.values()):
+                die(f"Duplicate proc id {proc_id} (function '{node.name}')")
+            self.funcs[node.name] = FuncSig(proc_id=proc_id, argc=len(params), params=params)
+            if proc_id >= self.next_proc_id:
+                self.next_proc_id = proc_id + 1
 
         # Second pass: assign ids to everything else
-        used = set(fs.pid for fs in self.funcs.values())
+        used = set(fs.proc_id for fs in self.funcs.values())
         for node in fdefs:
             if node.name in self.funcs:
                 continue
             params = [a.arg for a in node.args.args]
-            # find next free pid
-            while self.next_pid in used:
-                self.next_pid += 1
-            pid = self.next_pid
-            self.next_pid += 1
-            used.add(pid)
-            self.funcs[node.name] = FuncSig(pid=pid, argc=len(params), params=params)
+            # find next free proc_id
+            while self.next_proc_id in used:
+                self.next_proc_id += 1
+            proc_id = self.next_proc_id
+            self.next_proc_id += 1
+            used.add(proc_id)
+            self.funcs[node.name] = FuncSig(proc_id=proc_id, argc=len(params), params=params)
 
     # ---- top-level compile
     def compile_module(self, mod: ast.Module) -> Tuple[str, int]:
@@ -513,16 +550,26 @@ class Compiler:
 
         # PROCSET for all functions
         for name, fs in self.funcs.items():
-            self.asm.emit(f"PROCSET {fs.pid} {fs.argc} fn_{name}")
+            self.asm.emit(f"PROCSET {fs.proc_id} {fs.argc} fn_{name}")
 
         # compile top-level statements (excluding function defs)
+        user_called_main = False
         for node in mod.body:
             if isinstance(node, ast.FunctionDef):
                 continue
+            # A bare `main()` expression statement at top level means the user
+            # already invokes the entry point: skip the implicit call below.
+            if (isinstance(node, ast.Expr)
+                    and isinstance(node.value, ast.Call)
+                    and isinstance(node.value.func, ast.Name)
+                    and node.value.func.id == "main"
+                    and not node.value.args):
+                user_called_main = True
             self.compile_stmt(node, cur_func=None)
 
-        # If a function named 'main' exists, call it (unless user already did)
-        if "main" in self.funcs:
+        # If a function named 'main' exists and the user has not called it,
+        # emit the implicit entry-point call.
+        if "main" in self.funcs and not user_called_main:
             self.emit_call_user_func("main", [], cur_func=None)
             # discard return value
             self.asm.emit("POP")
@@ -919,6 +966,21 @@ class Compiler:
 
         fname = call.func.id
 
+        # Builtin: geterr() -> last VM error code (0 = ok). See OP_GETERR.
+        if fname == "geterr":
+            if call.args:
+                die("geterr() takes no arguments")
+            self.asm.emit("GETERR")
+            return
+
+        # Builtin: str(x) -> render int/float/bool/nil/bytes to a string.
+        if fname == "str":
+            if len(call.args) != 1:
+                die("str(x) takes exactly one argument")
+            self.compile_expr(call.args[0], cur_func)
+            self.asm.emit("TOSTR")
+            return
+
         # Builtin: print(*args)
         if fname == "print":
             for a in call.args:
@@ -928,20 +990,42 @@ class Compiler:
             self.asm.emit("PUSHI #0")
             return
 
+        # Builtin: calltry(proc_id, *args)
+        # Like callp, but never raises when the procedure reports a nonzero
+        # status: the status is discarded and the result value is returned
+        # (nil when the call failed). Use this for supervision code that must
+        # keep running when a dynamically imported module errors out.
+        if fname == "calltry":
+            if not call.args:
+                die("calltry(proc_id, *args) needs at least proc_id")
+            if not (isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, int)):
+                die("calltry(proc_id, *args): proc_id must be an int literal")
+            proc_id = int(call.args[0].value)
+            argc = len(call.args) - 1
+            if argc > 255:
+                die("calltry: too many args")
+            for a in call.args[1:]:
+                self.compile_expr(a, cur_func)
+            self.asm.emit(f"CALLP {proc_id} {argc}")
+            # (status, result) on the stack -> drop status, keep result.
+            self.asm.emit("SWAP")
+            self.asm.emit("POP")
+            return
+
         # Builtin: callp(PID, *args)
         # Useful for calling dynamically imported procedures with fixed ids.
         if fname == "callp":
             if not call.args:
-                die("callp(pid, *args) needs at least pid")
+                die("callp(proc_id, *args) needs at least proc_id")
             if not (isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, int)):
-                die("callp(pid, *args): pid must be an int literal")
-            pid = int(call.args[0].value)
+                die("callp(proc_id, *args): proc_id must be an int literal")
+            proc_id = int(call.args[0].value)
             argc = len(call.args) - 1
             if argc > 255:
                 die("callp: too many args")
             for a in call.args[1:]:
                 self.compile_expr(a, cur_func)
-            self.asm.emit(f"CALLP {pid} {argc}")
+            self.asm.emit(f"CALLP {proc_id} {argc}")
             self.unwrap_callp_result()
             return
 
@@ -1191,8 +1275,8 @@ class Compiler:
         if mod == "proc":
             if method == "import_file":
                 if len(args) != 3:
-                    die("proc.import_file(pid, argc, path) expects 3 args")
-                # push pid, argc, path -> FILE_READ returns bytes -> PROC_IMPORT
+                    die("proc.import_file(proc_id, argc, path) expects 3 args")
+                # push proc_id, argc, path -> FILE_READ returns bytes -> PROC_IMPORT
                 self.compile_expr(args[0], cur_func)
                 self.compile_expr(args[1], cur_func)
                 self.compile_expr(args[2], cur_func)
@@ -1200,10 +1284,10 @@ class Compiler:
                 self.asm.emit("HOST PROC_IMPORT 3")
                 return
             if method == "import_http":
-                # proc.import_http(pid, argc, url) or proc.import_http(pid, argc, method, url, [body], [headers])
+                # proc.import_http(proc_id, argc, url) or proc.import_http(proc_id, argc, method, url, [body], [headers])
                 if len(args) == 3:
-                    pid_e, argc_e, url_e = args
-                    self.compile_expr(pid_e, cur_func)
+                    proc_id_e, argc_e, url_e = args
+                    self.compile_expr(proc_id_e, cur_func)
                     self.compile_expr(argc_e, cur_func)
                     self.asm.emit(f"PUSHS {qstr('GET')}")
                     self.compile_expr(url_e, cur_func)
@@ -1213,12 +1297,12 @@ class Compiler:
                     self.asm.emit("HOST PROC_IMPORT 3")
                     return
                 if len(args) in (4, 5, 6):
-                    pid_e = args[0]
+                    proc_id_e = args[0]
                     argc_e = args[1]
                     method_e = args[2]
                     url_e = args[3]
                     rest = args[4:]
-                    self.compile_expr(pid_e, cur_func)
+                    self.compile_expr(proc_id_e, cur_func)
                     self.compile_expr(argc_e, cur_func)
                     self.compile_expr(method_e, cur_func)
                     self.compile_expr(url_e, cur_func)
@@ -1229,7 +1313,7 @@ class Compiler:
                     self.asm.emit("POP")
                     self.asm.emit("HOST PROC_IMPORT 3")
                     return
-                die("proc.import_http expects 3 args (pid,argc,url) or 4-6 args (pid,argc,method,url,[body],[headers])")
+                die("proc.import_http expects 3 args (proc_id,argc,url) or 4-6 args (proc_id,argc,method,url,[body],[headers])")
 
         # generic module hostcall mapping
         if mod not in _MOD_HOSTCALLS or method not in _MOD_HOSTCALLS[mod]:
@@ -1311,7 +1395,7 @@ class Compiler:
             die(f"Function '{fname}' expects {fs.argc} args, got {len(args)}")
         for a in args:
             self.compile_expr(a, cur_func)
-        self.asm.emit(f"CALLP {fs.pid} {fs.argc}")
+        self.asm.emit(f"CALLP {fs.proc_id} {fs.argc}")
 
         # Unwrap (status, result) -> result, raising on error
         self.unwrap_callp_result()
@@ -1562,6 +1646,9 @@ def compile_file(
     emit_asm: bool = False,
     globals_override: Optional[int] = None,
     ptr_size: int = 8,
+    proc_id_base: int = 300,
+    helper_base: int = 65000,
+    globals_base: int = 0,
 ) -> None:
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
@@ -1582,7 +1669,7 @@ def compile_file(
     except SyntaxError as e:
         die(f"Syntax error: {e}")
 
-    c = Compiler(ptr_size=ptr_size)
+    c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base)
     asm_text, n_globals = c.compile_module(mod)
     if globals_override is not None:
         n_globals = globals_override
@@ -1612,16 +1699,64 @@ def compile_file(
             pass
 
 
+def default_out_path(src_path: str) -> str:
+    """Traditional compile: hello.mbc1 -> hello.bc next to the source."""
+    root, _ = os.path.splitext(src_path)
+    return root + ".bc"
+
+
+def find_mbc_binary() -> Optional[str]:
+    """Locate the mbc runner for --run (env MBC_BIN wins)."""
+    bin = os.environ.get("MBC_BIN")
+    if bin and os.path.isfile(bin):
+        return bin
+    here = os.path.dirname(os.path.abspath(__file__))
+    for cand in (
+        os.path.join(here, "..", "build", "mbc"),
+        os.path.join(here, "..", "bcvm"),
+    ):
+        if os.path.isfile(cand):
+            return os.path.normpath(cand)
+    from shutil import which
+    return which("mbc")
+
+
 def main(argv: Optional[List[str]] = None) -> int:
-    ap = argparse.ArgumentParser(description="Compile BCVM v1 language (Python subset) to .bc")
+    if argv is None:
+        argv = sys.argv[1:]
+    # Split runtime arguments manually: everything after the first "--" is
+    # forwarded to the bytecode (for --run), not parsed as compiler flags.
+    run_args: List[str] = []
+    if "--" in argv:
+        idx = argv.index("--")
+        run_args = argv[idx + 1:]
+        argv = argv[:idx]
+
+    ap = argparse.ArgumentParser(
+        description="Compile BCVM v1 language (Python subset) to .bc",
+        epilog="One-shot: omit -o to compile <src>.bc next to the source, or add "
+               "--run to also execute it with the mbc runner (set MBC_BIN to "
+               "choose one, e.g. the cross-compiled mbc.exe).")
     ap.add_argument("src", help="Input source file (.mbc1 / .py-subset)")
-    ap.add_argument("-o", "--out", required=True, help="Output .bc path")
+    ap.add_argument("-o", "--out", default=None, help="Output .bc path (default: <src>.bc)")
+    ap.add_argument("--run", action="store_true", help="Compile, then execute the bytecode with mbc")
     ap.add_argument("-S", "--emit-asm", action="store_true", help="Also emit a .bcasm file")
     ap.add_argument("--globals", type=int, default=None, help="Override global slot count")
     ap.add_argument("--ptr-size", type=int, choices=(4, 8), default=8, help="Pointer size for struct layouts (4 or 8)")
+    ap.add_argument("--proc-id-base", "--pid-base", type=int, default=300, help="First auto-assigned procedure ID (proc id, not an OS pid; move for dynamically imported modules, e.g. 3000)")
+    ap.add_argument("--helper-base", type=int, default=65000, help="First internal helper procedure ID")
+    ap.add_argument("--globals-base", type=int, default=0, help="First global slot used by this module (use e.g. 128 for a host program)")
     ns = ap.parse_args(argv)
 
-    compile_file(ns.src, ns.out, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size)
+    out_path = ns.out or default_out_path(ns.src)
+    compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base)
+
+    if ns.run:
+        mbc = find_mbc_binary()
+        if not mbc:
+            die("--run: no mbc binary found (build one first or set MBC_BIN)")
+        rc = subprocess.call([mbc, out_path] + run_args)
+        return rc
     return 0
 
 

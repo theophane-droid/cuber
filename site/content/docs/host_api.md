@@ -15,7 +15,9 @@ The VM pops `argc` values from the stack. Argument order is preserved:
 
 Most host calls push **one** return value, but a few may push multiple values (documented below).
 
-> **Note**: IDs and names must match `include/host.h` and `tools/bcasm.py`.
+> **Note**: IDs and names are generated from `include/bcvm_ref.h`
+> (`BCVM_HOSTCALL_LIST`) — the single source of truth shared by the C
+> dispatcher, the assembler and the MBC1 compiler (via `tools/refparse.py`).
 
 ---
 
@@ -56,13 +58,20 @@ Most host calls push **one** return value, but a few may push multiple values (d
 - `NET_LISTEN (24)` — `(host:string, port:string) -> listener:int`
 - `NET_ACCEPT (25)` — `(listener:int) -> socket:int`
 
+Non-raising variants (used by supervision loops such as the management agent):
+
+- `NET_CONNECT_TRY (120)` — `(host:string, port:string) -> socket:int`, `-1` on failure (never raises)
+- `NET_SEND_TRY (121)` — `(socket:int, data:string|bytes) -> sent:int`, `-1` on failure (never raises)
+- `NET_RECV_TRY (122)` — `(socket:int, max_bytes:int) -> string`, `""` on failure or no data (never raises)
+
 If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are allowed.
 
 ---
 
 ## String helpers
 
-- `STR_FIND (30)` — `(hay:string, needle:string) -> index:int (-1 if not found)`
+- `STR_FIND (30)` — `(hay:string, needle:string[, from:int]) -> index:int (-1 if not found)`
+  - `from` is an optional byte offset (clamped to the string; out-of-range returns -1).
 - `STR_REPLACE (31)` — `(s:string, needle:string, repl:string) -> string`
 - `RE_MATCH (32)` — `(s:string, regex:string) -> bool` (POSIX; may be unavailable on Windows builds)
 - `RE_REPLACE (33)` — `(s:string, regex:string, repl:string) -> string`
@@ -81,6 +90,24 @@ If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are all
 - `FILE_EXISTS (43)` — `(path:string) -> bool`
 - `FILE_STAT (44)` — `(path:string) -> string(JSON)`
 - `DISK_INFO (45)` — `() -> string(JSON)`
+
+
+- `SYS_PLATFORM (46)` — `() -> string` (`"linux"` or `"windows"`)
+- `CWD (47)` — `() -> string` (current working directory)
+- `CHDIR (48)` — `(path:string) -> bool`
+- `DIR_LIST (49)` — `([path:string]) -> string` (newline-separated entry names)
+
+### Job / module arguments
+
+These are **positional arguments** provided either by the management server
+(`runbc`/`bgbc` with the `JOB` line) or by the `mbc` runner (any arguments
+after the bytecode path on the command line).
+
+- `ARGC (52)` — `() -> int`
+- `ARGV (53)` — `(i:int) -> string` (empty string if out of range)
+- `ARGV_INT (54)` — `(i:int, default:int) -> int` (base-10 parse or default)
+- `ARGS_SET_HEX (55)` — `(argc:int, joined_hex:string) -> bool`
+  - Internal: sets args from a whitespace-separated list of hex-encoded UTF-8 tokens.
 
 If `fs_root` is set, paths are restricted to that subtree.
 
@@ -106,6 +133,10 @@ If `fs_root` is set, paths are restricted to that subtree.
 - `PROC_IMPORT (51)` — imports bytecode from bytes/string into a procedure slot.
   - Args: `proc_id:int, argc:int, payload:bytes|string`
   - Returns: pushes `err:int` (0 on success)
+- `PROC_CLEAR (56)` — `(min_pid:int, max_pid:int) -> removed:int`
+  - Deletes all registered procedures with pid in `[min, max]` and frees the
+    bytecodes owned by them. Long-running hosts (the management agent) use it
+    to unload job modules; see `system_procs.md` for the standard ranges.
 
 ---
 
@@ -206,7 +237,12 @@ This is a **minimal**, dependency-free FFI meant for **benign plugin/scripting**
 Runtime gate:
 
 - FFI is disabled by default.
-- Enable it by setting `BCVM_ALLOW_FFI=1` in the environment.
+- Enable it with `BCVM_ALLOW_FFI=1` in the environment or at runtime with
+  `CFG_SET("POLY","FFI",1)`.
+
+**Every native call runs under the fault guard** (`sys_ffi_call_guarded()`):
+a faulting call (bad signature, bad pointer) does not kill the process —
+`FFI_CALL` returns `nil` and `FFI_LAST_ERR` reports `6`. See `errors.md`.
 
 Limitations by design:
 - integer/pointer arguments only
@@ -239,9 +275,19 @@ Args:
 Returns:
 - `ret:int` (u64 returned as `VAL_INT`)
 
-### FFI_LAST_ERR (132)
+### FFI error codes (FFI_LAST_ERR, 132)
 
-Returns the last captured OS error:
+- `0` — ok
+- `1` — generic fallback (resolution failure with no OS error)
+- `2` — library table full (64 libs max)
+- `3` — invalid library index
+- `4` — symbol table full (256 symbols max)
+- `5` — FFI unsupported on this build (32-bit)
+- `6` — **native fault**: the call raised SIGSEGV/SIGBUS/SIGFPE/SIGILL (or a
+  Windows structured exception) and was recovered by the guard. The VM
+  survived; `FFI_CALL` returned `nil`.
+
+Other values are the live OS error:
 - Linux: `errno`
 - Windows: `GetLastError()`
 

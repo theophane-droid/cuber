@@ -1,40 +1,42 @@
 # Debugger runtime (Python)
 
-Le projet inclut un débeugueur runtime : `tools/bcdbg_rt.py`.
+The project ships an interactive VM debugger: `tools/bcdbg_rt.py`.
 
-Objectifs :
-- step/run sur la VM
-- appeler des hostcalls manuellement (pour tester/diagnostiquer)
-- dump mémoire (handles MEM)
-- afficher en continu `last_error` VM et `FFI_LAST_ERR` (Windows: `GetLastError()`)
+Goals:
+- step / run the VM instruction by instruction
+- invoke hostcalls manually (to test and diagnose them)
+- dump MEM handle memory
+- continuously display the last VM error and `FFI_LAST_ERR` (on Windows:
+  `GetLastError()`)
 
 ## Build (Debug)
 
-Le debugger s’appuie sur une lib partagée construite uniquement en Debug : `bcvm_shared`.
+The debugger relies on a shared library built only in Debug: `bcvm_shared`.
 
-```bash
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON
 cmake --build build -j
 ```
 
-## Utilisation
+## Usage
 
-```bash
+```sh
 python3 tools/bcdbg_rt.py examples/arith.bc --build-dir build
 ```
 
-### Commandes
+### Commands
 
-- `:s` step (1 instruction)
-- `:r [N]` run (jusqu’à HALT / erreur, optionnellement N steps)
-- `:k [N]` affiche le haut de stack (N valeurs)
-- `:h HOSTNAME [args...]` appelle un hostcall (ex: `:h TIME_MS`)
-- `:m HANDLE OFF LEN` dump mémoire (`MEM_READ`) en hexdump
-- `:q` quitter
+- `:s` — step (one instruction)
+- `:r [N]` — run (until HALT / error, optionally N steps)
+- `:k [N]` — show the top of the stack (N values)
+- `:h HOSTNAME [args...]` — invoke a hostcall (e.g. `:h TIME_MS`)
+- `:m HANDLE OFF LEN` — dump memory (`MEM_READ`) as a hex dump
+- `:q` — quit
 
-Tout le reste est exécuté en Python (avec accès à `rt` et `struct(...)`).
+Everything else is executed as Python (with access to `rt` and
+`struct(...)`).
 
-### Exemples
+### Examples
 
 ```text
 :h TIME_MS
@@ -42,7 +44,7 @@ Tout le reste est exécuté en Python (avec accès à `rt` et `struct(...)`).
 :m 1 0 32
 ```
 
-### Structs (dans le REPL)
+### Structs (in the REPL)
 
 ```python
 HDR = struct("""
@@ -57,7 +59,13 @@ HDR.get(h, "magic")
 HDR.addr(h, "magic")
 ```
 
-## Notes Windows
+## Windows notes
 
-Pour afficher `GetLastError()`, le prompt appelle `HOST_FFI_LAST_ERR`.
-Assurez-vous que la policy FFI est activée si vous l’utilisez.
+To display `GetLastError()`, the prompt calls the `FFI_LAST_ERR` hostcall.
+Make sure the FFI policy is enabled if you use it.
+
+A quick smoke test runs the debugger end to end:
+
+```sh
+bash tools/test_bcdbg_rt_smoke.sh
+```

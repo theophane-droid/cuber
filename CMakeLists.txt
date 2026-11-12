@@ -15,6 +15,10 @@ option(BCVM_DEBUG "Enable debug logs" OFF)
 option(BCVM_ENABLE_CURL "Enable libcurl-based HTTP host functions" OFF)
 option(BCVM_ENFORCE_STATIC_CURL_RELEASE "Force static libcurl link in Release" ON)
 option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the mbc runner" OFF)
+# Aggressive size optimization in Release builds (LTO + identical code folding
+# with clang/lld on ELF, tighter PE file alignment with MinGW). Turn off with
+# -DBCVM_SIZEOPT=OFF if your toolchain misbehaves.
+option(BCVM_SIZEOPT "Minimize Release binaries (LTO/ICF, tighter PE alignment)" ON)
 
 # Debugger API + shared library for the Python runtime debugger.
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -43,6 +47,24 @@ else()
     add_compile_options(-Os -fdata-sections -ffunction-sections -fno-unwind-tables -fno-asynchronous-unwind-tables)
     add_link_options(-Wl,--gc-sections)
     add_link_options(-s)
+    if(BCVM_SIZEOPT)
+      # Drop .comment and the ELF build-id note: pure metadata, zero benefit.
+      add_compile_options(-fno-ident)
+      if(NOT WIN32)
+        add_link_options(-Wl,--build-id=none)
+        if(CMAKE_C_COMPILER_ID STREQUAL "Clang")
+          # Link-time optimization + identical code folding via lld: this is the
+          # single biggest win on ELF (several KiB off the interpreter text).
+          add_compile_options(-flto)
+          add_link_options(-flto -fuse-ld=lld -Wl,--icf=all)
+          add_link_options(-Wl,--plugin-opt,O2)
+        endif()
+      endif()
+      # NOTE (Windows PE): do NOT lower --file-alignment below the default
+      # 512. It looks like a free ~700-byte win but produces binaries that
+      # some loaders silently mangle (verified: crash under Wine with the
+      # 256 alignment on a slightly different section layout). Not worth it.
+    endif()
   else()
     add_compile_options(-O0 -g)
   endif()

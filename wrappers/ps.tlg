@@ -1,0 +1,17 @@
+# ps - list running processes (exec `ps`, optional extra arg e.g. `ps aux`).
+#
+# Uses process capture (the agent self-enables the PROCESS policy; the
+# wrapper also sets it to run standalone). For zero-fork enumeration on
+# Linux, a /proc-based variant can roam wrappers/ the same way.
+
+def main():
+    config.set("POLY", "PROC", 1)
+    n = args.count()
+    if n == 0:
+        print(process.capture("ps"))
+        return 0
+    print(process.capture("ps", args.get(0)))
+    return 0
+
+
+main()

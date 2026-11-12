@@ -24,16 +24,29 @@ bash ./tools/test_nativeffi_pack.sh >/dev/null
 say "run debugger smoke"
 bash ./tools/test_bcdbg_rt_smoke.sh >/dev/null
 
-say "build Release (build_rel/) with static curl"
+say "build Release (build_rel/)"
 rm -rf build_rel
-cmake -S . -B build_rel -DCMAKE_BUILD_TYPE=Release -DBCVM_ENABLE_CURL=ON >/dev/null
-cmake --build build_rel -j 1 >/dev/null
+CURL_A=""
+if command -v pkg-config >/dev/null 2>&1; then
+  CURL_A="$(pkg-config --variable=libdir libcurl 2>/dev/null)/libcurl.a"
+fi
+if [[ -n "$CURL_A" && -f "$CURL_A" ]]; then
+  # static curl is available: enforce it in Release and verify no dynamic link
+  cmake -S . -B build_rel -DCMAKE_BUILD_TYPE=Release -DBCVM_ENABLE_CURL=ON >/dev/null
+  cmake --build build_rel -j 1 >/dev/null
+else
+  say "libcurl.a not available - building Release without HTTP hostcalls"
+  cmake -S . -B build_rel -DCMAKE_BUILD_TYPE=Release -DBCVM_ENABLE_CURL=OFF >/dev/null
+  cmake --build build_rel -j 1 >/dev/null
+fi
 
-say "verify no dynamic libcurl in Release"
-if ldd build_rel/mbc | grep -i curl >/dev/null 2>&1; then
-  echo "[nr] FAIL: build_rel/mbc links dynamic libcurl" >&2
-  ldd build_rel/mbc | grep -i curl >&2
-  exit 1
+say "verify no dynamic libcurl in Release (static-curl builds only)"
+if [[ -n "$CURL_A" && -f "$CURL_A" ]]; then
+  if ldd build_rel/mbc | grep -i curl >/dev/null 2>&1; then
+    echo "[nr] FAIL: build_rel/mbc links dynamic libcurl" >&2
+    ldd build_rel/mbc | grep -i curl >&2
+    exit 1
+  fi
 fi
 
 say "verify bcvm_shared not built in Release"

@@ -18,20 +18,39 @@ The `mbc` runner will be located at `./build/mbc` (or `mbc.exe` on Windows).
 
 ## Compile and run an MBC1 program
 
-Compile:
+The simplest form compiles **and runs** in one command:
 
 ```bash
-python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -o examples/lang_v1_hello.bc -S
+python3 tools/taramis_lang.py examples/lang_v1_hello.mbc1 --run
+```
+
+- `--run` compiles to a temporary `.bc` and executes it with the `mbc`
+  runner (set `MBC_BIN` to pick a specific one, e.g. the cross-compiled
+  `mbc.exe`).
+- Arguments after `--` are passed to the program as runtime argv.
+
+```bash
+BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/fs_list.tlg --run -- /etc
+```
+
+Compile only (`-o` is optional; the default output is `<src>.bc`):
+
+```bash
+python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -S
 ```
 
 - `-S` also emits a `.bcasm` file alongside the output for debugging.
-- The compiler automatically calls `main()` if it exists.
+- The compiler automatically calls `main()` **if your source did not call
+  it already** (a top-level `main()` disables the implicit call).
 
 Run:
 
 ```bash
-./build/mbc examples/lang_v1_hello.bc
+./build/mbc examples/lang_v1_hello.bc [program arguments...]
 ```
+
+Anything on the command line after the bytecode path is exposed to the
+program through `ARGC`/`ARGV`/`ARGV_INT` or the `args.*` pseudo-module.
 
 ## Language model (V1)
 
@@ -58,6 +77,22 @@ Rules:
 - The first argument must be a **string literal**.
 - Arguments are positional only.
 
+### Tuning policy at runtime (CFG)
+
+MBC1 also exposes the VM config store via `config.*`:
+
+```python
+def main():
+    # Enable filesystem & pin to a root
+    config.set("POLY", "FS  ", 1)
+    config.set("POLY", "FSRT", "/tmp/sandbox")
+
+    # Disable fail-fast
+    config.set("VMRT", "NOFL", 1)
+```
+
+See `docs/security_policy.md` for the full list of policy keys.
+
 ## Working with BYTES and MEM
 
 ### BYTES
@@ -67,9 +102,9 @@ BYTES are immutable blobs. Write operations return a **new** BYTES value.
 Example:
 
 ```python
-b = host("BYTES_NEW", 16)
-b = host("BYTES_SET_LE", b, 0, 4, 0x11223344)
-print(host("BYTES_TO_HEX", b))
+b = bytes.new(16)
+b = bytes.set_le(b, 0, 4, 0x11223344)
+print(bytes.to_hex(b))
 ```
 
 ### MEM
@@ -79,9 +114,9 @@ MEM handles represent mutable, addressable memory. Use them for out-params and c
 Example:
 
 ```python
-h = host("MEM_NEW", 64)
-host("MEM_SET_LE", h, 0, 8, 0x1122334455667788)
-ptr = host("MEM_PTR", h)
+h = mem.new(64)
+mem.set_le(h, 0, 8, 0x1122334455667788)
+ptr = mem.ptr(h)
 print("ptr=", ptr)
 ```
 
@@ -94,6 +129,31 @@ The runner supports a "bootstrap" mode that loads an external bytecode file and 
 ```
 
 This is useful for deploying a single executable and swapping the payload at runtime.
+
+## Dynamic procedure import inside MBC1
+
+MBC1 can import bytecode into a procedure slot at runtime and then call it
+with `callp()` — or with `calltry()`, which never raises on a nonzero
+procedure status (ideal for supervision code: the caller continues even when
+the imported module fails).
+
+See:
+- `examples/lang_v1_dyn_import_file.mbc1` (imports from disk)
+- `examples/lang_v1_dyn_import_http.mbc1` (imports over HTTP)
+
+When a host program imports foreign modules, compile both sides in separate
+namespaces:
+
+```bash
+# host / agent: pids 300+, helpers 65000+, global slots 128+
+python3 tools/taramis_lang.py host.tlg -o host.bc --globals-base 128
+
+# dynamically imported jobs: pids 3000+, helpers 6000+, global slots 0-127
+python3 tools/taramis_lang.py job.tlg -o job.bc --pid-base 3000 --helper-base 6000
+```
+
+Unload imported modules with `host("PROC_CLEAR", min_pid, max_pid)` — the
+reference agent clears 3000-64999 after every job.
 
 ## Custom `mbc` that runs with no arguments (embedded payload)
 

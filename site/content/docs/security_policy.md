@@ -20,6 +20,85 @@ Common flags:
 - `allow_insecure_tls`: allows HTTPS without certificate verification (use with care)
 - `max_steps`: max VM opcode steps before aborting
 
+## Enable/disable policies (runner)
+
+### Environment variables
+
+The default policy is **deny-by-default**.
+
+Boolean environment variables accept `1`, `true`, or `yes` (case-insensitive) to enable.
+
+| Policy | Env var | Default | Notes |
+|---|---|---:|---|
+| Network | `BCVM_ALLOW_NETWORK=1` | off | Enables `HOST_NET_*`, `HOST_HTTP_REQUEST`, `HOST_WS_*` |
+| Process exec | `BCVM_ALLOW_PROCESS=1` | off | Enables `HOST_PROC_*` |
+| Filesystem | `BCVM_ALLOW_FS=1` | off | Enables `HOST_FILE_*` |
+| FS root | `BCVM_FS_ROOT=/some/root` | unset | Optional chroot-like root for file accesses |
+| FFI | `BCVM_ALLOW_FFI=1` | off | Enables `HOST_FFI_*` (not runtime-tunable via CFG in V1) |
+| Insecure TLS | `BCVM_INSECURE_TLS=1` | off | Allows HTTPS without certificate verification |
+| Loopback-only | `BCVM_LOOPBACK_ONLY=0` | on | Default is loopback-only; set to `0/false/no` to disable |
+| Max steps | `BCVM_MAX_STEPS=200000` | 100000 | Instruction budget before abort |
+| Max stack | `BCVM_MAX_STACK=2048` | 1024 | VM stack limit |
+
+### CLI flags (mbc runner)
+
+The `mbc` runner also supports a few flags:
+
+- `-n` : allow network
+- `-p` : allow process exec
+- `-s STEPS` : set max VM steps
+
+## Runtime tuning via CFG_SET (inside the VM)
+
+BCVM exposes a small **typed config store** reachable from bytecode via opcodes:
+`CFG_SET`, `CFG_GET`, `CFG_HAS`, `CFG_DEL`.
+
+When the category is `POLY`, the VM also applies the value to the live `Policy` struct,
+so hostcall permission checks reflect changes immediately.
+
+### Policy config keys
+
+Category `POLY` (ASCII `"POLY"`, hex `0x504F4C59`):
+
+| Policy field | Key (ASCII) | Hex | Value |
+|---|---:|---:|---|
+| `allow_network` | `"NET "` | `0x4E455420` | truthy/falsey |
+| `allow_process` | `"PROC"` | `0x50524F43` | truthy/falsey |
+| `allow_fs` | `"FS  "` | `0x46532020` | truthy/falsey |
+| `fs_root` | `"FSRT"` | `0x46535254` | string path |
+| `allow_insecure_tls` | `"TLSI"` | `0x544C5349` | truthy/falsey |
+| `restrict_loopback_only` | `"LOOP"` | `0x4C4F4F50` | truthy/falsey |
+| `max_steps` | `"STEP"` | `0x53544550` | int |
+| `max_stack` | `"STAK"` | `0x5354414B` | int |
+
+Notes:
+- Internally keys are **FourCC** (4 characters). Some include trailing spaces (`"NET "`, `"FS  "`).
+- The `taramis_lang` compiler accepts shorter string literals (1-4 chars) and right-pads them with spaces,
+  so `config.set("POLY", "FS", 1)` is equivalent to `config.set("POLY", "FS  ", 1)`.
+- Values are typed (`int`, `bool`, `float`, `string`). Truthiness follows the VM rules.
+
+### NOFAIL (disable fail-fast)
+
+By default, the VM is **fail-fast**: on an error, execution stops.
+
+You can disable fail-fast by setting:
+
+- Category `VMRT` (ASCII `"VMRT"`, hex `0x564D5254`)
+- Key `NOFL` (ASCII `"NOFL"`, hex `0x4E4F464C`)
+- Value: truthy enables **NOFAIL** (errors are reflected in `GETERR`, execution continues)
+
+See `examples/errors_nofail.bcasm`.
+
+## Filesystem jail (`fs_root` / `FSRT`)
+
+When a jail root is set, every path passed to a filesystem hostcall is
+resolved and checked against the root prefix (`FS_PATH` when rejected).
+
+- Paths that **exist** are validated through their real path.
+- Paths that do **not** exist yet (writing new files) are validated through
+  their **parent directory**, so creating files inside the jail works.
+- On Windows the comparison is case-insensitive and accepts both separators.
+
 ## Memory layer notes
 
 The managed memory layer (BYTES/MEM) does not allow arbitrary pointer dereference.

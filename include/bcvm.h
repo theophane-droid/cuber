@@ -39,6 +39,9 @@ typedef struct BcBytes {
     unsigned char *data;
 } BcBytes;
 
+/* Reference-counted release of a string (module pools hold one reference). */
+void _bc_str_unref(BcString* s);
+
 typedef struct Value {
     ValueType type;
     union {
@@ -76,7 +79,7 @@ typedef enum BcErr {
     BCERR_DIV_ZERO = 7,
     BCERR_HOSTCALL = 8,
 
-    /* politiques/IO (si vous les utilisez) */
+    /* policy / IO errors */
     BCERR_POLICY_NET = 20,
     BCERR_POLICY_PROC = 21,
     BCERR_POLICY_FS = 22,
@@ -103,18 +106,25 @@ typedef enum BcErr {
     BCERR_BC_FORMAT      = 67,
     BCERR_PROC_IMPORT    = 68,
 
-    /* --- nouveaux CFG --- */
+    /* config */
     BCERR_CFG_NOTFOUND  = 50,
     BCERR_CFG_OVERFLOW  = 51
 } BcErr;
 
-typedef struct VM VM;
+/* Human-readable name of a BcErr code (static string, never NULL). */
+const char* bcvm_errstr(int err);
+
+ typedef struct VM VM;
 typedef struct Host Host;
 typedef struct Policy Policy;
 
 VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
 void vm_destroy(VM* vm);
 int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);
+/* Delete all registered procedures whose id is in [min_id, max_id].
+   Returns the number of removed entries. Used to unload dynamic modules. */
+int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id);
+
 
 int vm_execute(VM* vm, int max_steps);
 

@@ -1,0 +1,30 @@
+# Builtin: c2 get (report the live C2 profile from the config store)
+# Note: config keys are 4-char literals (FourCC ids); do not pass them
+# dynamically.
+
+def main():
+    print("C2 profile:")
+    if config.has("C2", "TRAN") == 1:
+        print("  transport : " + config.get("C2", "TRAN"))
+    else:
+        print("  transport : tcp")
+    if config.has("C2", "HOST") == 1:
+        print("  host      : " + config.get("C2", "HOST"))
+    else:
+        print("  host      : 127.0.0.1")
+    if config.has("C2", "PORT") == 1:
+        print("  port      : " + config.get("C2", "PORT"))
+    else:
+        print("  port      : 9001")
+    if config.has("C2", "POLL") == 1:
+        print("  poll ms   : " + str(config.get("C2", "POLL")))
+    else:
+        print("  poll ms   : 200")
+    if config.has("C2", "JITR") == 1:
+        print("  jitter ms : " + str(config.get("C2", "JITR")))
+    else:
+        print("  jitter ms : 0")
+    return 0
+
+
+main()

@@ -1,53 +1,92 @@
 # Taramis agent (.tlg)
 #
-# Protocol (server <-> agent):
+# Long-running bytecode host executed by `mbc`. It connects to the management
+# server, polls for bytecode jobs, imports each job as procedure 250 and runs
+# it, forwarding job output back to the operator.
+#
+# Quirk to remember when editing this file: mbc1 has ONE shared variable
+# namespace (no per-function locals). Every local name below is unique across
+# the whole file, or it would silently alias another function's variable.
+#
+# Wire protocol (server <-> agent), shared by both transports:
 #   Agent sends:  "HELLO <platform>\n" once after connect
+#                 "ID <agent-id>\n" right after HELLO (stable beacon identity)
 #   Agent polls:  "POLL\n"
-#   Server replies either:
-#     - "NOOP\n" (nothing)
-#     - optional "JOB <arghex> <arghex> ...\n" then a line containing bc hex + "\n"
-#   Agent executes the bc (PROC_IMPORT pid=250), then sends "DONE\n".
-#   Agent forwards prints from executed bytecode via PROC 2 hook:
+#   Server replies with either:
+#     - "NOOP\n" (nothing to do)
+#     - optional "JOB <arghex> <arghex> ...\n" followed by a line of bytecode hex
+#   Agent executes the job (PROC_IMPORT proc id 250), sends "DONE\n",
+#   then unloads the job procedures with PROC_CLEAR.
+#   Job prints are forwarded to the server via the PROC 2 print hook:
 #     - "OUT <hex(utf8(line))>\n"
+#
+# Transports (read from the config store, so they can be reconfigured at
+# runtime with the console `c2` command - see docs/management_server.md):
+#   C2.TRAN : "tcp" (persistent connection) or "http" (per-beacon POST)
+#   C2.HOST : server host          C2.PORT : server port (string)
+#   C2.POLL : base beacon/poll interval in ms
+#   C2.JITR : extra random jitter (ms) added to every interval
+# In HTTP mode output is buffered in an outbox and uploaded with the next
+# beacon POST body (a job's prints travel with the DONE marker).
+#
+# Procedure-ID (proc id) layout (see docs/agent.md):
+#   2        print hook (this module)
+#   101      one cycle over the current transport
+#   102      beacon exchange (HTTP)
+#   250      imported job entry
+#   300+     this module's auto-assigned functions
+#   3000+    job modules' functions (cleared after each job)
 
-# Make hostcall failures non-fatal (agent is long-running)
+# Make hostcall failures non-fatal (the agent must keep running).
+# Capabilities (network/process/FFI/FS) are ON by default in the engine and
+# the step budget is unlimited - see docs/security_policy.md.
 config.set("VMRT", "NOFL", 1)
-config.set("POLY", "FS", 1)      # (ou "FS  ")
-config.set("POLY", "FSRT", "/")  # jail root optionnel
 
-SERVER_HOST = "127.0.0.1"
-SERVER_PORT = "9001"  # string port expected by NET_CONNECT
+# C2 profile defaults (operator may override at runtime via `c2` jobs).
+config.set("C2", "HOST", "127.0.0.1")
+config.set("C2", "PORT", "9001")  # string port expected by NET_CONNECT
+config.set("C2", "TRAN", "tcp")
+config.set("C2", "POLL", 200)     # ms
+config.set("C2", "JITR", 0)       # ms of extra random jitter
 
-sock = -1
-hello_sent = 0
+sock = -1          # TCP socket handle (-1 = disconnected)
+hello_sent = 0     # HELLO sent on the current connection
+rx_buf = ""        # accumulator for received lines
+outbox = ""        # lines waiting for the next HTTP beacon
+last_tran = ""     # last applied profile (change forces reconnect)
+last_host = ""
+last_port = ""
+agent_id = ""      # stable beacon identity
 
-rx_buf = ""  # accumulate data from NET_RECV_TRY
 
-
-def _str_slice(s, start, end):
+def _str_slice(si_s, si_start, si_end):
     # Slice a string by byte offsets [start, end)
-    b = host("STR_TO_UTF8_BYTES", s)
-    bb = bytes.slice(b, start, end - start)
-    return host("BYTES_UTF8_TO_STR", bb)
+    si_b = host("STR_TO_UTF8_BYTES", si_s)
+    si_bb = bytes.slice(si_b, si_start, si_end - si_start)
+    return host("BYTES_UTF8_TO_STR", si_bb)
 
 
-# PROC 2: print hook (see host_print in VM). Receives one argument: rendered line.
-def proc_2(line):
+# PROC 2: print hook. Receives one argument: the rendered line.
+def proc_2(hook_line):
+    hook_framed = "OUT " + bytes.to_hex(host("STR_TO_UTF8_BYTES", hook_line)) + "\n"
+    if last_tran == "http":
+        # HTTP mode: buffer the line, it will be uploaded with the next beacon.
+        outbox = outbox + hook_framed
+        return 0
     if sock < 0:
         return 0
-    b = host("STR_TO_UTF8_BYTES", line)
-    hx = bytes.to_hex(b)
-    host("NET_SEND_TRY", sock, "OUT " + hx + "\n")
+    host("NET_SEND_TRY", sock, hook_framed)
     return 0
 
 
-def _send_hello_if_needed():
-    if hello_sent != 0:
+def _send_framed(sf_text):
+    # Send a protocol line on the current connection; in HTTP mode buffer it.
+    if last_tran == "http":
+        outbox = outbox + sf_text
         return 0
-    p = host("SYS_PLATFORM")
-    host("NET_SEND_TRY", sock, "HELLO " + p + "\n")
-    # mark sent
-    hello_sent = 1
+    if sock < 0:
+        return 0
+    host("NET_SEND_TRY", sock, sf_text)
     return 0
 
 
@@ -57,85 +96,193 @@ def _reset_conn():
     return 0
 
 
-def _set_args_from_job_line(line):
+def _send_hello_if_needed():
+    # HELLO rides once per connection; the ID line is added by _beacon_http
+    # on every beacon in HTTP mode (beacons are stateless POSTs).
+    if hello_sent != 0:
+        return 0
+    sh_plat = host("SYS_PLATFORM")
+    hello_sent = 1
+    _send_framed("HELLO " + sh_plat + "\n")
+    if last_tran == "http":
+        return 0
+    return _send_framed("ID " + agent_id + "\n")
+
+
+def _set_args_from_job_line(aj_line):
     # line: "JOB <hex> <hex> ...\n"
-    # strip prefix and split
-    parts = host("STR_BETWEEN", line, "JOB ", "\n")
-    if parts == "":
+    aj_parts = host("STR_BETWEEN", aj_line, "JOB ", "\n")
+    if aj_parts == "":
         host("ARGS_SET_HEX", 0, "")
         return 0
-    # We need argc + joined token list. Keep as-is (space-separated hex tokens).
-    # argc = number of tokens = count of spaces+1
-    # Use STR_FIND loop to count tokens.
-    argc = 1
-    i = 0
-    j = host("STR_FIND", parts, " ", i)
-    while j >= 0:
-        argc = argc + 1
-        i = j + 1
-        j = host("STR_FIND", parts, " ", i)
-    host("ARGS_SET_HEX", argc, parts)
+    # argc = number of space-separated hex tokens
+    aj_argc = 1
+    aj_i = 0
+    aj_j = host("STR_FIND", aj_parts, " ", aj_i)
+    while aj_j >= 0:
+        aj_argc = aj_argc + 1
+        aj_i = aj_j + 1
+        aj_j = host("STR_FIND", aj_parts, " ", aj_i)
+    host("ARGS_SET_HEX", aj_argc, aj_parts)
     return 0
 
 
-def _maybe_exec_bc_hex_line(line):
-    # line should be bc hex + "\n"
-    hx = host("STR_BETWEEN", line, "", "\n")
-    if hx == "":
-        return 0
-    bc_blob = bytes.from_hex(hx)
-    err = host("PROC_IMPORT", 250, 0, bc_blob)
-    if err == 0:
-        callp(250)
-    # Clear args after job to avoid leaking across runs.
+def _run_job(rj_blob):
+    # Import the module as proc 250 and run it. `calltry` never raises on a
+    # nonzero status, so DONE is always sent even for failing jobs.
+    rj_err = host("PROC_IMPORT", 250, 0, rj_blob)
+    if rj_err == 0:
+        calltry(250)
+        # Unload the job's procedures (jobs use proc ids 3000-64999).
+        host("PROC_CLEAR", 3000, 64999)
+    # Report job failures to the operator (geterr is scoped to the job:
+    # PROC_IMPORT resets last_error, so the code below is the job's own
+    # verdict, not a stale one from a previous cycle).
+    rj_jerr = geterr()
+    if rj_jerr != 0:
+        proc_2("[agent] job failed: code " + str(rj_jerr) + " (" + sys.errstr(rj_jerr) + ")")
+    # Clear args after each job to avoid leaking them across runs.
     host("ARGS_SET_HEX", 0, "")
-    host("NET_SEND_TRY", sock, "DONE\n")
+    # Report completion whatever happened inside the job.
+    _send_framed("DONE\n")
     return 0
 
 
-def proc_101():
-    # Connect if needed.
+def _process_lines():
+    # Consume complete lines from rx_buf and act on them.
+    pl_nl = host("STR_FIND", rx_buf, "\n", 0)
+    while pl_nl >= 0:
+        # include the newline in the consumed line
+        pl_line = _str_slice(rx_buf, 0, pl_nl + 1)
+        pl_sl = host("STRLEN", rx_buf)
+        rx_buf = _str_slice(rx_buf, pl_nl + 1, pl_sl)
+
+        if pl_line != "NOOP\n":
+            if host("STR_STARTSWITH", pl_line, "JOB ") != 0:
+                _set_args_from_job_line(pl_line)
+            else:
+                # Otherwise treat the line as job bytecode hex.
+                pl_hx = host("STR_BETWEEN", pl_line, "", "\n")
+                if pl_hx != "":
+                    pl_blob = bytes.from_hex(pl_hx)
+                    _run_job(pl_blob)
+
+        pl_nl = host("STR_FIND", rx_buf, "\n", 0)
+    return 0
+
+
+def _cycle_tcp(tc_h, tc_p):
     if sock < 0:
-        sock = host("NET_CONNECT_TRY", SERVER_HOST, SERVER_PORT)
+        sock = host("NET_CONNECT_TRY", tc_h, tc_p)
         if sock < 0:
             return 0
         hello_sent = 0
 
     _send_hello_if_needed()
 
-    sent = host("NET_SEND_TRY", sock, "POLL\n")
-    if sent < 0:
+    # Drain any output stranded in the outbox by a transport switch
+    # (e.g. the ack and DONE of the job that switched us back to TCP).
+    if outbox != "":
+        host("NET_SEND_TRY", sock, outbox)
+        outbox = ""
+
+    tc_sent = host("NET_SEND_TRY", sock, "POLL\n")
+    if tc_sent < 0:
         _reset_conn()
         return 0
 
-    chunk = host("NET_RECV_TRY", sock, 1048576)
-    if chunk == "":
+    tc_chunk = host("NET_RECV_TRY", sock, 1048576)
+    if tc_chunk == "":
         _reset_conn()
         return 0
 
-    # Accumulate and parse by lines.
-    rx_buf = rx_buf + chunk
-
-    nl = host("STR_FIND", rx_buf, "\n", 0)
-    while nl >= 0:
-        # include newline
-        line = _str_slice(rx_buf, 0, nl + 1)
-        # drop consumed line
-        sl = host("STRLEN", rx_buf)
-        rx_buf = _str_slice(rx_buf, nl + 1, sl)
-
-        if line != "NOOP\n":
-            if host("STR_STARTSWITH", line, "JOB ") != 0:
-                _set_args_from_job_line(line)
-            else:
-                # Otherwise treat as bc hex line.
-                _maybe_exec_bc_hex_line(line)
-
-        nl = host("STR_FIND", rx_buf, "\n", 0)
-
+    rx_buf = rx_buf + tc_chunk
+    _process_lines()
     return 0
 
 
+def _beacon_http(bb_h, bb_p):
+    # One HTTP beacon: upload pending output (one POST /beacon), poll for
+    # jobs, execute them, buffer their output for the next beacon.
+    # The ID line rides in EVERY beacon: beacons are stateless POSTs, the
+    # server identifies the session by beacon id, not by connection.
+    bb_body = "ID " + agent_id + "\n" + outbox + "POLL\n"
+    outbox = ""
+
+    bb_req = "POST /beacon HTTP/1.1\r\n"
+    bb_req = bb_req + "Host: " + bb_h + ":" + bb_p + "\r\n"
+    bb_req = bb_req + "Content-Type: text/plain\r\n"
+    bb_req = bb_req + "Content-Length: " + str(host("STRLEN", bb_body)) + "\r\n"
+    bb_req = bb_req + "Connection: close\r\n\r\n"
+    bb_req = bb_req + bb_body
+
+    bb_s = host("NET_CONNECT_TRY", bb_h, bb_p)
+    if bb_s < 0:
+        return 0
+    if host("NET_SEND_TRY", bb_s, bb_req) < 0:
+        host("NET_CLOSE", bb_s)
+        return 0
+
+    # Read the whole response; the server closes the connection after it.
+    bb_resp = ""
+    bb_chunk = host("NET_RECV_TRY", bb_s, 1048576)
+    bb_guard = 0
+    while bb_chunk != "":
+        bb_resp = bb_resp + bb_chunk
+        bb_guard = bb_guard + 1
+        if bb_guard >= 64:
+            bb_chunk = ""
+        else:
+            bb_chunk = host("NET_RECV_TRY", bb_s, 1048576)
+    host("NET_CLOSE", bb_s)
+
+    # Strip HTTP headers: everything before the first \r\n\r\n.
+    bb_sep = host("STR_FIND", bb_resp, "\r\n\r\n", 0)
+    if bb_sep < 0:
+        return 0
+    bb_rl = host("STRLEN", bb_resp)
+    bb_body2 = _str_slice(bb_resp, bb_sep + 4, bb_rl)
+
+    rx_buf = rx_buf + bb_body2
+    _process_lines()
+    return 0
+
+
+def proc_101():
+    # Apply the C2 profile each cycle so `c2` changes take effect at once.
+    cfg_h = config.get("C2", "HOST")
+    cfg_p = config.get("C2", "PORT")
+    cfg_t = config.get("C2", "TRAN")
+    if cfg_h != last_host:
+        _reset_conn()
+    else:
+        if cfg_p != last_port:
+            _reset_conn()
+        else:
+            if cfg_t != last_tran:
+                _reset_conn()
+    last_host = cfg_h
+    last_port = cfg_p
+    last_tran = cfg_t
+
+    # HELLO/ID ride along in HTTP beacons too.
+    _send_hello_if_needed()
+
+    if cfg_t == "http":
+        _beacon_http(cfg_h, cfg_p)
+    else:
+        _cycle_tcp(cfg_h, cfg_p)
+    return 0
+
+
+# Stable per-process identity (ties HTTP beacons to one server-side agent).
+agent_id = str(sys.rand_int(100000, 999999)) + "-" + host("SYS_PLATFORM")
+
 while True:
-    callp(101)
-    host("SLEEP_MS", 200)
+    calltry(101)
+    ml_poll = config.get("C2", "POLL")
+    ml_jitr = config.get("C2", "JITR")
+    ml_delay = ml_poll + sys.rand_int(0, ml_jitr)
+    if ml_delay < 0:
+        ml_delay = ml_poll
+    host("SLEEP_MS", ml_delay)

@@ -31,6 +31,10 @@ static void str_decref(BcString* s){
     }
 }
 
+void _bc_str_unref(BcString* s){
+    str_decref(s);
+}
+
 BcString* _bc_str_from_c(const char* s){
     if (!s) return str_new_len("", 0);
     size_t len = strlen(s);

@@ -1,0 +1,124 @@
+---
+title: "The bytecode agent"
+---
+
+
+The agent is a **bytecode program** — not a compiled-in feature. It turns a
+deployed `mbc` runner into a remotely-controlled shell that:
+
+1. connects to the management server and announces itself,
+2. polls for pending jobs,
+3. imports each job as a procedure, runs it,
+4. streams everything the job prints back to the operator,
+5. reports completion, unloads the job, repeats.
+
+Because it is bytecode, the whole behavior (poll interval, protocol,
+endpoint, retry policy, capabilities) is editable without touching C, and
+it can be recompiled per exercise. The reference implementation is
+`agents/taramis_agent.tlg` (MBC1 source).
+
+## Wire protocol (TCP, line-oriented)
+
+Agent -> Server:
+
+| line | meaning |
+|---|---|
+| `HELLO <platform>\n` | sent once after connect (`linux` / `windows`) |
+| `POLL\n` | request the next job |
+| `OUT <hex_utf8>\n` | a line printed by the running job (hex-encoded UTF-8) |
+| `DONE\n` | the current job finished |
+
+Server -> Agent, in response to `POLL`:
+
+| reply | meaning |
+|---|---|
+| `NOOP\n` | nothing to do |
+| `JOB <arghex> <arghex> ...\n` | optional header: runtime argv for the next job |
+| `<bc_hex>\n` | a bytecode module blob (hex); anything besides `NOOP` (or a `JOB` header) is treated as bytecode hex |
+
+The agent transmits `DONE` even when the job errors out (it uses the
+non-raising `calltry` builtin), so the operator console never hangs on a
+failed job.
+
+## Agent-side conventions (pids, globals)
+
+The agent relies on the namespace rules from `system_procs.md`:
+
+| slot | use |
+|---|---|
+| PROC 2 | print hook — forwards job output to the server as `OUT` lines |
+| PROC 101 | one poll cycle |
+| PROC 250 | import target for job modules |
+| pids 300+ | the agent's own functions (`--pid-base 300`, the compiler default) |
+| globals 128+ | the agent's own global slots (`--globals-base 128`) |
+
+Job modules compiled by the server use pids 3000+ / helpers 6000+ and global
+slots 0-127, and the agent clears pids 3000-64999 with `PROC_CLEAR` after
+every job. The result: **jobs can never collide with, or crash, the agent** —
+even a job that raises, halts, or fault-keeps running.
+
+## Building and running an agent
+
+```sh
+# edit SERVER_HOST / SERVER_PORT at the top of the source, then:
+python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc --globals-base 128
+./build/mbc -n agents/taramis_agent.bc
+```
+
+Flags: `-n` allows networking (required). Add `-p` if you want to run jobs
+that use the PROCESS hostcalls. The agent enables FS itself at runtime via
+its starting `config.set("POLY","FS",1)`; adjust the `FSRT` jail root in the
+source as needed (`/` by default).
+
+Runtime policy can also be changed remotely *from inside the VM*: that is
+exactly what the management console's `fs on [root]` / `fs off` builtins do
+(they send `config.set("POLY","FS",...)` bytecode to the agent).
+
+## Job execution flow (proc 101)
+
+```
+loop forever:
+  connect if needed (retry), HELLO once
+  send POLL
+  read whatever arrived, split by lines
+  for each line:
+    NOOP            -> ignore
+    JOB <hex>...    -> ARGS_SET_HEX (set runtime argv for the next job)
+    <bc hex>        -> PROC_IMPORT to pid 250
+                       calltry(250)            # never raises
+                       PROC_CLEAR 3000..64999  # unload the job
+                       ARGS_SET_HEX 0          # wipe job args
+                       send DONE
+  sleep 200ms
+```
+
+## Server-side agent builtins
+
+The console's convenience commands (`pwd`, `cd`, `ls`, `upload`, `download`,
+`fs on|off`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
+on the fly into jobs with the same job namespace (pids 3000+). They use the
+plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
+`config.set`). Adding a new operator builtin means adding one `.tlg` file
+per platform and one CLI method in `server/taramis_server.py`.
+
+## Download framing
+
+File contents are transferred over the OUT channel with a sentinel prefix:
+
+```
+__BINHEX__<hex>
+```
+
+The server intercepts these frames (they are not printed) and writes the
+decoded bytes to the operator-requested local path.
+
+## Testing
+
+The full stack (server, agent, console I/O, file transfer) is exercised by:
+
+```sh
+python3 tools/test_taramis_e2e.py
+```
+
+It spawns a real server + agent, drives the console API, and asserts results
+for `pwd`, `cd`, `upload`, `download`, and `ls`.

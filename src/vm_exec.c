@@ -35,6 +35,15 @@ void vm_destroy(VM* vm){
     if (!vm) return;
     for (int i=0;i<vm->sp;i++) value_free(&vm->stack[i]);
     for (int i=0;i<BCVM_MAX_GLOBALS;i++) value_free(&vm->globals[i]);
+    /* Free modules owned by imported procedures (after values, so any
+       remaining references into module pools were already released). */
+    for (int i=0;i<BCVM_MAX_PROCS;i++){
+        if (vm->procs[i].owned_bc){
+            bc_free(vm->procs[i].owned_bc);
+            free(vm->procs[i].owned_bc);
+            vm->procs[i].owned_bc = NULL;
+        }
+    }
     cfg_clear(vm);
     vm_ckpt_clear(vm);
     free(vm);
@@ -42,13 +51,18 @@ void vm_destroy(VM* vm){
 
 int vm_execute(VM* vm, int max_steps){
     if (!vm) return -1;
-    if (max_steps <= 0) max_steps = (vm->policy ? vm->policy->max_steps : 100000000);
-    int steps = 0;
+    /* An explicit positive argument wins; otherwise the policy decides.
+       max_steps <= 0 anywhere in the chain means UNLIMITED (long-running
+       agents must never die of a step budget; opt in with -s N,
+       BCVM_MAX_STEPS=N or config.set("POLY", "STEP", N)). */
+    long long cap = max_steps;
+    if (cap <= 0) cap = (vm->policy ? (long long)vm->policy->max_steps : 0);
+    long long steps = 0;
     for (;;){
         int rc = vm_step_once(vm);
         if (rc < 0) { return -1; }
         if (rc > 0) break;
-        if (++steps > max_steps){ set_error(vm, BCERR_STEP_LIMIT); return -1; }
+        if (cap > 0 && ++steps > cap){ set_error(vm, BCERR_STEP_LIMIT); return -1; }
     }
     return 0;
 }

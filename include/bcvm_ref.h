@@ -105,6 +105,9 @@
     X(HOST_ARGV, 53) \
     X(HOST_ARGV_INT, 54) \
     X(HOST_ARGS_SET_HEX, 55) \
+    X(HOST_PROC_CLEAR, 56) \
+    /* err -> human-readable error string (bcvm_errstr) */ \
+    X(HOST_ERRSTR, 57) \
     X(HOST_WS_CONNECT, 60) \
     X(HOST_WS_SEND, 61) \
     X(HOST_WS_RECV, 62) \

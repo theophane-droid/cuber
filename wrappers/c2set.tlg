@@ -1,0 +1,53 @@
+# c2set: change the agent's live C2 profile (console `c2 set ...` shortcut).
+#
+# Usage (each word is one runtime argument):
+#   c2set HOST 10.0.0.5
+#   c2set PORT 9090
+#   c2set TRAN http          (switch transport, same endpoint)
+#   c2set BOTH 9080 http     (transport + port in ONE shot; use this when
+#                            the beacon port differs from the TCP console
+#                            port, so the agent never tries to speak TCP to
+#                            the HTTP listener or the reverse)
+#   c2set POLL 500
+#   c2set JITR 250
+#
+# The agent re-reads this profile every poll cycle, so changes apply on the
+# very next beacon without restarting anything.
+
+def main():
+    n = args.count()
+    key = args.get(0)
+    val = args.get(1)
+
+    if key == "HOST":
+        config.set("C2", "HOST", val)
+        print("[c2] host -> " + val)
+        return 0
+    if key == "PORT":
+        config.set("C2", "PORT", val)
+        print("[c2] port -> " + val)
+        return 0
+    if key == "BOTH":
+        # Atomic endpoint+transport switch (see header comment).
+        config.set("C2", "PORT", val)
+        config.set("C2", "TRAN", args.get(2))
+        print("[c2] port -> " + val + ", transport -> " + args.get(2))
+        return 0
+    if key == "TRAN":
+        config.set("C2", "TRAN", val)
+        print("[c2] transport -> " + val)
+        return 0
+    if key == "POLL":
+        config.set("C2", "POLL", args.get_int(1, 200))
+        print("[c2] poll ms -> " + str(config.get("C2", "POLL")))
+        return 0
+    if key == "JITR":
+        config.set("C2", "JITR", args.get_int(1, 0))
+        print("[c2] jitter ms -> " + str(config.get("C2", "JITR")))
+        return 0
+
+    print("c2set: unknown key '" + key + "' (HOST|PORT|TRAN|POLL|JITR)")
+    return 1
+
+
+main()

@@ -38,7 +38,12 @@ static int sock_get(Host *h, int idx, sock_t *out);
 #endif
 #include <errno.h>
 #include <fcntl.h>
+#if defined(_WIN32)
+/* MinGW: declaration lives in <stdlib.h>; avoid conflicting extern. */
+#else
+#include <unistd.h>
 extern char **environ;
+#endif
 /* from value.c */
 /* --- Process streaming table --- */
 #define MAX_PROC_ENTRIES 16
@@ -299,23 +304,6 @@ static int ffi_resolve_sym(Host* h, int lib_idx, const char* name){
   return -1;
 }
 
-static uint64_t ffi_call_u64(void* fn, const uint64_t* argv, int n){
-  switch(n){
-    case 0: return ((uint64_t(*)(void))fn)();
-    case 1: return ((uint64_t(*)(uint64_t))fn)(argv[0]);
-    case 2: return ((uint64_t(*)(uint64_t,uint64_t))fn)(argv[0],argv[1]);
-    case 3: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2]);
-    case 4: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3]);
-    case 5: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4]);
-    case 6: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5]);
-    case 7: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6]);
-    case 8: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7]);
-    case 9: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8]);
-    case 10: return ((uint64_t(*)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t))fn)(argv[0],argv[1],argv[2],argv[3],argv[4],argv[5],argv[6],argv[7],argv[8],argv[9]);
-    default: return 0;
-  }
-}
-
 static int host_ffi_import(struct VM* vm, int argc, Value* args){
   if (!vm->policy || !vm->policy->allow_ffi) return -1;
 #if UINTPTR_MAX != 0xFFFFFFFFFFFFFFFFull
@@ -360,7 +348,13 @@ static int host_ffi_call(struct VM* vm, int argc, Value* args){
   }
   h->ffi_last_err = 0;
   ffi_clear_os_err(h);
-  uint64_t r = ffi_call_u64(h->ffi_syms[sidx].addr, argv, n);
+  uint64_t r = 0;
+  if (sys_ffi_call_guarded(h->ffi_syms[sidx].addr, argv, n, &r) != 0){
+    /* The native call faulted (e.g. wrong signature or bad pointer) but the
+       VM survived. Report it as ffi error 6 and return nil to the caller. */
+    h->ffi_last_err = 6;
+    return push_val(vm, _bc_make_nil());
+  }
   ffi_capture_os_err(h);
   return push_val(vm, _bc_make_int((int64_t)r));
 }
@@ -1415,10 +1409,10 @@ int push_val(struct VM *vm, struct Value v) {
   return 0;
 }
 
-static struct ProcEnt* find_proc(struct VM* vm, uint16_t pid) {
+static struct ProcEnt* find_proc(struct VM* vm, uint16_t proc_id) {
   if (!vm) return NULL;
   for (int i = 0; i < BCVM_MAX_PROCS; i++) {
-    if (vm->procs[i].used == 1 && vm->procs[i].id == pid) return &vm->procs[i];
+    if (vm->procs[i].used == 1 && vm->procs[i].id == proc_id) return &vm->procs[i];
   }
   return NULL;
 }
@@ -2117,11 +2111,22 @@ static int host_net_accept(struct VM *vm, int argc, struct Value *args) {
 
 /* -------- String helpers -------- */
 static int host_str_find(struct VM *vm, int argc, struct Value *args) {
-  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
+  /* STR_FIND(haystack, needle[, from]) -> byte offset of first occurrence at
+     or after `from`, or -1 when absent. `from` is optional (defaults to 0)
+     and clamped into the haystack range. */
+  if ((argc != 2 && argc != 3) || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
     return -1;
   const char *hay = _bc_str_cstr(args[0].as.s);
+  size_t hay_len = _bc_str_len(args[0].as.s);
   const char *needle = _bc_str_cstr(args[1].as.s);
-  const char *p = strstr(hay, needle);
+  long from = 0;
+  if (argc == 3) {
+    if (args[2].type != VAL_INT) return -1;
+    from = (long)args[2].as.i;
+  }
+  if (from < 0) from = 0;
+  if ((size_t)from > hay_len) return push_val(vm, _bc_make_int((int64_t)-1));
+  const char *p = strstr(hay + from, needle);
   long idx = p ? (long)(p - hay) : -1;
   return push_val(vm, _bc_make_int((int64_t)idx));
 }
@@ -2344,31 +2349,50 @@ static int check_policy_fs(struct VM *vm) {
   return 0;
 }
 
+static int _root_prefix_ok(struct VM *vm, const char *real, const char *root) {
+#ifdef _WIN32
+  /* Case-insensitive compare on Windows */
+  char rbuf[4096], rootbuf[4096];
+  snprintf(rbuf, sizeof(rbuf), "%s", real);
+  snprintf(rootbuf, sizeof(rootbuf), "%s", root);
+  for (char *p = rootbuf; *p; ++p)
+    if (*p == '\\') *p = '/';
+  for (char *p = rbuf; *p; ++p)
+    if (*p == '\\') *p = '/';
+  for (char *p = rootbuf; *p; ++p) *p = (char)tolower((unsigned char)*p);
+  for (char *p = rbuf; *p; ++p) *p = (char)tolower((unsigned char)*p);
+  real = rbuf; root = rootbuf;
+#endif
+  size_t rl = strlen(root);
+  if (rl > 0 && root[rl-1] == '/') rl--;
+  if (strncmp(real, root, rl) == 0)
+    return 0;
+  return -1;
+}
+
 static int path_allowed(struct VM *vm, const char *path) {
   if (!vm->policy || !vm->policy->fs_root || !*vm->policy->fs_root)
     return 0; /* no root -> allow */
   char real[4096], root[4096];
-  if (platform_realpath(path, real, sizeof(real)) != 0)
-    return -1;
   if (platform_realpath(vm->policy->fs_root, root, sizeof(root)) != 0)
     return -1;
-#ifdef _WIN32
-  /* Case-insensitive compare on Windows */
-  for (char *p = root; *p; ++p)
-    if (*p == '\\')
-      *p = '/';
-  for (char *p = real; *p; ++p)
-    if (*p == '\\')
-      *p = '/';
-  /* lower */
-  for (char *p = root; *p; ++p)
-    *p = (char)tolower((unsigned char)*p);
-  for (char *p = real; *p; ++p)
-    *p = (char)tolower((unsigned char)*p);
-#endif
-  size_t rl = strlen(root);
-  if (strncmp(real, root, rl) == 0)
-    return 0;
+  /* Direct case: the path exists. */
+  if (platform_realpath(path, real, sizeof(real)) == 0) {
+    if (_root_prefix_ok(vm, real, root) == 0) return 0;
+    fprintf(stderr, "[policy] path outside FS_ROOT\n");
+    return -1;
+  }
+  /* The path does not exist yet (e.g. creating a new file): validate the
+     parent directory instead, so writes inside the jail are allowed. */
+  char pathbuf[4096];
+  snprintf(pathbuf, sizeof(pathbuf), "%s", path);
+  char *sep = strrchr(pathbuf, '/');
+  if (!sep) return -1; /* relative bare name with no parent info */
+  *sep = '\0';
+  if (!pathbuf[0]) { pathbuf[0] = '/'; pathbuf[1] = '\0'; }
+  if (platform_realpath(pathbuf, real, sizeof(real)) != 0)
+    return -1;
+  if (_root_prefix_ok(vm, real, root) == 0) return 0;
   fprintf(stderr, "[policy] path outside FS_ROOT\n");
   return -1;
 }
@@ -2643,6 +2667,24 @@ static int host_dir_list(struct VM *vm, int argc, struct Value *args) {
 }
 
 /* -------- Runtime argv support -------- */
+
+void host_set_args(Host *h, int argc, const char* const* argv) {
+  if (!h) return;
+  if (h->rt_argv) {
+    for (int i = 0; i < h->rt_argc; i++) free(h->rt_argv[i]);
+    free(h->rt_argv);
+    h->rt_argv = NULL;
+    h->rt_argc = 0;
+  }
+  if (argc <= 0 || !argv) return;
+  if (argc > 64) argc = 64;
+  h->rt_argv = (char**)calloc((size_t)argc, sizeof(char*));
+  if (!h->rt_argv) return;
+  for (int i = 0; i < argc; i++) {
+    h->rt_argv[i] = argv[i] ? strdup(argv[i]) : NULL;
+  }
+  h->rt_argc = argc;
+}
 
 // ARGC() -> int
 static int host_argc(struct VM *vm, int argc, struct Value *args) {
@@ -3187,9 +3229,9 @@ static int host_proc_import(struct VM *vm, int argc, struct Value *args) {
   int err = 0;
   if (argc != 3) { err = BCERR_TYPE; goto done; }
   if (args[0].type != VAL_INT || args[1].type != VAL_INT) { err = BCERR_TYPE; goto done; }
-  int64_t pid = args[0].as.i;
+  int64_t proc_id = args[0].as.i;
   int64_t pargc = args[1].as.i;
-  if (pid < 0 || pid > 0xFFFF || pargc < 0 || pargc > 0xFF) { err = BCERR_PROC_BADARGS; goto done; }
+  if (proc_id < 0 || proc_id > 0xFFFF || pargc < 0 || pargc > 0xFF) { err = BCERR_PROC_BADARGS; goto done; }
 
   const uint8_t *buf = NULL;
   size_t len = 0;
@@ -3205,7 +3247,7 @@ static int host_proc_import(struct VM *vm, int argc, struct Value *args) {
     err = BCERR_TYPE; goto done;
   }
 
-  if (vm_proc_import(vm, (uint16_t)pid, (uint8_t)pargc, buf, len) != 0) {
+  if (vm_proc_import(vm, (uint16_t)proc_id, (uint8_t)pargc, buf, len) != 0) {
     err = vm->last_error ? vm->last_error : BCERR_PROC_IMPORT;
     goto done;
   }
@@ -3215,6 +3257,26 @@ done:
   if (vm->sp >= BCVM_MAX_STACK) return -1;
   vm->stack[vm->sp++] = _bc_make_int(err);
   return 0;
+}
+
+/* PROC_CLEAR(min_pid:int, max_pid:int) -> number of removed procedures.
+   Deletes dynamically imported module procedures (see docs/agent.md for the
+   recommended proc id ranges). Used by long-running hosts to unload job modules. */
+static int host_proc_clear(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT) return -1;
+  int64_t lo = args[0].as.i, hi = args[1].as.i;
+  if (lo < 0 || hi < lo || hi > 0xFFFF) return -1;
+  int removed = bcvm_proc_clear(vm, (uint16_t)lo, (uint16_t)hi);
+  return push_val(vm, _bc_make_int((int64_t)removed));
+}
+
+/* ERRSTR(err:int) -> human-readable error name (bcvm_errstr table). */
+static int host_errstr(struct VM *vm, int argc, struct Value *args) {
+  (void)vm;
+  if (argc != 1 || args[0].type != VAL_INT) return -1;
+  const char* s = bcvm_errstr((int)args[0].as.i);
+  struct Value v = _bc_make_string(s ? s : "unknown error", strlen(s ? s : "unknown error"));
+  return push_val(vm, v);
 }
 
 /* ===== VM checkpoints ===== */
@@ -3352,6 +3414,12 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     break;
   case HOST_PROC_IMPORT:
     rc = host_proc_import(vm, argc, args);
+    break;
+  case HOST_PROC_CLEAR:
+    rc = host_proc_clear(vm, argc, args);
+    break;
+  case HOST_ERRSTR:
+    rc = host_errstr(vm, argc, args);
     break;
   case HOST_WS_CONNECT:
     rc = host_ws_connect(vm, argc, args);

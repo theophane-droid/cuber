@@ -1,0 +1,9 @@
+# hostname - the machine name the agent runs on.
+
+def main():
+    config.set("POLY", "PROC", 1)
+    print(process.capture("hostname"))
+    return 0
+
+
+main()

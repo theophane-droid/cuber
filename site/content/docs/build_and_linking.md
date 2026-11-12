@@ -49,7 +49,11 @@ cmake --build build-win64
 Notes:
 
 - `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK.
-- The produced binary is `build-win64/mbc.exe`.
+- The produced binary `build-win64/mbc.exe` links only against the system
+  DLLs (ws2_32 via the static import lib) — no extra runtime dependencies.
+- The cross-build is exercised by the test workflow and produces no
+  warnings; a Windows fault-guard/agent smoke test under Wine is included
+  (`examples/nativeffi_pack/windows_ffi_fault_guard.mbc1`, the agent).
 - On Windows, dynamic FFI is gated by `BCVM_ALLOW_FFI=1` (see `host_api.md`).
 
 ## Recommended flags
@@ -76,3 +80,13 @@ See `security_policy.md` for `allow_*`, `fs_root`, `max_steps`, and other runtim
   Path to the payload `.bc` to embed (required when `BCVM_EMBED_PAYLOAD=ON`).
 
 See `embedded_payload.md` for details.
+
+## Build example
+
+This way you can build mbc with an embedded bytecode :
+
+```bash
+mkdir build && cd build
+cmake -DBCVM_ENABLE_CURL=ON -DBCVM_EMBED_PAYLOAD=ON -DBCVM_EMBED_PAYLOAD_PATH=examples/config.bc ..
+make
+```

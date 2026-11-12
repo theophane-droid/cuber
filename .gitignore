@@ -1,6 +1,8 @@
-build/
+build*/
 *.zip
 lib/
 *.pyc
 **/__pycache__/
-site/
+site/public/
+*.o
+*.a

@@ -1,0 +1,9 @@
+# whoami - current user (exec `whoami`; exists on Linux and Windows).
+
+def main():
+    config.set("POLY", "PROC", 1)
+    print(process.capture("whoami"))
+    return 0
+
+
+main()
