@@ -52,6 +52,18 @@ taramis(1·linux)> download /etc/hostname hostname.txt
 taramis(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
 ```
 
+For directory recon the console carries AD-shaped builtins that still
+fork nothing — no `net.exe`, no `nltest`, no `ldapsearch`, no PowerShell:
+
+```
+taramis(1·linux)> dns _ldap._tcp.dc._msdcs.corp.local srv   # find the DCs
+taramis(2·win)>   ad dc                                      # DC + forest + sites
+taramis(2·win)>   ad sessions                                # who is connected now
+taramis(2·win)>   ad users dc01.corp.local                   # domain accounts
+taramis(2·win)>   ldap ou=people,dc=corp,dc=local "(objectClass=person)" \
+                         bind=corp\jdupont pass=...
+```
+
 That's the whole experience: TAB-complete a module name, stream its
 output, `last` to re-run it, an empty line repeats it. Jobs print their
 failure reason when they die — debugging a module happens from the same

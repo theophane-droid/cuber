@@ -145,14 +145,14 @@ When a host program imports foreign modules, compile both sides in separate
 namespaces:
 
 ```bash
-# host / agent: pids 300+, helpers 65000+, global slots 128+
+# host / agent: proc ids 300+, helpers 65000+, global slots 128+
 python3 tools/taramis_lang.py host.tlg -o host.bc --globals-base 128
 
-# dynamically imported jobs: pids 3000+, helpers 6000+, global slots 0-127
-python3 tools/taramis_lang.py job.tlg -o job.bc --pid-base 3000 --helper-base 6000
+# dynamically imported jobs: proc ids 3000+, helpers 6000+, global slots 0-127
+python3 tools/taramis_lang.py job.tlg -o job.bc --proc-id-base 3000 --helper-base 6000
 ```
 
-Unload imported modules with `host("PROC_CLEAR", min_pid, max_pid)` — the
+Unload imported modules with `host("PROC_CLEAR", min_proc_id, max_proc_id)` — the
 reference agent clears 3000-64999 after every job.
 
 ## Custom `mbc` that runs with no arguments (embedded payload)

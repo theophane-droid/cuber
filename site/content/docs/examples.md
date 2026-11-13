@@ -17,7 +17,7 @@ standalone or under the management server. List and usage in
 | `file_write` | write arguments as a text file |
 | `net_probe` | TCP connect probe |
 | `exec_capture` | run a program, capture stdout |
-| `native_pid` | native PID via dynamic FFI (cross-platform) |
+| `native_os_pid` | native OS PID via dynamic FFI (cross-platform) |
 
 ## examples/ — language and VM feature tours
 

@@ -54,12 +54,12 @@ arguments are forwarded to the running module and are readable through
 `ARGC` / `ARGV` / `ARGV_INT` (or the MBC1 `args.*` pseudo-module).
 
 When a `.tlg`/`.mbc1` path is given, the server compiles it on the fly
-**into the job namespace** (`--pid-base 3000 --helper-base 6000`, globals
+**into the job namespace** (`--proc-id-base 3000 --helper-base 6000`, globals
 base 0), so imported modules are isolated from the agent's own procedure
 and global slots (see `docs/agent.md`, `docs/system_procs.md`).
 
 When you send a pre-compiled `.bc`, compile it with the same flags or with
-the `wrappers/build.sh` script; the "Gotcha" is pid collisions with the
+the `wrappers/build.sh` script; the "Gotcha" is proc id collisions with the
 agent (documented in `system_procs.md`).
 
 Every job prints a one-line header (`[job 3] sysinfo /etc ...`) and the
@@ -85,9 +85,51 @@ plain MBC1 sources with `__PLACEHOLDER__` tokens (e.g. `__PATH__`,
 | `upload <local> <remote>` | send a local file to the agent |
 | `download <remote> <local>` | fetch a file from the agent (via `__BINHEX__` framing) |
 | `fs on [root]` / `fs off` | toggle agent filesystem policy at runtime (sets a policy `FSRT` jail when a root is given) |
+| `cat <path>` | dump a whole file from the agent |
+| `grep <pattern> <path>` | remote file grep (agent-side `RE_MATCH`, zero fork) |
+| `id` | agent user identity (uid/gid on Linux, `GetUserNameW` on Windows) |
+| `uptime` | uptime and load average (/proc on Linux, `GetTickCount64` on Windows) |
+| `netstat` | TCP table (/proc on Linux, `GetExtendedTcpTable` on Windows) |
+| `modules` | loaded shared libraries of the agent process |
 
 Paths may be quoted; both `upload` and `download` parse their arguments
 with shell-like rules.
+
+## Directory / DNS recon builtins (purple)
+
+Three more templates do directory and DNS reconnaissance with the same
+zero-process discipline: the agent never forks, it only opens sockets and
+reads APIs/config files, so EDR process-tree telemetry sees nothing.
+
+| command | effect |
+|---|---|
+| `dns <name> [a\|srv] [server]` | raw UDP DNS query via FFI (A or SRV). The nameserver comes from the OS config unless given. |
+| `ad [what] [arg]` | Active Directory recon: `dc` (DsGetDcName), `users`/`groups`/`localgroups`/`shares`/`sessions` (NetApi32), `user <name>`. On Linux: the host's own join inventory (kerberos realm, KDCs, sssd, samba) from plain files. |
+| `ldap <base> [<filter>] [host=<h:port>] [bind=<dn>] [pass=<pw>]` | free LDAP search via raw libldap FFI. Anonymous when no bind is given. |
+
+Typical purple exercise against a domain:
+
+```
+dns _ldap._tcp.dc._msdcs.corp.local srv  # locate the DCs
+dns _kerberos._tcp.corp.local srv                                  # KDC service records
+ad dc corp.local                                                    # DC + forest + sites
+ad users dc01.corp.local                                            # domain account names
+ad sessions                                                         # who is connected right now
+ldap ou=people,dc=corp,dc=local "(objectClass=inetOrgPerson)" \
+    host=dc01.corp.local bind=user@corp pass=...                   # directory sweep
+```
+
+An OpenLDAP test server (for exercising `ldap` without a domain) can be
+stood up with docker:
+
+```
+docker run -d --name mbc-ldap -p 3890:389 \
+  --env LDAP_DOMAIN="corp.purple" --env LDAP_ADMIN_PASSWORD="admin123" osixia/openldap
+```
+
+`ldap dc=corp,dc=purple host=127.0.0.1:3890 bind=cn=admin,dc=corp,dc=purple pass=admin123`
+then lists the seeded tree. The e2e test suite detects this server and
+checks the builtin against it.
 
 ## Autocomplete
 

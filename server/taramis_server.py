@@ -980,6 +980,136 @@ Print the lines of a remote file matching a POSIX regex. Zero fork
         print(f"{C.DIM}[job {jid}] grep {pattern} {path}{C.RESET}")
         self.do_fg(str(jid))
 
+    # ---- network / directory recon builtins (templates in builtins/) ---
+
+    def complete_dns(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
+        return [t for t in ("a", "srv") if t.startswith(text)]
+
+    def do_dns(self, arg: str) -> None:
+        """dns <name> [a|srv] [server]
+
+Resolve a name from the agent WITHOUT nslookup/dig/getent/Resolve-DnsName:
+a raw UDP DNS query (A or SRV) via FFI on the agent's own socket. The
+nameserver comes from the OS configuration unless [server] is given.
+SRV records are the AD recon primitive (_ldap._tcp.dc._msdcs.<domain>)."""
+        a = self._require_agent()
+        if not a:
+            return
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            print(f"parse error: {e}")
+            return
+        if not parts:
+            print("usage: dns <name> [a|srv] [server]")
+            return
+        name = parts[0]
+        rtype = "a"
+        server = ""
+        if len(parts) > 1:
+            if parts[1] in ("a", "srv"):
+                rtype = parts[1]
+                if len(parts) > 2:
+                    server = parts[2]
+            else:
+                server = parts[1]
+        bc = _compile_template(self._tpl(a, "dns"),
+                               __NAME__=name, __TYPE__=rtype, __SERVER__=server)
+        label = f"dns {name} {rtype}".strip() + (f" {server}" if server else "")
+        jid = a.enqueue_bc(bc, label)
+        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
+        self.do_fg(str(jid))
+
+    def complete_ad(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
+        return [t for t in ("dc", "users", "groups", "localgroups",
+                            "shares", "sessions", "user")
+                if t.startswith(text)]
+
+    def do_ad(self, arg: str) -> None:
+        """ad [dc|users|groups|localgroups|shares|sessions|user] [arg]
+
+Active Directory recon from the agent, WITHOUT net.exe/nltest/wmic/
+PowerShell - raw NetApi32 / directory-configuration reads only:
+  dc                       locate the domain controller (DsGetDcName)
+  users [dc|server]        account names (domain SAM via a DC, else local)
+  groups [dc|server]       domain global groups
+  localgroups [server]     local groups of the host
+  shares [server]          shared resources
+  sessions [server]        WHO is connected right now (prime telemetry)
+  user <name>              one account's details
+On Linux the command reports the host's own domain-join configuration
+(kerberos realm, KDCs, sssd domains, samba workgroup) from plain files."""
+        a = self._require_agent()
+        if not a:
+            return
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            print(f"parse error: {e}")
+            return
+        what = parts[0] if parts else "dc"
+        who = parts[1] if len(parts) > 1 else ""
+        bc = _compile_template(self._tpl(a, "ad"), __WHAT__=what, __ARG__=who)
+        label = f"ad {what}".strip() + (f" {who}" if who else "")
+        jid = a.enqueue_bc(bc, label)
+        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_ldap(self, arg: str) -> None:
+        """ldap <base> [<filter>] [host=<host:port>] [bind=<dn>] [pass=<pw>]
+
+Free LDAP search from the agent WITHOUT ldapsearch/python-ldap: the agent
+talks to the directory through raw libldap FFI (zero fork). Anonymous when
+no bind credentials are given; host defaults to 127.0.0.1:389. Filters
+may contain spaces if quoted:
+  ldap dc=corp,dc=purple
+  ldap ou=people,dc=corp "(objectClass=inetOrgPerson)" bind=cn=admin,dc=corp,dc=purple pass=secret
+Purple use: sweep the directory with sampled/stolen credentials from a
+legit user session - no child process for the EDR to watch."""
+        a = self._require_agent()
+        if not a:
+            return
+        if a.platform not in ("linux",):
+            print("ldap: linux builtin for now (wldap32 twin pending)")
+            return
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            print(f"parse error: {e}")
+            return
+        base = ""
+        filt_tokens: List[str] = []
+        host = "127.0.0.1"
+        port = "389"
+        bind = ""
+        pw = ""
+        for tok in parts:
+            if tok.startswith("host="):
+                hv = tok[5:]
+                if ":" in hv:
+                    host, _, port = hv.rpartition(":")
+                else:
+                    host = hv
+            elif tok.startswith("bind="):
+                bind = tok[5:]
+            elif tok.startswith("pass="):
+                pw = tok[5:]
+            elif not base:
+                base = tok
+            else:
+                filt_tokens.append(tok)
+        if not base:
+            print("usage: ldap <base> [<filter>] [host=<h:port>] [bind=<dn>] [pass=<pw>]")
+            return
+        bc = _compile_template(self._tpl(a, "ldap"),
+                               __HOST__=host, __PORT__=port, __BASE__=base,
+                               __FILTER__=" ".join(filt_tokens),
+                               __BIND__=bind, __PASS__=pw)
+        label = f"ldap {base}" + (f" {' '.join(filt_tokens)}" if filt_tokens else "")
+        jid = a.enqueue_bc(bc, label)
+        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
+        self.do_fg(str(jid))
+
     def do_modules(self, arg: str) -> None:
         """modules
 

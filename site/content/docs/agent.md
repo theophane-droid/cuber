@@ -40,7 +40,7 @@ The agent transmits `DONE` even when the job errors out (it uses the
 non-raising `calltry` builtin), so the operator console never hangs on a
 failed job.
 
-## Agent-side conventions (pids, globals)
+## Agent-side conventions (proc ids, globals)
 
 The agent relies on the namespace rules from `system_procs.md`:
 
@@ -49,11 +49,11 @@ The agent relies on the namespace rules from `system_procs.md`:
 | PROC 2 | print hook — forwards job output to the server as `OUT` lines |
 | PROC 101 | one poll cycle |
 | PROC 250 | import target for job modules |
-| pids 300+ | the agent's own functions (`--pid-base 300`, the compiler default) |
+| proc ids 300+ | the agent's own functions (`--proc-id-base 300`, the compiler default) |
 | globals 128+ | the agent's own global slots (`--globals-base 128`) |
 
-Job modules compiled by the server use pids 3000+ / helpers 6000+ and global
-slots 0-127, and the agent clears pids 3000-64999 with `PROC_CLEAR` after
+Job modules compiled by the server use proc ids 3000+ / helpers 6000+ and global
+slots 0-127, and the agent clears proc ids 3000-64999 with `PROC_CLEAR` after
 every job. The result: **jobs can never collide with, or crash, the agent** —
 even a job that raises, halts, or fault-keeps running.
 
@@ -84,7 +84,7 @@ loop forever:
   for each line:
     NOOP            -> ignore
     JOB <hex>...    -> ARGS_SET_HEX (set runtime argv for the next job)
-    <bc hex>        -> PROC_IMPORT to pid 250
+    <bc hex>        -> PROC_IMPORT to proc id 250
                        calltry(250)            # never raises
                        PROC_CLEAR 3000..64999  # unload the job
                        ARGS_SET_HEX 0          # wipe job args
@@ -95,11 +95,14 @@ loop forever:
 ## Server-side agent builtins
 
 The console's convenience commands (`pwd`, `cd`, `ls`, `upload`, `download`,
-`fs on|off`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
-on the fly into jobs with the same job namespace (pids 3000+). They use the
+`fs on|off`, `cat`, `grep`, `id`, `uptime`, `netstat`, `modules`, `dns`,
+`ad`, `ldap`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
+on the fly into jobs with the same job namespace (proc ids 3000+). They use the
 plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
-`config.set`). Adding a new operator builtin means adding one `.tlg` file
-per platform and one CLI method in `server/taramis_server.py`.
+`config.set`) and, for the recon builtins, the FFI layer (`netapi32`,
+`libldap`, libc sockets) - still zero fork. Adding a new operator builtin
+means adding one `.tlg` file per platform and one CLI method in
+`server/taramis_server.py`; nothing changes in the agent or the engine.
 
 ## Download framing
 

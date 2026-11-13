@@ -63,9 +63,9 @@ after the opcode.
 | CFG_SET/GET/DEL/HAS | 0x1C-0x1F | 0 | typed config store |
 | TYPE | 0x20 | 0 | push type tag of top |
 | ISTYPE | 0x21 | 0 | pop (expected,value) -> bool |
-| PROCSET | 0x22 | 7 | `u16 pid`, `u8 argc`, `u32 addr` |
-| PROCDEL | 0x23 | 2 | `u16 pid` |
-| CALLP | 0x24 | 3 | `u16 pid`, `u8 argc` |
+| PROCSET | 0x22 | 7 | `u16 proc id`, `u8 argc`, `u32 addr` |
+| PROCDEL | 0x23 | 2 | `u16 proc id` |
+| CALLP | 0x24 | 3 | `u16 proc id`, `u8 argc` |
 | RET | 0x25 | 0 | return from procedure (value under args) |
 | ARG | 0x26 | 1 | push `u8`-th argument of current frame |
 | SWAP | 0x27 | 0 | swap top two |

@@ -1,0 +1,209 @@
+# Builtin: ldap <base> [filter] [binddn pass] - LDAP search WITHOUT spawning
+# a single system command (no ldapsearch, no python-ldap, no library calls
+# via subprocess): a raw libldap FFI client.
+#   Platform: Linux.lic via FFI (ldap_initialize / ldap_simple_bind_s /
+#   ldap_search_ext_s / ldap_get_values_len ...), API-allocated buffers
+#   copied back with memcpy, zero fork.
+#   (Windows is served by wldap32; W intensive twin TODO)
+# Output: LDIF-ish - one "dn: ..." line per entry then "  attr: value"
+# lines. Anonymous when no bind credentials are given.
+# Purple use: recon of an AD-like directory (or a dev OpenLDAP):
+#   ldap dc=corp,dc=purple "" cn=admin,dc=corp,dc=purple admin123
+#   ldap ou=people,dc=corp,dc=purple "(objectClass=inetOrgPerson)"
+# Sampling real stolen credentials against the directory from a owned
+# host generates NO child process for the EDR to see.
+# Placeholders: __HOST__ __PORT__ __BASE__ __FILTER__ __BIND__ __PASS__
+
+LH = "__HOST__"
+LP = "__PORT__"
+LB = "__BASE__"
+LF = "__FILTER__"
+LW = "__BIND__"
+LPW = "__PASS__"
+
+# runtime-resolved libldap symbol handles (globals - mbc1 has no locals)
+li_lib = ""
+li_init = -1
+li_opt = -1
+li_bind = -1
+li_srch = -1
+li_cnt = -1
+li_fent = -1
+li_nent = -1
+li_gdn = -1
+li_fattr = -1
+li_nattr = -1
+li_gvals = -1
+li_vfree = -1
+li_mfree = -1
+li_bfree = -1
+li_msgfree = -1
+li_unbind = -1
+li_err2s = -1
+li_memcpy = -1
+
+
+def _ld_fn(fd_sym):
+    # resolve a symbol in the libldap found at startup (li_lib)
+    return ffi.import_(li_lib, fd_sym)
+
+
+def _ld_rmem(rm_addr, rm_n):
+    # copy rm_n bytes from an API-ALLOCATED address (not a VM handle) via
+    # glibc memcpy - the Linux twin of the ReadProcessMemory bridge
+    rm_buf = mem.new(rm_n)
+    rm_rc = ffi.call(li_memcpy, mem.ptr(rm_buf), rm_addr, rm_n)
+    if rm_rc == 0:
+        return bytes.new(0)
+    return mem.read(rm_buf, 0, rm_n)
+
+
+def _ld_astr(as_addr):
+    # NUL-terminated string at an API address -> str
+    as_b = _ld_rmem(as_addr, 512)
+    as_o = bytes.new(0)
+    as_i = 0
+    while as_i < bytes.len(as_b):
+        as_c = bytes.get_le(as_b, as_i, 1)
+        if as_c == 0:
+            return enc.utf8_to_str(as_o)
+        as_o = bytes.append_le(as_o, 1, as_c)
+        as_i = as_i + 1
+    return enc.utf8_to_str(as_o)
+
+
+def _ld_probe():
+    # find a loadable libldap under one of the usual sonames
+    li_lib = "libldap.so"
+    li_init = ffi.import_(li_lib, "ldap_initialize")
+    if li_init < 0:
+        li_lib = "libldap-2.5.so.0"
+        li_init = ffi.import_(li_lib, "ldap_initialize")
+    if li_init < 0:
+        li_lib = "libldap-2.4.so.2"
+        li_init = ffi.import_(li_lib, "ldap_initialize")
+    if li_init < 0:
+        li_lib = "libldap.so.2"
+        li_init = ffi.import_(li_lib, "ldap_initialize")
+    return li_init
+
+
+def main():
+    config.set("POLY", "FFI", 1)
+    if LB == "":
+        print("ldap: no base DN given")
+        return 0
+    if _ld_probe() < 0:
+        print("ldap: no loadable libldap on this host")
+        return 0
+    mi_mc = ffi.import_("libc.so.6", "memcpy")
+    if mi_mc < 0:
+        print("ldap: libc memcpy not resolvable")
+        return 0
+    li_memcpy = mi_mc
+    # resolve the rest of the API
+    li_opt = _ld_fn("ldap_set_option")
+    li_bind = _ld_fn("ldap_simple_bind_s")
+    li_srch = _ld_fn("ldap_search_s")
+    li_cnt = _ld_fn("ldap_count_entries")
+    li_fent = _ld_fn("ldap_first_entry")
+    li_nent = _ld_fn("ldap_next_entry")
+    li_gdn = _ld_fn("ldap_get_dn")
+    li_fattr = _ld_fn("ldap_first_attribute")
+    li_nattr = _ld_fn("ldap_next_attribute")
+    li_gvals = _ld_fn("ldap_get_values_len")
+    li_vfree = _ld_fn("ldap_value_free_len")
+    li_mfree = _ld_fn("ldap_memfree")
+    li_bfree = _ld_fn("ber_free")
+    li_msgfree = _ld_fn("ldap_msgfree")
+    li_unbind = _ld_fn("ldap_unbind_ext_s")
+    li_err2s = _ld_fn("ldap_err2string")
+
+    # connect: ldap://host:port
+    mi_url = "ldap://" + LH + ":" + LP
+    mi_ldb = mem.new(8)
+    mi_rc = ffi.call(li_init, mem.ptr(mi_ldb), host("STR_TO_CSTRZ", mi_url))
+    if mi_rc != 0:
+        print("ldap: ldap_initialize rc=" + str(mi_rc))
+        return 0
+    mi_ld = mem.get_le(mi_ldb, 0, 8)
+
+    # LDAP_OPT_PROTOCOL_VERSION (0x11) = 3
+    mi_pv = mem.new(8)
+    mem.set_le(mi_pv, 0, 8, 3)
+    mi_rc = ffi.call(li_opt, mi_ld, 17, mem.ptr(mi_pv))
+
+    # bind (anonymous when no credentials given)
+    if LW != "":
+        mi_rc = ffi.call(li_bind, mi_ld, host("STR_TO_CSTRZ", LW),
+                         host("STR_TO_CSTRZ", LPW))
+    else:
+        mi_rc = ffi.call(li_bind, mi_ld, 0, 0)
+    if mi_rc != 0:
+        print("ldap: bind rc=" + str(mi_rc) + " " + _ld_astr(ffi.call(li_err2s, mi_rc)))
+        mi_rc = ffi.call(li_unbind, mi_ld, 0, 0)
+        return 0
+
+    # search (scope sub=2, all attributes, no client limit)
+    if LF == "":
+        af_filt = host("STR_TO_CSTRZ", "(objectClass=*)")
+    else:
+        af_filt = host("STR_TO_CSTRZ", LF)
+    mi_res = mem.new(8)
+    # NOTE: ffi.call marshals at most 10 arguments, hence the legacy
+    # ldap_search_s (7 args: base, scope, filter, attrs NULL = all,
+    # attrsonly 0, res out) instead of ldap_search_ext_s (11 args)
+    mi_rc = ffi.call(li_srch, mi_ld, host("STR_TO_CSTRZ", LB), 2, af_filt,
+                     0, 0, mem.ptr(mi_res))
+    if mi_rc != 0:
+        print("ldap: search rc=" + str(mi_rc) + " " + _ld_astr(ffi.call(li_err2s, mi_rc)))
+        mi_rc = ffi.call(li_unbind, mi_ld, 0, 0)
+        return 0
+    mi_res = mem.get_le(mi_res, 0, 8)
+    mi_n = ffi.call(li_cnt, mi_ld, mi_res)
+    print("entries: " + str(mi_n))
+
+    mi_ent = ffi.call(li_fent, mi_ld, mi_res)
+    while mi_ent != 0:
+        mi_dn = ffi.call(li_gdn, mi_ld, mi_ent)
+        print("dn: " + _ld_astr(mi_dn))
+        mi_rc = ffi.call(li_mfree, mi_dn)
+        # attributes of this entry
+        mi_ber = mem.new(8)
+        mi_attr = ffi.call(li_fattr, mi_ld, mi_ent, mem.ptr(mi_ber))
+        while mi_attr != 0:
+            at_name = _ld_astr(mi_attr)
+            at_vals = ffi.call(li_gvals, mi_ld, mi_ent, mi_attr)
+            if at_vals != 0:
+                at_i = 0
+                at_more = 1
+                while at_more == 1:
+                    at_ptr = bytes.get_le(_ld_rmem(at_vals + 8 * at_i, 8), 0, 8)
+                    if at_ptr == 0:
+                        at_more = 0
+                    else:
+                        # struct berval { ber_len_t bv_len; char* bv_val }:
+                        # LENGTH first, POINTER second
+                        at_len = bytes.get_le(_ld_rmem(at_ptr, 8), 0, 8)
+                        if at_len < 0:
+                            at_len = 0
+                        if at_len > 512:
+                            at_len = 512
+                        at_data = _ld_rmem(bytes.get_le(_ld_rmem(at_ptr + 8, 8), 0, 8), at_len)
+                        if bytes.len(at_data) > 0:
+                            print("  " + at_name + ": " + enc.utf8_to_str(at_data))
+                        at_i = at_i + 1
+                        if at_i > 128:
+                            at_more = 0
+                mi_rc = ffi.call(li_vfree, at_vals)
+            mi_rc = ffi.call(li_mfree, mi_attr)
+            mi_attr = ffi.call(li_nattr, mi_ld, mi_ent, mem.get_le(mi_ber, 0, 8))
+        mi_rc = ffi.call(li_bfree, mem.get_le(mi_ber, 0, 8), 0)
+        mi_ent = ffi.call(li_nent, mi_ld, mi_ent)
+
+    mi_rc = ffi.call(li_msgfree, mi_res)
+    mi_rc = ffi.call(li_unbind, mi_ld, 0, 0)
+    return 0
+
+
+main()

@@ -122,7 +122,7 @@ Supported methods:
 
 See `docs/security_policy.md` for the built-in policy keys.
 
-### `callp(pid, *args)` / `calltry(pid, *args)`
+### `callp(proc id, *args)` / `calltry(proc id, *args)`
 
 Compile a direct VM procedure call (`CALLP`) with a **fixed** procedure id.
 
@@ -130,7 +130,7 @@ This is mainly for **dynamic procedure import** (`PROC_IMPORT`), where you impor
 bytecode into a well-known slot id and then call it.
 
 Rules:
-- `pid` must be an **integer literal** in V1.
+- `proc id` must be an **integer literal** in V1.
 - `callp` **raises** the procedure status when it is nonzero (`errors.md`).
 - `calltry` never raises: it drops the status and returns the result value
   (nil when the call failed). Use it for supervision code that must keep
@@ -198,7 +198,7 @@ arguments sent with `runbc`/`bgbc`.
 
 ### `fs.*` — filesystem (policy: allow_fs)
 
-- `fs.read(path)` -> bytes
+- `fs.read(path, soft=0)` -> bytes (soft: unreadable/missing file returns empty bytes instead of failing the job)
 - `fs.write(path, data)` -> written count
 - `fs.create(path)`, `fs.exists(path)`, `fs.list(path)` -> string listing
 
@@ -216,9 +216,9 @@ arguments sent with `runbc`/`bgbc`.
 
 ### `proc.*` — dynamic procedure import
 
-- `proc.import(pid, argc, payload_bytes_or_string)`
-- `proc.import_file(pid, argc, path)`
-- `proc.import_http(pid, argc, url)` *(requires network enabled at runner level)*
+- `proc.import(proc id, argc, payload_bytes_or_string)`
+- `proc.import_file(proc id, argc, path)`
+- `proc.import_http(proc id, argc, url)` *(requires network enabled at runner level)*
 
 ### `vm.*` — checkpoints (rollback safety)
 

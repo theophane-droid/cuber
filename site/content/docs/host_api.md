@@ -133,8 +133,8 @@ If `fs_root` is set, paths are restricted to that subtree.
 - `PROC_IMPORT (51)` — imports bytecode from bytes/string into a procedure slot.
   - Args: `proc_id:int, argc:int, payload:bytes|string`
   - Returns: pushes `err:int` (0 on success)
-- `PROC_CLEAR (56)` — `(min_pid:int, max_pid:int) -> removed:int`
-  - Deletes all registered procedures with pid in `[min, max]` and frees the
+- `PROC_CLEAR (56)` — `(min_proc_id:int, max_proc_id:int) -> removed:int`
+  - Deletes all registered procedures with proc id in `[min, max]` and frees the
     bytecodes owned by them. Long-running hosts (the management agent) use it
     to unload job modules; see `system_procs.md` for the standard ranges.
 
@@ -237,7 +237,7 @@ This is a **minimal**, dependency-free FFI meant for **benign plugin/scripting**
 Runtime gate:
 
 - FFI is disabled by default.
-- Enable it with `BCVM_ALLOW_FFI=1` in the environment or at runtime with
+- FFI is enabled by default; it can be disabled with `BCVM_ALLOW_FFI=0` in the environment, or re-enabled at runtime with
   `CFG_SET("POLY","FFI",1)`.
 
 **Every native call runs under the fault guard** (`sys_ffi_call_guarded()`):

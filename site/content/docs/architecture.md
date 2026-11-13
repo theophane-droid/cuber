@@ -72,20 +72,20 @@ Two independent mechanisms keep the process alive:
 
 ## Procedure model
 
-Procedures are identified by a 16-bit numeric pid, stored in a hashed table
+Procedures are identified by a 16-bit numeric proc id, stored in a hashed table
 (`BCVM_MAX_PROC` slots). A proc entry can point at an address in the initial
 bytecode or be bound to an imported module:
 
-- `PROCSET pid argc addr` registers/overwrites a proc; the VM warns when
-  writing pids in the reserved system range (0-99).
-- `CALLP pid argc` pushes a frame, saves the caller's bytecode binding and
+- `PROCSET proc id argc addr` registers/overwrites a proc; the VM warns when
+  writing proc ids in the reserved system range (0-99).
+- `CALLP proc id argc` pushes a frame, saves the caller's bytecode binding and
   resumes after the operands on `RET`/`HALT`-in-frame.
 - `HASH`-addressed writes mean duplicate registrations overwrite in place;
   module imports (`vm_proc_import`, `PROC_IMPORT` hostcall) bind the whole
   imported module as one owned bytecode (freed when the proc is deleted,
   replaced, or the VM is destroyed).
 
-**PID namespaces** (enforced by convention through the compiler, see
+**proc-id namespaces** (enforced by convention through the compiler, see
 `system_procs.md`): system 0-99, management-agent 100-299, host-program
 300-2999 (mbc1 auto-assignment base), dynamically imported job modules
 3000-64999 (cleared with `PROC_CLEAR`), compiler helpers 6000+ (job modules)

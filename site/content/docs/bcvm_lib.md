@@ -43,14 +43,14 @@ from `const char* bcvm_errstr(int err)`.
 ### Dynamic procedures (module imports)
 
 - `int vm_proc_import(VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);`
-  — registers/overwrites a proc (pid `id`) bound to an owned bytecode module.
+  — registers/overwrites a proc (proc id `id`) bound to an owned bytecode module.
 - `int bcvm_proc_clear(VM* vm, uint16_t min_id, uint16_t max_id);`
   — deletes every registered proc in `[min_id, max_id]`, freeing module-owned
   bytecodes; returns the number of removed entries.
 
 Procedures and globals are shared between the main bytecode and imported
 modules — plan namespaces accordingly (see `system_procs.md`; the MBC1
-compiler implements the convention with `--pid-base` / `--globals-base`).
+compiler implements the convention with `--proc-id-base` / `--globals-base`).
 
 ### Host / Policy
 

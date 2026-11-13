@@ -265,6 +265,49 @@ def main() -> int:
                 print("[e2e] modules ok")
 
         if not failures:
+            # Directory / DNS builtins: dns (raw UDP query), ad (linux
+            # domain-join inventory), ldap (only if a local OpenLDAP test
+            # server answers on 3890).
+            out = run_job("dns example.com a", 6.0)
+            if "job failed" in out:
+                failures.append(f"dns builtin: {out[:120]!r}")
+            elif "dns:" not in out and "answers:" not in out:
+                failures.append(f"dns builtin: no report: {out[:120]!r}")
+            else:
+                print("[e2e] dns ok")
+
+            out = run_job("ad", 6.0)
+            if "job failed" in out:
+                failures.append(f"ad builtin: {out[:120]!r}")
+            elif "ad (linux)" not in out:
+                failures.append(f"ad builtin: unexpected output: {out[:120]!r}")
+            else:
+                print("[e2e] ad (linux inventory) ok")
+
+            ldap_up = False
+            try:
+                probe = socket.socket()
+                probe.settimeout(1.0)
+                probe.connect(("127.0.0.1", 3890))
+                ldap_up = True
+            except OSError:
+                pass
+            finally:
+                probe.close()
+            if ldap_up:
+                out = run_job(
+                    "ldap dc=corp,dc=purple host=127.0.0.1:3890 "
+                    "bind=cn=admin,dc=corp,dc=purple pass=admin123", 8.0)
+                if "job failed" in out:
+                    failures.append(f"ldap builtin: {out[:120]!r}")
+                elif "dn: dc=corp,dc=purple" not in out:
+                    failures.append(f"ldap builtin: no tree: {out[:120]!r}")
+                else:
+                    print("[e2e] ldap ok (openldap test server on 3890)")
+            else:
+                print("[e2e] ldap skipped (no test LDAP on 127.0.0.1:3890)")
+
+        if not failures:
             # A crashing job must not kill the agent nor block the console:
             # the agent reports the error line and still sends DONE.
             fail_src = tmp / "failjob.mbc1"

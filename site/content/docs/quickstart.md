@@ -24,11 +24,12 @@ feature flags are described in `build_and_linking.md`; none are needed here.
 Arguably more interesting, a program that talks to the host:
 
 ```sh
-BCVM_ALLOW_FS=1 ./build/mbc examples/file_io.bc
+./build/mbc examples/file_io.bc
 ```
 
-Note `BCVM_ALLOW_FS=1`: host features are **deny-by-default** (see
-`security_policy.md`).
+Host features are on by default; `BCVM_ALLOW_FS=0` can re-disable them
+(see `security_policy.md`). The `BCVM_ALLOW_FS=1` prefixes are kept for
+compatibility with restricted hosts.
 
 ## 3. Write MBC1 (the fast way)
 
@@ -91,7 +92,7 @@ Back in the console:
 taramis> agents
 1: 127.0.0.1:54321  platform=linux  jobs=0
 taramis> use 1
-taramis(agent:1)> runbc wrappers/native_pid.bc
+taramis(agent:1)> runbc wrappers/native_os_pid.bc
 taramis(agent:1)> runbc wrappers/fs_list.bc /etc
 taramis(agent:1)> download /etc/hostname ./hostname.txt
 ```

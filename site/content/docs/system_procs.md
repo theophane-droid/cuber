@@ -1,11 +1,11 @@
 ---
-title: "System procedures and PID namespaces"
+title: "System procedures and proc-ID namespaces"
 ---
 
 
-Procedure IDs (pids) are a flat 16-bit space shared by every module in a
+Procedure IDs (proc ids) are a flat 16-bit space shared by every module in a
 running VM. BCVM reserves ranges and the MBC1 compiler enforces the
-namespace by relocating auto-assigned ids (see `--pid-base`).
+namespace by relocating auto-assigned ids (see `--proc-id-base`).
 
 ## Standard ranges
 
@@ -13,8 +13,8 @@ namespace by relocating auto-assigned ids (see `--pid-base`).
 |---|---|---|
 | 0-99 | system | PROCSET warns when writing this range |
 | 100-299 | management agent | the agent's poller and import slots |
-| 300-2999 | host/base program functions | mbc1 default `--pid-base 300` |
-| 3000-64999 | dynamically imported job modules | server compiles `.tlg` jobs with `--pid-base 3000` |
+| 300-2999 | host/base program functions | mbc1 default `--proc-id-base 300` |
+| 3000-64999 | dynamically imported job modules | server compiles `.tlg` jobs with `--proc-id-base 3000` |
 | 30000-64999 | user-explicit `proc_NNN` ids | free for hand-named procedures |
 | 6000-64999 (helpers) | job-module compiler helpers | `--helper-base 6000` for jobs |
 | 65000+ (helpers) | host-program compiler helpers | default base |
@@ -55,13 +55,13 @@ the runtime.
 
 `agents/taramis_agent.tlg` uses:
 
-| pid | role |
+| proc id | role |
 |---|---|
 | 2 | print hook (streams output to the operator) |
 | 101 | one poll cycle (connect/HELLO/POLL/parse/run/DONE/unload) |
 | 250 | imported job module entry |
-| 300+ | the agent's own helper functions (`--pid-base 300` default) |
+| 300+ | the agent's own helper functions (`--proc-id-base 300` default) |
 
-Job modules compiled by the management server use `--pid-base 3000` and
+Job modules compiled by the management server use `--proc-id-base 3000` and
 `--helper-base 6000` (and globals slots 0-127) so they can never collide
 with the agent's own procedures or globals.

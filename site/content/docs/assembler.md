@@ -72,8 +72,8 @@ source of truth for all tools.
 
 ## Procedures
 
-- `PROCSET <pid> <argc> <label>` — register a procedure
-- `CALLP <pid> <argc>` — call it
+- `PROCSET <proc id> <argc> <label>` — register a procedure
+- `CALLP <proc id> <argc>` — call it
 - `ARG <index>` — read an argument of the current frame
 - `RET` — return (the value under the argument area is the result)
 
@@ -100,5 +100,5 @@ management server) should:
 - **Program**: executed by the runner, ends with `HALT`.
 - **Module**: imported as a proc (id chosen by the importer), runs from
   offset 0, must `RET` instead of `HALT`; helpers and functions inside use
-  pids from the import namespace (3000+ for management-server jobs), globals
+  proc ids from the import namespace (3000+ for management-server jobs), globals
   in slots 0-127.

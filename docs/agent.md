@@ -92,11 +92,14 @@ loop forever:
 ## Server-side agent builtins
 
 The console's convenience commands (`pwd`, `cd`, `ls`, `upload`, `download`,
-`fs on|off`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
+`fs on|off`, `cat`, `grep`, `id`, `uptime`, `netstat`, `modules`, `dns`,
+`ad`, `ldap`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
 on the fly into jobs with the same job namespace (proc ids 3000+). They use the
 plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
-`config.set`). Adding a new operator builtin means adding one `.tlg` file
-per platform and one CLI method in `server/taramis_server.py`.
+`config.set`) and, for the recon builtins, the FFI layer (`netapi32`,
+`libldap`, libc sockets) - still zero fork. Adding a new operator builtin
+means adding one `.tlg` file per platform and one CLI method in
+`server/taramis_server.py`; nothing changes in the agent or the engine.
 
 ## Download framing
 
