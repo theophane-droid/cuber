@@ -100,6 +100,10 @@ int net_listen(const char* host, const char* port, int backlog, sock_t* out_list
     freeaddrinfo(res);
     if (s == INVALID_SOCKET) return -1;
     if (listen(s, backlog) != 0){ closesocket(s); return -1; }
+    /* non-blocking listener: accept() returns immediately (WSAEWOULDBLOCK)
+       when no client is pending; accepted sockets stay blocking */
+    u_long nb = 1;
+    ioctlsocket(s, FIONBIO, &nb);
     *out_listener = s;
     return 0;
 }
@@ -108,6 +112,17 @@ int net_accept(sock_t listener, sock_t* out_client){
     if (c == INVALID_SOCKET) return -1;
     *out_client = c;
     return 0;
+}
+int net_poll_readable(sock_t s, int timeout_ms){
+    fd_set rfds;
+    FD_ZERO(&rfds);
+    FD_SET(s, &rfds);
+    struct timeval tv;
+    tv.tv_sec = timeout_ms / 1000;
+    tv.tv_usec = (long)(timeout_ms % 1000) * 1000L;
+    int rc = select(0, &rfds, NULL, NULL, timeout_ms > 0 ? &tv : NULL);
+    if (rc <= 0) return 0;
+    return 1;
 }
 int64_t platform_time_ms(void){
     return (int64_t)GetTickCount64();

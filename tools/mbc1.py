@@ -162,6 +162,9 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "send": ("NET_SEND_TRY", (2,)),       # (sock, data) -> sent or -1
         "recv": ("NET_RECV_TRY", (2,)),        # (sock, maxlen) -> data or ""
         "close": ("NET_CLOSE", (1,)),          # (sock)
+        "poll": ("NET_POLL", (2,)),            # (sock, timeout_ms) -> 1/0
+        "accept": ("NET_ACCEPT", (1,)),        # (listener) -> sock or -1
+        "listen": ("NET_LISTEN", (2,)),        # (host, port) -> listener
     },
     "process": {
         # Both gated by the PROCESS policy (BCVM_ALLOW_PROCESS=1 / -p).

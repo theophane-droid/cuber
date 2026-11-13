@@ -14,6 +14,8 @@
 #include <stdio.h>
 #include <signal.h>
 #include <setjmp.h>
+#include <fcntl.h>
+#include <poll.h>
 
 extern char **environ;
 
@@ -86,6 +88,10 @@ int net_listen(const char* host, const char* port, int backlog, sock_t* out_list
     freeaddrinfo(res);
     if (sfd == -1) return -1;
     if (listen(sfd, backlog) != 0){ close(sfd); return -1; }
+    /* non-blocking listener: accept() returns immediately (EWOULDBLOCK)
+       when no client is pending; accepted sockets stay blocking */
+    int fl = fcntl(sfd, F_GETFL, 0);
+    fcntl(sfd, F_SETFL, fl | O_NONBLOCK);
     *out_listener = sfd;
     return 0;
 }
@@ -94,6 +100,15 @@ int net_accept(sock_t listener, sock_t* out_client){
     if (c < 0) return -1;
     *out_client = c;
     return 0;
+}
+int net_poll_readable(sock_t s, int timeout_ms){
+    struct pollfd pfd;
+    memset(&pfd, 0, sizeof(pfd));
+    pfd.fd = s;
+    pfd.events = POLLIN;
+    int rc = poll(&pfd, 1, timeout_ms);
+    if (rc <= 0) return 0;
+    return (pfd.revents & (POLLIN | POLLHUP | POLLERR)) ? 1 : 0;
 }
 
 #endif

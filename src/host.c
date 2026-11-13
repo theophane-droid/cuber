@@ -2019,6 +2019,22 @@ static int host_net_recv(struct VM *vm, int argc, struct Value *args) {
 }
 
 // NET_RECV_TRY(sock:int, maxlen:int) -> string data or "" on failure
+static int host_net_poll(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_network(vm) != 0)
+    return push_val(vm, _bc_make_int(0));
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+    return push_val(vm, _bc_make_int(0));
+  int idx = (int)args[0].as.i;
+  int timeout_ms = (int)args[1].as.i;
+  if (timeout_ms < 0)
+    timeout_ms = 0;
+  sock_t sk;
+  if (sock_get(vm->host, idx, &sk) != 0)
+    return push_val(vm, _bc_make_int(0));
+  int ready = net_poll_readable(sk, timeout_ms);
+  return push_val(vm, _bc_make_int(ready == 1 ? 1 : 0));
+}
+
 static int host_net_recv_try(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_network(vm) != 0)
     return push_val(vm, _bc_make_string("", 0));
@@ -2058,53 +2074,59 @@ static int host_net_close(struct VM *vm, int argc, struct Value *args) {
 }
 
 static int host_net_listen(struct VM *vm, int argc, struct Value *args) {
+  /* Non-throwing: failures push -1 (agent supervision loops must survive
+     a busy port instead of crashing their polling procedure). */
   if (check_policy_network(vm) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   if (argc < 2)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   const char *host = "127.0.0.1";
   const char *port = NULL;
   if (argc == 2) {
     if (args[0].type != VAL_STRING || args[1].type != VAL_STRING)
-      return -1;
+      return push_val(vm, _bc_make_int(-1));
     host = _bc_str_cstr(args[0].as.s);
     port = _bc_str_cstr(args[1].as.s);
   } else if (argc == 1) {
     if (args[0].type != VAL_STRING)
-      return -1;
+      return push_val(vm, _bc_make_int(-1));
     port = _bc_str_cstr(args[0].as.s);
   } else {
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   }
   if (enforce_loopback_only(vm, host) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   sock_t l;
   if (net_listen(host, port, 16, &l) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   int idx = sock_store(vm->host, l);
   if (idx < 0) {
     net_close(l);
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   }
   return push_val(vm, _bc_make_int(idx));
 }
 
 static int host_net_accept(struct VM *vm, int argc, struct Value *args) {
+  /* Non-throwing since listeners are non-blocking: "no client pending"
+     and real errors both push -1 (like the NET_*_TRY family). */
   if (check_policy_network(vm) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   if (argc != 1 || args[0].type != VAL_INT)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   int lidx = (int)args[0].as.i;
+  if (lidx < 0)
+    return push_val(vm, _bc_make_int(-1));
   sock_t l;
   if (sock_get(vm->host, lidx, &l) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   sock_t c;
   if (net_accept(l, &c) != 0)
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   int cidx = sock_store(vm->host, c);
   if (cidx < 0) {
     net_close(c);
-    return -1;
+    return push_val(vm, _bc_make_int(-1));
   }
   return push_val(vm, _bc_make_int(cidx));
 }
@@ -3415,6 +3437,9 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     break;
   case HOST_NET_ACCEPT:
     rc = host_net_accept(vm, argc, args);
+    break;
+  case HOST_NET_POLL:
+    rc = host_net_poll(vm, argc, args);
     break;
   case HOST_HTTP_REQUEST:
     rc = host_http_request(vm, argc, args);

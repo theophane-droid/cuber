@@ -10,6 +10,9 @@
 #                            the HTTP listener or the reverse)
 #   c2set POLL 500
 #   c2set JITR 250
+#   c2set LINK 9061           (enable agent chaining: listen on port 9061)
+#   c2set LINK 9061 0.0.0.0   (... on a specific interface)
+#   c2set LINK off            (disable chaining)
 #
 # The agent re-reads this profile every poll cycle, so changes apply on the
 # very next beacon without restarting anything.
@@ -37,6 +40,21 @@ def main():
         config.set("C2", "TRAN", val)
         print("[c2] transport -> " + val)
         return 0
+    if key == "LINK":
+        # Chaining: other agents point their C2 at this agent's link port
+        # and get relayed through this agent's own C2 connection.
+        if val == "off":
+            config.set("C2", "LNKP", "")
+            print("[c2] chaining off")
+            return 0
+        ln_host = "127.0.0.1"
+        if args.count() >= 3:
+            if args.get(2) != "":
+                ln_host = args.get(2)
+        config.set("C2", "LNKP", val)
+        config.set("C2", "LNKH", ln_host)
+        print("[c2] link -> " + ln_host + ":" + val + " (chained agents egress here)")
+        return 0
     if key == "POLL":
         config.set("C2", "POLL", args.get_int(1, 200))
         print("[c2] poll ms -> " + str(config.get("C2", "POLL")))
@@ -46,7 +64,7 @@ def main():
         print("[c2] jitter ms -> " + str(config.get("C2", "JITR")))
         return 0
 
-    print("c2set: unknown key '" + key + "' (HOST|PORT|TRAN|POLL|JITR)")
+    print("c2set: unknown key '" + key + "' (HOST|PORT|TRAN|BOTH|LINK|POLL|JITR)")
     return 1
 
 

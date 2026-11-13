@@ -194,6 +194,8 @@ class Agent:
     bin_q: "queue.Queue[str]" = field(default_factory=queue.Queue)  # __BINHEX__ payloads
     lock: threading.Lock = field(default_factory=threading.Lock)
     next_jid: int = 1
+    link_parent: Optional[int] = None   # aid of the relaying agent (transport "link")
+    link_tag: str = ""                  # "L <tag> " routing tag inside the relay
 
     def enqueue_bc(self, bc_blob: bytes, desc: str, args: Optional[List[str]] = None) -> int:
         with self.lock:
@@ -237,29 +239,52 @@ class ServerState:
             self.agents[aid] = a
             return a
 
-    def beacon_agent(self, bid: str, addr: Tuple[str, int]) -> Optional[Agent]:
-        """Return the persistent agent object for an HTTP beacon identity.
+    def beacon_agent(self, bid: str, addr: Tuple[str, int],
+                     transport: str = "http") -> Optional[Agent]:
+        """Return the persistent agent object for a beacon identity.
 
         Reattaches to a previous session with the same beacon id (a TCP
-        agent switching to HTTP keeps its session id, queued jobs, ...).
+        agent switching to HTTP/HTTPS keeps its session id, queued jobs, ...).
         """
         with self.lock:
             for a in self.agents.values():
                 if a.bid == bid:
-                    a.transport = "http"
+                    a.transport = transport
                     a.sock = None
                     a.dead_tcp = False
                     a.addr = addr
                     return a
             a = Agent(aid=self._aid, sock=None, addr=addr,
-                      bid=bid, transport="http")
+                      bid=bid, transport=transport)
+            self.agents[self._aid] = a
+            self._aid += 1
+            return a
+
+    def link_child(self, parent: Agent, tag: str) -> Optional[Agent]:
+        """Return the session of a chained agent behind a relay.
+
+        Chained agents speak the normal protocol through their relay: every
+        child line arrives prefixed with "L <tag> " and replies are sent
+        back with the same prefix (the relay routes them to the child).
+        """
+        with self.lock:
+            for a in self.agents.values():
+                if a.link_parent == parent.aid and a.link_tag == tag:
+                    a.last_seen = time.monotonic()
+                    return a
+            a = Agent(aid=self._aid, sock=None, addr=parent.addr,
+                      transport="link", link_parent=parent.aid, link_tag=tag)
             self.agents[self._aid] = a
             self._aid += 1
             return a
 
     def remove_agent(self, aid: int) -> None:
+        """Drop an agent; chained agents of a dropped relay go with it."""
         with self.lock:
             self.agents.pop(aid, None)
+            for k in [k_ for k_, a_ in self.agents.items()
+                      if a_.link_parent == aid]:
+                del self.agents[k]
 
     def rebind_by_bid(self, shell: Agent, bid: str) -> None:
         """A TCP connection just announced beacon id `bid`.
@@ -275,7 +300,7 @@ class ServerState:
             ghost = None
             for a in self.agents.values():
                 if a is not shell and a.bid == bid and (
-                        a.transport == "http" or a.dead_tcp):
+                        a.transport in ("http", "https") or a.dead_tcp):
                     ghost = a
                     break
             if ghost is None:
@@ -301,19 +326,35 @@ class ServerState:
 
 def process_agent_line(st: "ServerState", agent: Agent, line: str,
                       sock: Optional[socket.socket],
-                      resp: Optional[List[str]] = None) -> None:
+                      resp: Optional[List[str]] = None,
+                      _prefix: str = "") -> None:
     """Handle one agent->server protocol line.
 
     Replies (NOOP / JOB + bytecode) are written to `sock` when it is given
     (persistent TCP transport), otherwise appended to `resp` (HTTP beacon).
+    Replies to a chained agent are prefixed with `_prefix` ("L <tag> "):
+    the relaying agent routes them to the right child.
     """
     def emit(data: str) -> None:
         if sock is not None:
-            _sendall(sock, data.encode("utf-8"))
+            _sendall(sock, (_prefix + data).encode("utf-8"))
         elif resp is not None:
-            resp.append(data)
+            resp.append(_prefix + data)
 
     agent.last_seen = time.monotonic()
+
+    if line.startswith("L "):
+        # chained-agent line tunneled through a relay: "L <tag> <inner line>"
+        rest = line[2:]
+        sp = rest.find(" ")
+        if sp > 0 and rest.endswith("\n"):
+            tag = rest[:sp]
+            if len(tag) <= 80:
+                child = st.link_child(agent, tag)
+                if child is not None:
+                    process_agent_line(st, child, rest[sp + 1:],
+                                       sock, resp, _prefix=f"L {tag} ")
+        return
 
     if line.startswith("HELLO "):
         agent.platform = line[6:].strip() or "unknown"
@@ -430,13 +471,12 @@ class TaramisCLI(cmd.Cmd):
     Conveniences:
     - readline line editing + persistent history (~/.taramis_history)
     - bare module names resolve against wrappers/ (runbc sysinfo)
-    - `last` re-runs the previous dispatching command
-    - an empty line repeats the last command
+    - `last` re-runs the previous dispatching command (empty line is a no-op)
     - unknown commands get a "did you mean" hint
     """
 
     intro = ("Taramis operator console - type 'help' (or '?') for commands;\n"
-             "TAB completes, history persists, empty line repeats the last command.")
+             "TAB completes, history persists, 'last' re-runs the last command.")
 
     HISTORY_FILE = Path.home() / ".taramis_history"
     # Commands that never count as "last dispatch" nor repeat on empty line.
@@ -488,10 +528,7 @@ class TaramisCLI(cmd.Cmd):
         return line
 
     def emptyline(self) -> bool:
-        """An empty line repeats the last dispatching command."""
-        if self._last_cmd:
-            print(f"{C.DIM}[repeat] {self._last_cmd}{C.RESET}")
-            return self.onecmd(self._last_cmd)
+        """An empty line does nothing (`last` re-runs the previous command)."""
         return False
 
     def default(self, line: str) -> None:
@@ -525,10 +562,14 @@ class TaramisCLI(cmd.Cmd):
         for a in agents:
             mark = f"{C.GREEN}*{C.RESET}" if a.aid == self.cur_agent else " "
             extra = ""
-            if a.transport == "http":
+            if a.transport in ("http", "https"):
                 idle = time.monotonic() - a.last_seen if a.last_seen else -1
                 idle_s = f"{idle:.0f}s" if idle >= 0 else "-"
-                extra = f"  transport=http (seen {idle_s} ago)"
+                extra = f"  transport={a.transport} (seen {idle_s} ago)"
+            elif a.transport == "link":
+                parent = self.st.get(a.link_parent) if a.link_parent else None
+                via = parent.aid if parent else "?"
+                extra = f"  transport=link (via relay {via})"
             elif a.dead_tcp:
                 extra = f"  {C.DIM}transport=tcp (closed, may reattach){C.RESET}"
             print(f"{mark} {C.BOLD}{a.aid}{C.RESET}  {a.addr[0]}:{a.addr[1]}"
@@ -716,6 +757,16 @@ Send a bytecode module to the agent and follow its output.
 Same as runbc, but queues the job in the background (fg <id> to follow)."""
         self._send_module(foreground=False, arg=arg)
 
+    def do_sleep(self, arg: str) -> None:
+        """sleep <seconds>
+
+Pause for <seconds> (useful in -c scripted sessions)."""
+        try:
+            dur = float(arg.strip())
+        except ValueError:
+            dur = 1.0
+        time.sleep(max(0.0, min(60.0, dur)))
+
     def do_last(self, arg: str) -> None:
         """last
 
@@ -795,8 +846,8 @@ host or port causes an immediate reconnect/beacon to the new endpoint.
 
         if parts[1] == "transport":
             mode = parts[2].lower()
-            if mode not in ("tcp", "http"):
-                print(f"{C.RED}transport must be tcp or http{C.RESET}")
+            if mode not in ("tcp", "http", "https"):
+                print(f"{C.RED}transport must be tcp, http or https{C.RESET}")
                 return
             if len(parts) >= 4 and parts[3].isdigit():
                 # New endpoint + transport switched atomically in ONE job:
@@ -849,6 +900,97 @@ Dump the agent's environment variables (wrappers/env)."""
 
 Print the machine name (wrappers/hostname)."""
         self._shortcut("hostname")
+
+    # ---- file / introspection builtins (templates in agents/builtins/) ---
+
+    def do_cat(self, arg: str) -> None:
+        """cat <remote_path>
+
+Print a whole file from the agent (full dump, no size cap)."""
+        a = self._require_agent()
+        if not a:
+            return
+        path = arg.strip().strip('"')
+        if not path:
+            print("usage: cat <remote_path>")
+            return
+        bc = _compile_template(self._tpl(a, "cat"), __PATH__=path)
+        jid = a.enqueue_bc(bc, f"cat {path}")
+        print(f"{C.DIM}[job {jid}] cat {path}{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_id(self, arg: str) -> None:
+        """id
+
+Print the agent's user identity (uid/gid + names on Linux,
+GetUserNameW on Windows) - zero fork."""
+        a = self._require_agent()
+        if not a:
+            return
+        bc = _compile_template(self._tpl(a, "id"))
+        jid = a.enqueue_bc(bc, "id")
+        print(f"{C.DIM}[job {jid}] id{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_uptime(self, arg: str) -> None:
+        """uptime
+
+Print uptime and load average (Linux: /proc, Windows: GetTickCount64)."""
+        a = self._require_agent()
+        if not a:
+            return
+        bc = _compile_template(self._tpl(a, "uptime"))
+        jid = a.enqueue_bc(bc, "uptime")
+        print(f"{C.DIM}[job {jid}] uptime{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_netstat(self, arg: str) -> None:
+        """netstat
+
+List TCP sockets (listening + connected) with state.
+Linux: /proc/net/tcp{,6}, Windows: GetExtendedTcpTable."""
+        a = self._require_agent()
+        if not a:
+            return
+        bc = _compile_template(self._tpl(a, "netstat"))
+        jid = a.enqueue_bc(bc, "netstat")
+        print(f"{C.DIM}[job {jid}] netstat{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_grep(self, arg: str) -> None:
+        """grep <pattern> <remote_path>
+
+Print the lines of a remote file matching a POSIX regex. Zero fork
+(the agent's RE_MATCH hostcall does the matching)."""
+        a = self._require_agent()
+        if not a:
+            return
+        try:
+            parts = shlex.split(arg)
+        except ValueError as e:
+            print(f"parse error: {e}")
+            return
+        if len(parts) != 2:
+            print("usage: grep <pattern> <remote_path>")
+            return
+        pattern, path = parts
+        bc = _compile_template(self._tpl(a, "grep"),
+                               __PATTERN__=pattern, __PATH__=path)
+        jid = a.enqueue_bc(bc, f"grep {pattern} {path}")
+        print(f"{C.DIM}[job {jid}] grep {pattern} {path}{C.RESET}")
+        self.do_fg(str(jid))
+
+    def do_modules(self, arg: str) -> None:
+        """modules
+
+List loaded kernel modules (Linux /proc/modules; notice on Windows)."""
+        a = self._require_agent()
+        if not a:
+            return
+        bc = _compile_template(self._tpl(a, "modules"))
+        jid = a.enqueue_bc(bc, "modules")
+        print(f"{C.DIM}[job {jid}] modules{C.RESET}")
+        self.do_fg(str(jid))
 
 
     def complete_c2(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
@@ -1054,7 +1196,8 @@ class BeaconHandler(BaseHTTPRequestHandler):
         agent = None
         if bid and len(bid) <= 64:
             addr = (self.client_address[0], self.client_address[1])
-            agent = st.beacon_agent(bid, addr)
+            transport = getattr(self.server, "transport_label", "http")
+            agent = st.beacon_agent(bid, addr, transport)
 
         resp: List[str] = []
         for ln in lines:
@@ -1105,13 +1248,75 @@ def start_beacon_listener(st: ServerState, host: str, port: int) -> None:
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 
 
-def serve(host: str, port: int, http_port: Optional[int] = None) -> None:
+def _ensure_tls_cert(cert: Optional[str], key: Optional[str]
+                     ) -> Tuple[Optional[str], Optional[str]]:
+    """Return (cert, key) paths, generating a self-signed pair if missing."""
+    if cert and key:
+        return cert, key
+    if not cert and not key:
+        d = Path.home() / ".taramis"
+        cert, key = str(d / "tls.pem"), str(d / "tls.key")
+        if Path(cert).exists() and Path(key).exists():
+            return cert, key
+        d.mkdir(parents=True, exist_ok=True)
+        print("[server] generating a self-signed TLS certificate "
+              f"({cert}; agents must run with --insecure-tls or the lab policy)")
+        r = subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-days", "3650", "-subj", "/CN=taramis",
+             "-keyout", key, "-out", cert],
+            capture_output=True)
+        if r.returncode != 0:
+            print("[server] openssl failed to generate a certificate; "
+                  "pass --tls-cert/--tls-key explicitly")
+            return None, None
+        return cert, key
+    print("--tls-cert and --tls-key must be given together")
+    return None, None
+
+
+def start_beacon_listener_tls(st: "ServerState", host: str, port: int,
+                              cert: str, key: str) -> bool:
+    """Serve the same beacon endpoint as HTTP but wrapped in TLS (HTTPS)."""
+    import ssl
+    class Srv(ThreadingHTTPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+        transport_label = "https"
+
+        def __init__(self, addr) -> None:
+            super().__init__(addr, BeaconHandler)
+            self.st = st
+
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    try:
+        ctx.load_cert_chain(cert, key)
+    except (OSError, ssl.SSLError) as e:
+        print(f"[server] failed to load TLS cert/key: {e}")
+        return False
+    srv = Srv((host, port))
+    srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return True
+
+
+def serve(host: str, port: int, http_port: Optional[int] = None,
+          tls_port: Optional[int] = None,
+          tls_cert: Optional[str] = None, tls_key: Optional[str] = None,
+          commands: Optional[List[str]] = None, wait_agent: bool = False) -> None:
     st = ServerState()
 
     if http_port:
         start_beacon_listener(st, host, http_port)
         print(f"[server] HTTP beacon listener on {host}:{http_port} "
               f"(POST /beacon)")
+
+    if tls_port:
+        cert, key = _ensure_tls_cert(tls_cert, tls_key)
+        if cert and key:
+            if start_beacon_listener_tls(st, host, tls_port, cert, key):
+                print(f"[server] HTTPS beacon listener on {host}:{tls_port} "
+                      f"(agent transport 'https')")
 
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -1128,6 +1333,21 @@ def serve(host: str, port: int, http_port: Optional[int] = None) -> None:
 
     threading.Thread(target=accept_loop, daemon=True).start()
 
+    if commands:
+        cli = TaramisCLI(st)
+        if wait_agent:
+            print(f"[server] waiting for the first agent ({' / '.join(commands)})")
+            t0 = time.time()
+            while not st.list_agents():
+                if time.time() - t0 > 120.0:
+                    print("[server] no agent showed up after 120s; running commands anyway")
+                    break
+                time.sleep(0.1)
+        for cmdline in commands:
+            print(f"{C.DIM}[cmd] {cmdline}{C.RESET}")
+            cli.onecmd(cmdline)
+        return
+
     TaramisCLI(st).cmdloop()
 
 
@@ -1139,5 +1359,16 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=9001)
     ap.add_argument("--http-port", type=int, default=None,
                     help="also serve HTTP beacons (agent transport 'http')")
+    ap.add_argument("--tls-port", type=int, default=None,
+                    help="also serve HTTPS beacons (agent transport 'https')")
+    ap.add_argument("--tls-cert", default=None,
+                    help="TLS certificate PEM for --tls-port (self-signed is generated otherwise)")
+    ap.add_argument("--tls-key", default=None,
+                    help="TLS private key PEM for --tls-port")
+    ap.add_argument("-c", "--command", action="append", default=None,
+                    help="run this command line after startup (repeatable); no interactive console")
+    ap.add_argument("--wait-agent", action="store_true",
+                    help="with -c: wait for the first agent to connect before running the commands")
     args = ap.parse_args()
-    serve(args.host, args.port, args.http_port)
+    serve(args.host, args.port, args.http_port, args.tls_port,
+          args.tls_cert, args.tls_key, args.command, args.wait_agent)

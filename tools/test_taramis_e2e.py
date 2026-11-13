@@ -11,6 +11,7 @@ Exit code 0 = all checks passed.
 from __future__ import annotations
 
 import argparse
+import re
 import os
 import shutil
 import socket
@@ -168,11 +169,12 @@ def main() -> int:
             else:
                 print("[e2e] runbc bare wrapper name ok")
 
-            out = run_job("", 5.0)   # empty line repeats the last command
-            if "repeat" not in out or "ptr size" not in out:
-                failures.append(f"empty-line repeat: {out!r}")
+            out = run_job("", 3.0)   # empty line: does nothing now
+            # (the next shell prompt is the only expected output)
+            if "repeat" in out or "job" in out or "ptr size" in out:
+                failures.append(f"empty line should be a no-op: {out!r}")
             else:
-                print("[e2e] empty-line repeat ok")
+                print("[e2e] empty line is a no-op ok")
 
             out = run_job("jobs", 1.0)
             if "done" not in out:
@@ -224,6 +226,43 @@ def main() -> int:
                 failures.append(f"runbc hostname: {out[:120]!r}")
             else:
                 print("[e2e] runbc hostname ok (no exec)")
+
+            # New builtins: id / uptime / netstat / modules / cat / grep
+            out = run_job("id", 6.0)
+            if "job failed" in out or "uid=" not in out:
+                failures.append(f"id builtin: {out[:120]!r}")
+            else:
+                print("[e2e] id ok (no exec)")
+
+            out = run_job("uptime", 6.0)
+            if "job failed" in out or "uptime" not in out:
+                failures.append(f"uptime builtin: {out[:120]!r}")
+            else:
+                print("[e2e] uptime ok (no exec)")
+
+            out = run_job("netstat", 8.0)
+            if "job failed" in out or "LISTEN" not in out:
+                failures.append(f"netstat builtin: {out[:120]!r}")
+            else:
+                print("[e2e] netstat ok (zero fork, some LISTEN sockets)")
+
+            out = run_job("cat /etc/hostname", 6.0)
+            if "job failed" in out or not out.strip():
+                failures.append(f"cat builtin: {out[:120]!r}")
+            else:
+                print("[e2e] cat ok")
+
+            out = run_job("grep root /etc/passwd", 7.0)
+            if "job failed" in out or "root" not in out:
+                failures.append(f"grep builtin: {out[:120]!r}")
+            else:
+                print("[e2e] grep ok (RE_MATCH)")
+
+            out = run_job("modules", 8.0)
+            if "job failed" in out:
+                failures.append(f"modules builtin: {out[:120]!r}")
+            else:
+                print("[e2e] modules ok")
 
         if not failures:
             # A crashing job must not kill the agent nor block the console:
@@ -291,6 +330,69 @@ def main() -> int:
                 failures.append(f"agent unhealthy after transport round-trip: {out!r}")
             else:
                 print("[e2e] agent alive after transport round-trip")
+
+        if not failures:
+            # ---- agent chaining: relay a second agent through the first ----
+            link_port = free_port()
+
+            def compile_variant(name: str, src: str) -> Path:
+                tlg = tmp / name
+                tlg.write_text(src, encoding="utf-8")
+                bc = tmp / (name + ".bc")
+                r = subprocess.run(
+                    [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+                     str(tlg), "-o", str(bc), "--globals-base", "128"],
+                    capture_output=True, text=True)
+                if r.returncode != 0:
+                    failures.append(f"{name} compile failed")
+                    return bc
+                return bc
+
+            relay_bc = compile_variant(
+                "relay.tlg",
+                agent_src.replace('config.set("C2", "LNKP", "")',
+                                   f'config.set("C2", "LNKP", "{link_port}")'))
+            child_bc = compile_variant(
+                "child.tlg",
+                agent_src.replace(f'config.set("C2", "PORT", "{port}")',
+                                  f'config.set("C2", "PORT", "{link_port}")'))
+            if not failures:
+                relay = subprocess.Popen(
+                    [args.mbc, relay_bc],
+                    stdout=open(tmp / "relay.log", "wb"), stderr=subprocess.STDOUT)
+                procs.append(relay)
+                time.sleep(1.0)
+                child = subprocess.Popen(
+                    [args.mbc, child_bc],
+                    stdout=open(tmp / "child.log", "wb"), stderr=subprocess.STDOUT)
+                procs.append(child)
+
+                ok_link = False
+                link_id = "0"
+                for _ in range(40):
+                    send("agents")
+                    time.sleep(0.3)
+                    log_tail = read_all(server_log)
+                    if "transport=link" in log_tail:
+                        for ln in log_tail.splitlines():
+                            if "transport=link" in ln:
+                                m = re.search(r"^\s*(?:[*\s])(\d+)\s", ln)
+                                if m:
+                                    link_id = m.group(1)
+                                    ok_link = True
+                        break
+                if not ok_link:
+                    failures.append("chained agent never appeared (relay link)")
+                else:
+                    print(f"[e2e] chained agent registered (aid={link_id})")
+                    out = run_job(f"use {link_id}", 1.0)
+                    out = run_job("runbc whoami", 8.0)
+                    if "job failed" in out or ("theo" not in out and "uid=" not in out):
+                        failures.append(f"chained job through relay: {out[:120]!r}")
+                    else:
+                        print("[e2e] agent chaining ok (job + output through the relay)")
+                    out = run_job("use 1", 1.0)
+            # chained processes get killed by the finally block
 
         send("exit")
         server.stdin.close()

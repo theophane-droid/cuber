@@ -75,6 +75,7 @@
     X(HOST_NET_CLOSE, 23) \
     X(HOST_NET_LISTEN, 24) \
     X(HOST_NET_ACCEPT, 25) \
+    X(HOST_NET_POLL, 26) \
     /* non-throwing network calls (return -1/"" on failure) */ \
     X(HOST_NET_CONNECT_TRY, 120) \
     X(HOST_NET_SEND_TRY, 121) \

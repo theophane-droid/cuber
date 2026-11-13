@@ -33,8 +33,13 @@ int net_connect(const char* host, const char* port, sock_t* out_sock);
 int net_send(sock_t s, const void* buf, size_t len, int* sent);
 int net_recv(sock_t s, void* buf, size_t len, int* recvd);
 int net_close(sock_t s);
+/* NET_LISTEN creates a NON-BLOCKING listener: accept() never blocks and
+   immediately returns -1 when no client is pending (docs/host_api.md). */
 int net_listen(const char* host, const char* port, int backlog, sock_t* out_listener);
 int net_accept(sock_t listener, sock_t* out_client);
+/* Returns 1 when the socket has data ready (or was closed by the peer),
+   0 after timeout_ms, -1 on error. Never blocks longer than timeout_ms. */
+int net_poll_readable(sock_t s, int timeout_ms);
 
 #endif
 
