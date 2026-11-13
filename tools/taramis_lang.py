@@ -11,7 +11,7 @@ This script is a thin wrapper around `tools/mbc1.py` that:
 - keeps the same CLI flags
 
 Example:
-  python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc
+  python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc --globals-base 128
 """
 
 from __future__ import annotations

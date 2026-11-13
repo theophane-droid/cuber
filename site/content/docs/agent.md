@@ -65,6 +65,18 @@ python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.b
 ./build/mbc -n agents/taramis_agent.bc
 ```
 
+`--globals-base 128` is NOT optional: server-dispatched job modules are
+compiled into globals starting at 0, and an agent built at base 0 would let
+every job overwrite its own state (it registers fine, then silently never
+runs a job).
+
+The baked host/port can be overridden at launch with trailing arguments -
+no recompilation needed to retarget the agent:
+
+```sh
+./build/mbc -n agents/taramis_agent.bc 10.0.0.5 9002   # [host] [port]
+```
+
 Flags: `-n` allows networking (required). Add `-p` if you want to run jobs
 that use the PROCESS hostcalls. The agent enables FS itself at runtime via
 its starting `config.set("POLY","FS",1)`; adjust the `FSRT` jail root in the
