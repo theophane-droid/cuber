@@ -1,0 +1,16 @@
+# Builtin: modules - loaded kernel modules, WITHOUT spawning a single
+# system command. Linux: /proc/modules. Windows: no equivalent (message).
+
+def main():
+    if sys.platform() == "windows":
+        print("(modules: /proc only exists on Linux)")
+        return 0
+    ms = fs.read("/proc/modules", 1)
+    if bytes.len(ms) == 0:
+        print("(no /proc/modules)")
+        return 0
+    print(enc.utf8_to_str(ms))
+    return 0
+
+
+main()

@@ -1,0 +1,56 @@
+# Builtin: id - user identity, WITHOUT spawning a single system command.
+#   Linux   : uid/gid + names from /proc/self/status and /etc/passwd,/etc/group
+#   Windows : GetUserNameW (advapi32, dynamic FFI)
+
+lib("advapi32.dll")
+extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+
+def _id_slice(id_s, id_start, id_end):
+    id_b = enc.utf8_bytes(id_s)
+    return enc.utf8_to_str(bytes.slice(id_b, id_start, id_end - id_start))
+
+
+def _id_first_field(id_line, id_marker):
+    # first tab-separated field after "Uid:"/"Gid:" in a /proc status line
+    id_t = bytes.find_byte(id_line, 9, bytes.find(id_line, enc.utf8_bytes(id_marker), 0))
+    if id_t < 0:
+        return ""
+    id_t2 = bytes.find_byte(id_line, 9, id_t + 1)
+    if id_t2 < 0:
+        return ""
+    return enc.utf8_to_str(bytes.slice(id_line, id_t + 1, id_t2 - id_t - 1))
+
+
+def _id_name_of(id_file, id_number, id_field):
+    # name whose <id_field>-th : field is id_number (passwd: 2, group: 2)
+    id_pw = enc.utf8_to_str(fs.read(id_file, 1))
+    id_needle = ":" + id_number + ":"
+    id_nl = host("STR_FIND", id_pw, "\n", 0)
+    while id_nl >= 0:
+        id_line = _id_slice(id_pw, 0, id_nl)
+        if host("STR_CONTAINS", id_line, id_needle) != 0:
+            return host("STR_BETWEEN", id_line, "", ":")
+        id_pw = _id_slice(id_pw, id_nl + 1, host("STRLEN", id_pw))
+        id_nl = host("STR_FIND", id_pw, "\n", 0)
+    return id_number
+
+
+def _id_linux():
+    id_st = fs.read("/proc/self/status")
+    id_uid = _id_first_field(id_st, "Uid:")
+    id_gid = _id_first_field(id_st, "Gid:")
+    id_un = _id_name_of("/etc/passwd", id_uid, 2)
+    id_gn = _id_name_of("/etc/group", id_gid, 2)
+    print("uid=" + id_uid + "(" + id_un + ") gid=" + id_gid + "(" + id_gn + ")")
+    return 0
+
+
+def main():
+    if sys.platform() == "windows":
+        config.set("POLY", "FFI", 1)
+        print(GetUserNameW())
+        return 0
+    return _id_linux()
+
+
+main()

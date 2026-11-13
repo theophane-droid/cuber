@@ -1,0 +1,146 @@
+# Builtin: netstat - active TCP connections + listening sockets,
+# WITHOUT spawning a single system command.
+#   Linux   : /proc/net/tcp + /proc/net/tcp6 (hex endpoints, state lookup)
+#   Windows : GetExtendedTcpTable (iphlpapi, dynamic FFI, AF_INET)
+# Output: one line per socket:
+#   tcp  <local>  <remote>  <state>
+# NOTE: mbc1 has no % or int division, so all byte-order math is done with
+# byte-granular reads (bytes.get_le(..., 1)); STR_BETWEEN cannot express
+# "rest of string" (empty right marker returns ""), hence the _ns_after
+# helper. The Windows FFI path stays INLINE in main() (calling the
+# auto-extern wrapper from a nested helper has FFI edge cases).
+
+def _ns_slice(ns_s, ns_start, ns_end):
+    ns_b = enc.utf8_bytes(ns_s)
+    return enc.utf8_to_str(bytes.slice(ns_b, ns_start, ns_end - ns_start))
+
+
+def _ns_after(na_s, na_sep):
+    # substring after the first na_sep ("to end of string" is not
+    # expressible with STR_BETWEEN)
+    na_i = host("STR_FIND", na_s, na_sep, 0)
+    if na_i < 0:
+        return ""
+    return _ns_slice(na_s, na_i + host("STRLEN", na_sep), host("STRLEN", na_s))
+
+
+def _ns_dec(ns_hex):
+    # big-endian hex u32 from /proc ("0100007F") -> "127.0.0.1"
+    # (the kernel prints the u32 big-endian, so the LAST byte pair of the
+    # string is the FIRST octet of the address)
+    ns_v = bytes.from_hex(ns_hex)
+    return str(bytes.get_le(ns_v, 3, 1)) + "." + str(bytes.get_le(ns_v, 2, 1)) \
+         + "." + str(bytes.get_le(ns_v, 1, 1)) + "." + str(bytes.get_le(ns_v, 0, 1))
+
+
+def _ns_p(ns_px):
+    # big-endian hex port ("0FAC") -> decimal
+    ns_b2 = bytes.from_hex(ns_px)
+    return str(bytes.get_le(ns_b2, 0, 1) * 256 + bytes.get_le(ns_b2, 1, 1))
+
+
+def _ns_state(ns_hex):
+    # tcp state code from /proc: human name
+    if ns_hex == "0A":
+        return "LISTEN"
+    if ns_hex == "01":
+        return "ESTABLISHED"
+    if ns_hex == "06":
+        return "TIME_WAIT"
+    if ns_hex == "08":
+        return "CLOSE_WAIT"
+    if ns_hex == "04":
+        return "FIN_WAIT1"
+    if ns_hex == "05":
+        return "FIN_WAIT2"
+    if ns_hex == "02":
+        return "SYN_SENT"
+    if ns_hex == "03":
+        return "SYN_RECV"
+    if ns_hex == "09":
+        return "LAST_ACK"
+    if ns_hex == "07":
+        return "CLOSE"
+    return ns_hex
+
+
+def _ns_proc_table(ns_path, ns_proto):
+    ns_txt = enc.utf8_to_str(fs.read(ns_path, 1))
+    ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+    if ns_nl < 0:
+        return 0
+    ns_txt = _ns_slice(ns_txt, ns_nl + 1, host("STRLEN", ns_txt))
+    ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+    while ns_nl >= 0:
+        ns_line = _ns_slice(ns_txt, 0, ns_nl)
+        # line format: "  <sl>: <local> <remote> <st> ..."
+        ns_loc = host("STR_BETWEEN", ns_line, ": ", " ")
+        ns_m1 = host("STR_FIND", ns_line, ": " + ns_loc + " ", 0) + host("STRLEN", ": ") + host("STRLEN", ns_loc) + 1
+        ns_seg = _ns_slice(ns_line, ns_m1, host("STRLEN", ns_line))
+        ns_rem = host("STR_BETWEEN", ns_seg, "", " ")
+        ns_m2 = host("STRLEN", ns_rem) + 1
+        ns_seg2 = _ns_slice(ns_seg, ns_m2, host("STRLEN", ns_seg))
+        ns_st = host("STR_BETWEEN", ns_seg2, "", " ")
+        print(ns_proto + "  " + _ns_dec(host("STR_BETWEEN", ns_loc, "", ":")) \
+              + ":" + _ns_p(_ns_after(ns_loc, ":")) \
+              + "  " + _ns_dec(host("STR_BETWEEN", ns_rem, "", ":")) \
+              + ":" + _ns_p(_ns_after(ns_rem, ":")) \
+              + "  " + _ns_state(ns_st))
+        ns_txt = _ns_slice(ns_txt, ns_nl + 1, host("STRLEN", ns_txt))
+        ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+    return 0
+
+
+def _ns_linux():
+    _ns_proc_table("/proc/net/tcp", "tcp")
+    _ns_proc_table("/proc/net/tcp6", "tcp6")
+    return 0
+
+
+
+def main():
+    if sys.platform() != "windows":
+        return _ns_linux()
+    # raw FFI (not the lib/extern auto-wrapper): keeps the call explicit and
+    # avoids auto-generated helper procs around the table marshalling
+    config.set("POLY", "FFI", 1)
+    ns_f = ffi.import_("iphlpapi.dll", "GetExtendedTcpTable")
+    if ns_f < 0:
+        print("netstat: iphlpapi.dll not loadable")
+        return 0
+    ns_rowsz = mem.new(8)
+    ns_rc = ffi.call(ns_f, 0, mem.ptr(ns_rowsz), 0, 2, 4, 0)
+    if ns_rc != 122:
+        print("netstat: unexpected size probe rc=" + str(ns_rc))
+        return 0
+    ns_need = bytes.get_le(mem.read(ns_rowsz, 0, 8), 0, 8)
+    ns_table = mem.new(ns_need)
+    ns_rc = ffi.call(ns_f, mem.ptr(ns_table), mem.ptr(ns_rowsz), 0, 2, 4, 0)
+    if ns_rc != 0:
+        print("netstat: GetExtendedTcpTable rc=" + str(ns_rc))
+        return 0
+    ns_rows = bytes.get_le(mem.read(ns_table, 0, 8), 0, 8)
+    ns_off = 8
+    while ns_rows > 0:
+        ns_row = mem.read(ns_table, ns_off, 24)
+        ns_st = bytes.get_le(bytes.slice(ns_row, 0, 4), 0, 4)
+        ns_lb = bytes.slice(ns_row, 4, 4)   # dwLocalAddr (network order)
+        ns_rb = bytes.slice(ns_row, 12, 4)  # dwRemoteAddr
+        ns_lp = bytes.slice(ns_row, 8, 4)   # dwLocalPort (network order)
+        ns_rp = bytes.slice(ns_row, 16, 4)
+        ns_state = "ESTABLISHED"
+        if ns_st == 2:
+            ns_state = "LISTEN"
+        print("tcp  " + str(bytes.get_le(ns_lb, 0, 1)) + "." + str(bytes.get_le(ns_lb, 1, 1)) \
+              + "." + str(bytes.get_le(ns_lb, 2, 1)) + "." + str(bytes.get_le(ns_lb, 3, 1)) \
+              + ":" + str(bytes.get_le(ns_lp, 0, 1) * 256 + bytes.get_le(ns_lp, 1, 1)) \
+              + "  " + str(bytes.get_le(ns_rb, 0, 1)) + "." + str(bytes.get_le(ns_rb, 1, 1)) \
+              + "." + str(bytes.get_le(ns_rb, 2, 1)) + "." + str(bytes.get_le(ns_rb, 3, 1)) \
+              + ":" + str(bytes.get_le(ns_rp, 0, 1) * 256 + bytes.get_le(ns_rp, 1, 1)) \
+              + "  " + ns_state + "  pid=" + str(bytes.get_le(bytes.slice(ns_row, 20, 4), 0, 4)))
+        ns_off = ns_off + 24
+        ns_rows = ns_rows - 1
+    return 0
+
+
+main()
