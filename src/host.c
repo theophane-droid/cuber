@@ -970,13 +970,48 @@ static int host_bytes_append_le(struct VM* vm, int argc, Value* args){
 
 /* ---- MEM (handles) ---- */
 
-static int host_mem_scope_push(struct VM* vm, Host* h, int argc, Value* args){
+/* ---- shared mem/arg helpers (dedupe the MEM hostcall family) ---- */
+
+/* noinline variants: under LTO, inlining these back into every call site
+   re-duplicates the body and GROWS the binary (verified with the
+   Release+SIZEOPT build). */
+#if defined(__GNUC__) || defined(__clang__)
+#define H_NOINLINE __attribute__((noinline))
+#else
+#define H_NOINLINE
+#endif
+
+/* Parse n leading INTEGER arguments into out[] (0 = ok, -1 = type error). */
+static int H_NOINLINE ints_from(Value* a, int n, int64_t* out){
+  while (n--){ if (expect_int(a, out) != 0) return -1; a++; out++; }
+  return 0;
+}
+
+/* Resolve a MEM handle to its entry (NULL when the handle is free/invalid). */
+static MemHandleEnt* H_NOINLINE mem_ent(Host* h, int64_t handle){
+  MemHandleEnt* e = mem_get_ent(h, (int)handle);
+  return (e && e->blk) ? e : NULL;
+}
+
+/* Resolve a MEM handle and validate the [off, off+len) window inside it.
+   Returns the window's base address (blk->data + blk->off), NULL on error. */
+static const unsigned char* H_NOINLINE mem_window(Host* h, int64_t handle,
+                                        int64_t off, int64_t len){
+  MemHandleEnt* e = mem_ent(h, handle);
+  if (!e) return NULL;
+  if (off < 0 || len < 0 || (size_t)off + (size_t)len > e->len) return NULL;
+  return e->blk->data + e->off;
+}
+
+static int host_mem_scope_push(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   (void)vm; (void)args; if(argc!=0) return -1;
   h->mem_scope++;
   return push_val(vm,_bc_make_int(h->mem_scope));
 }
 
-static int host_mem_scope_pop(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_scope_pop(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   (void)args; if(argc!=0) return -1;
   int freed=0;
   for(int i=0;i<BCVM_MAX_MEM_HANDLES;i++){
@@ -989,7 +1024,8 @@ static int host_mem_scope_pop(struct VM* vm, Host* h, int argc, Value* args){
   return push_val(vm,_bc_make_int(freed));
 }
 
-static int host_mem_new(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_new(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t sz=0; if(argc!=1||expect_int(&args[0],&sz)!=0||sz<0) return -1;
   MemBlock* b=memblock_new((size_t)sz);
   if(!b) return -1;
@@ -1013,20 +1049,24 @@ static int host_mem_pin_common(struct VM* vm, Host* h, int argc, Value* args, in
   return push_val(vm,_bc_make_int(handle));
 }
 
-static int host_mem_pin(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_pin(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   return host_mem_pin_common(vm,h,argc,args,0);
 }
-static int host_mem_pin_persist(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_pin_persist(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   return host_mem_pin_common(vm,h,argc,args,1);
 }
 
-static int host_mem_unpin(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_unpin(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
   int freed=mem_free_handle(h,(int)handle);
   return push_val(vm,_bc_make_int(freed));
 }
 
-static int host_mem_ptr(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_ptr(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e||!e->blk) return -1;
@@ -1034,14 +1074,16 @@ static int host_mem_ptr(struct VM* vm, Host* h, int argc, Value* args){
   return push_val(vm,_bc_make_int((int64_t)p));
 }
 
-static int host_mem_size(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_size(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e) return -1;
   return push_val(vm,_bc_make_int((int64_t)e->len));
 }
 
-static int host_mem_slice(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_slice(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0, off=0, len=0;
   if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
   if(off<0||len<0) return -1;
@@ -1057,7 +1099,8 @@ static int host_mem_slice(struct VM* vm, Host* h, int argc, Value* args){
   return push_val(vm,_bc_make_int(nh));
 }
 
-static int host_mem_to_bytes(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_to_bytes(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e||!e->blk) return -1;
@@ -1065,52 +1108,48 @@ static int host_mem_to_bytes(struct VM* vm, Host* h, int argc, Value* args){
   return push_val(vm,v);
 }
 
-static int host_mem_read(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t handle=0, off=0, len=0;
-  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
-  if(off<0||len<0) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
-  if((size_t)off+(size_t)len>e->len) return -1;
-  Value v=_bc_make_bytes(e->blk->data+e->off+(size_t)off,(size_t)len);
-  return push_val(vm,v);
+static int host_mem_read(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[3];
+  if(argc!=3||ints_from(args,3,v)!=0) return -1;
+  const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
+  if(!base) return -1;
+  return push_val(vm,_bc_make_bytes(base+(size_t)v[1],(size_t)v[2]));
 }
 
-static int host_mem_write(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t handle=0, off=0; const BcBytes* by=NULL;
-  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_bytes(&args[2],&by)!=0) return -1;
-  if(off<0) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
+static int host_mem_write(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[2]; const BcBytes* by=NULL;
+  if(argc!=3||ints_from(args,2,v)!=0||expect_bytes(&args[2],&by)!=0) return -1;
   size_t n=_bc_bytes_len(by);
-  if((size_t)off+n>e->len) return -1;
-  if(n) memcpy(e->blk->data+e->off+(size_t)off,_bc_bytes_data(by),n);
+  const unsigned char* base=mem_window(h,v[0],v[1],(int64_t)n);
+  if(!base) return -1;
+  if(n) memcpy(base+(size_t)v[1],_bc_bytes_data(by),n);
   return push_val(vm,_bc_make_int((int64_t)n));
 }
 
-static int host_mem_get_le(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t handle=0, off=0,w=0;
-  if(argc!=3||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0) return -1;
-  if(off<0||!valid_width(w)) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
-  if((size_t)off+(size_t)w>e->len) return -1;
-  uint64_t r=load_le(e->blk->data+e->off+(size_t)off,(int)w);
+static int host_mem_get_le(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[3];
+  if(argc!=3||ints_from(args,3,v)!=0||!valid_width(v[2])) return -1;
+  const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
+  if(!base) return -1;
+  uint64_t r=load_le(base+(size_t)v[1],(int)v[2]);
   return push_val(vm,_bc_make_int((int64_t)r));
 }
 
-static int host_mem_set_le(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t handle=0, off=0,w=0,val=0;
-  if(argc!=4||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0||expect_int(&args[3],&val)!=0) return -1;
-  if(off<0||!valid_width(w)) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
-  if((size_t)off+(size_t)w>e->len) return -1;
-  store_le(e->blk->data+e->off+(size_t)off,(int)w,(uint64_t)val);
+static int host_mem_set_le(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[4];
+  if(argc!=4||ints_from(args,4,v)!=0||!valid_width(v[2])) return -1;
+  const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
+  if(!base) return -1;
+  store_le(base+(size_t)v[1],(int)v[2],(uint64_t)v[3]);
   return push_val(vm,_bc_make_int(1));
 }
 
-static int host_mem_promote(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_promote(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e) return -1;
@@ -1120,56 +1159,50 @@ static int host_mem_promote(struct VM* vm, Host* h, int argc, Value* args){
 
 /* ---- MEM helpers (bulk ops) ---- */
 
-static int host_mem_fill(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t handle=0, off=0, len=0, bytev=0;
-  if(argc!=4||expect_int(&args[0],&handle)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0||expect_int(&args[3],&bytev)!=0) return -1;
-  if(off<0||len<0) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
-  if((size_t)off+(size_t)len>e->len) return -1;
-  memset(e->blk->data+e->off+(size_t)off,(unsigned char)(bytev&0xFF),(size_t)len);
-  return push_val(vm,_bc_make_int(len));
+static int host_mem_fill(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[4];
+  if(argc!=4||ints_from(args,4,v)!=0) return -1;
+  const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
+  if(!base) return -1;
+  memset(base+(size_t)v[1],(unsigned char)(v[3]&0xFF),(size_t)v[2]);
+  return push_val(vm,_bc_make_int(v[2]));
 }
 
-static int host_mem_copy(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t dst=0,dst_off=0,src=0,src_off=0,len=0;
-  if(argc!=5||expect_int(&args[0],&dst)!=0||expect_int(&args[1],&dst_off)!=0||expect_int(&args[2],&src)!=0||expect_int(&args[3],&src_off)!=0||expect_int(&args[4],&len)!=0) return -1;
-  if(dst_off<0||src_off<0||len<0) return -1;
-  MemHandleEnt* de=mem_get_ent(h,(int)dst);
-  MemHandleEnt* se=mem_get_ent(h,(int)src);
-  if(!de||!de->blk||!se||!se->blk) return -1;
-  if((size_t)dst_off+(size_t)len>de->len) return -1;
-  if((size_t)src_off+(size_t)len>se->len) return -1;
-  memmove(de->blk->data+de->off+(size_t)dst_off,
-          se->blk->data+se->off+(size_t)src_off,
-          (size_t)len);
-  return push_val(vm,_bc_make_int(len));
+static int host_mem_copy(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[5];
+  if(argc!=5||ints_from(args,5,v)!=0) return -1;
+  const unsigned char* dp=mem_window(h,v[0],v[1],v[4]);
+  if(!dp) return -1;
+  const unsigned char* sp=mem_window(h,v[2],v[3],v[4]);
+  if(!sp) return -1;
+  memmove(dp+(size_t)v[1], sp+(size_t)v[3], (size_t)v[4]);
+  return push_val(vm,_bc_make_int(v[4]));
 }
 
-static int host_mem_compare(struct VM* vm, Host* h, int argc, Value* args){
-  int64_t a=0,a_off=0,b=0,b_off=0,len=0;
-  if(argc!=5||expect_int(&args[0],&a)!=0||expect_int(&args[1],&a_off)!=0||expect_int(&args[2],&b)!=0||expect_int(&args[3],&b_off)!=0||expect_int(&args[4],&len)!=0) return -1;
-  if(a_off<0||b_off<0||len<0) return -1;
-  MemHandleEnt* ae=mem_get_ent(h,(int)a);
-  MemHandleEnt* be=mem_get_ent(h,(int)b);
-  if(!ae||!ae->blk||!be||!be->blk) return -1;
-  if((size_t)a_off+(size_t)len>ae->len) return -1;
-  if((size_t)b_off+(size_t)len>be->len) return -1;
-  const unsigned char* ap=ae->blk->data+ae->off+(size_t)a_off;
-  const unsigned char* bp=be->blk->data+be->off+(size_t)b_off;
-  int c = (len==0)?0:memcmp(ap,bp,(size_t)len);
+static int host_mem_compare(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  int64_t v[5];
+  if(argc!=5||ints_from(args,5,v)!=0) return -1;
+  const unsigned char* ap=mem_window(h,v[0],v[1],v[4]);
+  if(!ap) return -1;
+  const unsigned char* bp=mem_window(h,v[2],v[3],v[4]);
+  if(!bp) return -1;
+  int c = (v[4]==0)?0:memcmp(ap+(size_t)v[1],bp+(size_t)v[3],(size_t)v[4]);
   int64_t out = (c<0)?-1:(c>0)?1:0;
   return push_val(vm,_bc_make_int(out));
 }
 
-static int host_mem_find_byte(struct VM* vm, Host* h, int argc, Value* args){
+static int host_mem_find_byte(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
   int64_t handle=0, bytev=0, start=0;
   if(argc!=2 && argc!=3) return -1;
   if(expect_int(&args[0],&handle)!=0||expect_int(&args[1],&bytev)!=0) return -1;
   if(argc==3 && expect_int(&args[2],&start)!=0) return -1;
   if(start<0) return -1;
-  MemHandleEnt* e=mem_get_ent(h,(int)handle);
-  if(!e||!e->blk) return -1;
+  MemHandleEnt* e=mem_ent(h,handle);
+  if(!e) return -1;
   if((size_t)start>e->len) return push_val(vm,_bc_make_int(-1));
   unsigned char needle=(unsigned char)(bytev&0xFF);
   const unsigned char* p=e->blk->data+e->off;
@@ -3366,6 +3399,7 @@ static int host_vm_ckpt_rollback(struct VM *vm, int argc, struct Value *args) {
   return 0;
 }
 
+
 int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   struct Value args[BCVM_MAX_HOSTCALL_ARGS] = {0};
   if (argc > BCVM_MAX_HOSTCALL_ARGS)
@@ -3507,7 +3541,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_DISK_INFO:
     rc = host_disk_info(vm, argc, args);
     break;
-
   case HOST_SYS_PLATFORM:
     rc = host_sys_platform(vm, argc, args);
     break;
@@ -3520,7 +3553,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_DIR_LIST:
     rc = host_dir_list(vm, argc, args);
     break;
-
   case HOST_ARGC:
     rc = host_argc(vm, argc, args);
     break;
@@ -3533,9 +3565,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_ARGS_SET_HEX:
     rc = host_args_set_hex(vm, argc, args);
     break;
-
-
-  /* Bytes + managed memory layer */
   case HOST_BYTES_NEW:
     rc = host_bytes_new(vm, argc, args);
     break;
@@ -3569,8 +3598,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_BYTES_SET_LE:
     rc = host_bytes_set_le(vm, argc, args);
     break;
-
-  /* Bytes helpers */
   case HOST_BYTES_EQ:
     rc = host_bytes_eq(vm, argc, args);
     break;
@@ -3598,68 +3625,63 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_BYTES_APPEND_LE:
     rc = host_bytes_append_le(vm, argc, args);
     break;
-
   case HOST_MEM_SCOPE_PUSH:
-    rc = host_mem_scope_push(vm, h, argc, args);
+    rc = host_mem_scope_push(vm, argc, args);
     break;
   case HOST_MEM_SCOPE_POP:
-    rc = host_mem_scope_pop(vm, h, argc, args);
+    rc = host_mem_scope_pop(vm, argc, args);
     break;
   case HOST_MEM_NEW:
-    rc = host_mem_new(vm, h, argc, args);
+    rc = host_mem_new(vm, argc, args);
     break;
   case HOST_MEM_PIN:
-    rc = host_mem_pin(vm, h, argc, args);
+    rc = host_mem_pin(vm, argc, args);
     break;
   case HOST_MEM_PIN_PERSIST:
-    rc = host_mem_pin_persist(vm, h, argc, args);
+    rc = host_mem_pin_persist(vm, argc, args);
     break;
   case HOST_MEM_UNPIN:
-    rc = host_mem_unpin(vm, h, argc, args);
+    rc = host_mem_unpin(vm, argc, args);
     break;
   case HOST_MEM_PTR:
-    rc = host_mem_ptr(vm, h, argc, args);
+    rc = host_mem_ptr(vm, argc, args);
     break;
   case HOST_MEM_SIZE:
-    rc = host_mem_size(vm, h, argc, args);
+    rc = host_mem_size(vm, argc, args);
     break;
   case HOST_MEM_SLICE:
-    rc = host_mem_slice(vm, h, argc, args);
+    rc = host_mem_slice(vm, argc, args);
     break;
   case HOST_MEM_TO_BYTES:
-    rc = host_mem_to_bytes(vm, h, argc, args);
+    rc = host_mem_to_bytes(vm, argc, args);
     break;
   case HOST_MEM_READ:
-    rc = host_mem_read(vm, h, argc, args);
+    rc = host_mem_read(vm, argc, args);
     break;
   case HOST_MEM_WRITE:
-    rc = host_mem_write(vm, h, argc, args);
+    rc = host_mem_write(vm, argc, args);
     break;
   case HOST_MEM_GET_LE:
-    rc = host_mem_get_le(vm, h, argc, args);
+    rc = host_mem_get_le(vm, argc, args);
     break;
   case HOST_MEM_SET_LE:
-    rc = host_mem_set_le(vm, h, argc, args);
+    rc = host_mem_set_le(vm, argc, args);
     break;
   case HOST_MEM_PROMOTE:
-    rc = host_mem_promote(vm, h, argc, args);
+    rc = host_mem_promote(vm, argc, args);
     break;
-
-  /* MEM helpers */
   case HOST_MEM_FILL:
-    rc = host_mem_fill(vm, h, argc, args);
+    rc = host_mem_fill(vm, argc, args);
     break;
   case HOST_MEM_COPY:
-    rc = host_mem_copy(vm, h, argc, args);
+    rc = host_mem_copy(vm, argc, args);
     break;
   case HOST_MEM_COMPARE:
-    rc = host_mem_compare(vm, h, argc, args);
+    rc = host_mem_compare(vm, argc, args);
     break;
   case HOST_MEM_FIND_BYTE:
-    rc = host_mem_find_byte(vm, h, argc, args);
+    rc = host_mem_find_byte(vm, argc, args);
     break;
-
-  /* Encoding helpers */
   case HOST_STR_TO_CSTRZ:
     rc = host_str_to_cstrz(vm, argc, args);
     break;
@@ -3672,15 +3694,12 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_BYTES_UTF16LEZ_TO_STR:
     rc = host_bytes_utf16lez_to_str(vm, argc, args);
     break;
-
   case HOST_STR_TO_UTF8_BYTES:
     rc = host_str_to_utf8_bytes(vm, argc, args);
     break;
   case HOST_BYTES_UTF8_TO_STR:
     rc = host_bytes_utf8_to_str(vm, argc, args);
     break;
-
-  /* Dynamic FFI */
   case HOST_FFI_IMPORT:
     rc = host_ffi_import(vm, argc, args);
     break;
@@ -3696,8 +3715,6 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_FFI_CLOSE_LIB:
     rc = host_ffi_close_lib(vm, argc, args);
     break;
-
-  /* VM checkpoints */
   case HOST_VM_CKPT_PUSH:
     rc = host_vm_ckpt_push(vm, argc, args);
     break;
@@ -3707,19 +3724,12 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_VM_CKPT_ROLLBACK:
     rc = host_vm_ckpt_rollback(vm, argc, args);
     break;
-
-  /* System helpers */
   case HOST_SYS_PTR_SIZE:
     rc = host_sys_ptr_size(vm, argc, args);
     break;
   case HOST_SYS_OS_NAME:
     rc = host_sys_os_name(vm, argc, args);
     break;
-  default:
-    rc = -1;
-  }
-    for (int i = 0; i < argc; i++) {
-    value_free(&args[i]);
   }
   return rc;
 }

@@ -208,6 +208,44 @@ static int vm_ret_frame(struct VM* vm, Value retv){
 }
 
 
+
+/* OP_ADD/SUB/MUL/DIV: pop b,a; arithmetically combine; push the result.
+   Called with op == OP_ADD..OP_DIV and returns tails the VM error code the
+   caller must report (0 = ok). Keep in one place: the four opcodes share
+   operand checks, int/float promotion and result pushes. */
+#if defined(__GNUC__) || defined(__clang__)
+#define VM_NOINLINE __attribute__((noinline))
+#else
+#define VM_NOINLINE
+#endif
+
+/* noinline: with LTO, an inlineable copy would be duplicated into each of
+   the four case labels and INCREASE the text size (verified). */
+static int VM_NOINLINE vm_arith(struct VM* vm, uint8_t op){
+    Value b,a;
+    if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ return BCERR_STACK_UNDER; }
+    int isf;
+    if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); return BCERR_TYPE; }
+    if (op==OP_DIV && ((b.type==VAL_INT && b.as.i==0) ||
+                       (b.type==VAL_FLOAT && b.as.f==0.0))){
+        value_free(&a); value_free(&b); return BCERR_DIV_ZERO;
+    }
+    Value r;
+    if (isf){
+        double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
+        double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
+        double z = (op==OP_ADD)?(x+y):(op==OP_SUB)?(x-y):(op==OP_MUL)?(x*y):(x/y);
+        r = _bc_make_float(z);
+    } else {
+        int64_t x=a.as.i, y=b.as.i;
+        int64_t z = (op==OP_ADD)?(x+y):(op==OP_SUB)?(x-y):(op==OP_MUL)?(x*y):(x/y);
+        r = _bc_make_int(z);
+    }
+    value_free(&a); value_free(&b);
+    if (!vm_push(vm,r)){ return BCERR_STACK_OVER; }
+    return 0;
+}
+
 int vm_step_once(struct VM* vm){
     if (vm->ip >= vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
     uint8_t op = *vm->ip++;
@@ -279,57 +317,12 @@ int vm_step_once(struct VM* vm){
         vm->globals[idx] = v;
     } break;
 
-    case OP_ADD: {
-        Value b,a; if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
-        if (isf) {
-            double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
-            double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
-            if (!vm_push(vm,_bc_make_float(x+y))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        } else {
-            if (!vm_push(vm, _bc_make_int(a.as.i + b.as.i))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        }
-        value_free(&a); value_free(&b);
-    } break;
-
-    case OP_SUB: {
-        Value b,a; if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
-        if (isf) {
-            double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
-            double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
-            if (!vm_push(vm,_bc_make_float(x-y))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        } else {
-            if (!vm_push(vm, _bc_make_int(a.as.i - b.as.i))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        }
-        value_free(&a); value_free(&b);
-    } break;
-
-    case OP_MUL: {
-        Value b,a; if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
-        if (isf) {
-            double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
-            double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
-            if (!vm_push(vm,_bc_make_float(x*y))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        } else {
-            if (!vm_push(vm, _bc_make_int(a.as.i * b.as.i))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        }
-        value_free(&a); value_free(&b);
-    } break;
-
+    case OP_ADD:
+    case OP_SUB:
+    case OP_MUL:
     case OP_DIV: {
-        Value b,a; if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
-        if ((b.type==VAL_INT && b.as.i==0) || (b.type==VAL_FLOAT && b.as.f==0.0)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_DIV_ZERO); }
-        if (isf) {
-            double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
-            double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
-            if (!vm_push(vm,_bc_make_float(x/y))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        } else {
-            if (!vm_push(vm, _bc_make_int(a.as.i / b.as.i))){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_STACK_OVER); }
-        }
-        value_free(&a); value_free(&b);
+        int ec = vm_arith(vm, op);
+        if (ec){ RETURN_ERROR(ec); }
     } break;
 
     case OP_EQ:
