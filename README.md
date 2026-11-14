@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/logo.png" alt="MBC logo" width="512">
+</p>
+
 # MBC: a bytecode implant you actually want to operate
 
 MBC is a tiny bytecode VM for adversary-emulation and purple-team work.
