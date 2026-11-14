@@ -130,7 +130,7 @@ This is useful for deploying a single executable and swapping the payload at run
 ## Dynamic procedure import inside TLG
 
 TLG can import bytecode into a procedure slot at runtime and then call it
-with `callp()` — or with `calltry()`, which never raises on a nonzero
+with `callp()`, or with `calltry()`, which never raises on a nonzero
 procedure status (ideal for supervision code: the caller continues even when
 the imported module fails).
 
@@ -149,7 +149,7 @@ python3 tools/taramis_lang.py host.tlg -o host.bc --globals-base 128
 python3 tools/taramis_lang.py job.tlg -o job.bc --proc-id-base 3000 --helper-base 6000
 ```
 
-Unload imported modules with `host("PROC_CLEAR", min_proc_id, max_proc_id)` — the
+Unload imported modules with `host("PROC_CLEAR", min_proc_id, max_proc_id)`, the
 reference agent clears 3000-64999 after every job.
 
 ## Custom `mbc` that runs with no arguments (embedded payload)

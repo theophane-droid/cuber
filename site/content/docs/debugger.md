@@ -29,12 +29,12 @@ python3 tools/bcdbg_rt.py examples/arith.bc --build-dir build
 
 ### Commands
 
-- `:s` — step (one instruction)
-- `:r [N]` — run (until HALT / error, optionally N steps)
-- `:k [N]` — show the top of the stack (N values)
-- `:h HOSTNAME [args...]` — invoke a hostcall (e.g. `:h TIME_MS`)
-- `:m HANDLE OFF LEN` — dump memory (`MEM_READ`) as a hex dump
-- `:q` — quit
+- `:s`: step (one instruction)
+- `:r [N]`: run (until HALT / error, optionally N steps)
+- `:k [N]`: show the top of the stack (N values)
+- `:h HOSTNAME [args...]`: invoke a hostcall (e.g. `:h TIME_MS`)
+- `:m HANDLE OFF LEN`: dump memory (`MEM_READ`) as a hex dump
+- `:q`: quit
 
 Everything else is executed as Python (with access to `rt` and
 `struct(...)`).

@@ -15,30 +15,30 @@ announces (`HELLO linux` / `HELLO windows`).
 
 ## CLI basics
 
-- `agents` — list connected agents (the current session is marked `*`)
-- `use [id]` — enter an agent session (`use` alone picks the first agent)
-- `back` — leave the session
-- `jobs` — list the session's jobs (color-coded by state)
-- `fg <job_id>` — stream job output until it completes (prints elapsed time,
+- `agents`: list connected agents (the current session is marked `*`)
+- `use [id]`: enter an agent session (`use` alone picks the first agent)
+- `back`: leave the session
+- `jobs`: list the session's jobs (color-coded by state)
+- `fg <job_id>`: stream job output until it completes (prints elapsed time,
   and stops instead of hanging if the agent disconnects mid-follow)
-- `last` — re-run the previous dispatching command verbatim
-- `exit` — quit (EOF / Ctrl-D also quits)
+- `last`: re-run the previous dispatching command verbatim
+- `exit`: quit (EOF / Ctrl-D also quits)
 
 ### Console conveniences
 
 - **readline** line editing with persistent history (`~/.taramis_history`)
   when stdin is a terminal.
-- **An empty line repeats the last command** — handy for poll-style jobs.
+- **An empty line repeats the last command**, handy for poll-style jobs.
 - **Unknown commands get a "did you mean" hint** instead of a flat error.
-- **Colored output** (agent line, job states, errors) — automatically disabled
+- **Colored output** (agent line, job states, errors), automatically disabled
   when stdout is not a terminal or `NO_COLOR` is set.
 - The prompt shows the selected agent and its platform:
   `taramis(1·linux)>`.
 
 ## Running bytecode
 
-- `runbc <module> [args...]` — send a module and follow its output
-- `bgbc <module> [args...]` — send in background (`fg <id>` to follow later)
+- `runbc <module> [args...]`: send a module and follow its output
+- `bgbc <module> [args...]`: send in background (`fg <id>` to follow later)
 
 `<module>` accepts, in resolution order:
 

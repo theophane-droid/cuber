@@ -16,53 +16,53 @@ The VM pops `argc` values from the stack. Argument order is preserved:
 Most host calls push **one** return value, but a few may push multiple values (documented below).
 
 > **Note**: IDs and names are generated from `include/bcvm_ref.h`
-> (`BCVM_HOSTCALL_LIST`) — the single source of truth shared by the C
+> (`BCVM_HOSTCALL_LIST`), the single source of truth shared by the C
 > dispatcher, the assembler and the TLG compiler (via `tools/refparse.py`).
 
 ---
 
 ## Console / basic
 
-- `PRINT (0)` — prints all arguments separated by spaces and adds `\n`.
-- `STRLEN (1)` — `string -> int`.
-- `SLEEP_MS (2)` — `int -> (void)`.
-- `TIME_MS (3)` — `() -> int`.
-- `RANDOM_INT (4)` — `(min:int, max:int) -> int`.
-- `RANDOM_F01 (5)` — `() -> float`.
+- `PRINT (0)`: prints all arguments separated by spaces and adds `\n`.
+- `STRLEN (1)`: `string -> int`.
+- `SLEEP_MS (2)`: `int -> (void)`.
+- `TIME_MS (3)`: `() -> int`.
+- `RANDOM_INT (4)`: `(min:int, max:int) -> int`.
+- `RANDOM_F01 (5)`: `() -> float`.
 
 ---
 
 ## Processes (policy: allow_process)
 
-- `PROC_EXEC (10)` — run program, wait, return exit code.
+- `PROC_EXEC (10)`: run program, wait, return exit code.
   - Args: `prog:string, [arg:string...]`
   - Returns: `int`
 
-- `PROC_RUN_CAPTURE (11)` — run program and capture stdout+stderr.
+- `PROC_RUN_CAPTURE (11)`: run program and capture stdout+stderr.
   - Args: `prog:string, [arg:string...]`
   - Returns: `string`
 
 - Streaming:
-  - `PROC_RUN_STREAM_OPEN (12)` — returns stream handle (int)
-  - `PROC_RUN_STREAM_READ (13)` — `(handle:int) -> string|bytes|nil`
-  - `PROC_RUN_STREAM_CLOSE (14)` — `(handle:int) -> exit_code:int`
+  - `PROC_RUN_STREAM_OPEN (12)`: returns stream handle (int)
+  - `PROC_RUN_STREAM_READ (13)`: `(handle:int) -> string|bytes|nil`
+  - `PROC_RUN_STREAM_CLOSE (14)`: `(handle:int) -> exit_code:int`
 
 ---
 
 ## Networking (policy: allow_network)
 
-- `NET_CONNECT (20)` — `(host:string, port:string) -> socket:int`
-- `NET_SEND (21)` — `(socket:int, data:string|bytes) -> sent:int`
-- `NET_RECV (22)` — `(socket:int, max_bytes:int) -> bytes`
-- `NET_CLOSE (23)` — `(socket:int) -> (void)`
-- `NET_LISTEN (24)` — `(host:string, port:string) -> listener:int`
-- `NET_ACCEPT (25)` — `(listener:int) -> socket:int`
+- `NET_CONNECT (20)`: `(host:string, port:string) -> socket:int`
+- `NET_SEND (21)`: `(socket:int, data:string|bytes) -> sent:int`
+- `NET_RECV (22)`: `(socket:int, max_bytes:int) -> bytes`
+- `NET_CLOSE (23)`: `(socket:int) -> (void)`
+- `NET_LISTEN (24)`: `(host:string, port:string) -> listener:int`
+- `NET_ACCEPT (25)`: `(listener:int) -> socket:int`
 
 Non-raising variants (used by supervision loops such as the management agent):
 
-- `NET_CONNECT_TRY (120)` — `(host:string, port:string) -> socket:int`, `-1` on failure (never raises)
-- `NET_SEND_TRY (121)` — `(socket:int, data:string|bytes) -> sent:int`, `-1` on failure (never raises)
-- `NET_RECV_TRY (122)` — `(socket:int, max_bytes:int) -> string`, `""` on failure or no data (never raises)
+- `NET_CONNECT_TRY (120)`: `(host:string, port:string) -> socket:int`, `-1` on failure (never raises)
+- `NET_SEND_TRY (121)`: `(socket:int, data:string|bytes) -> sent:int`, `-1` on failure (never raises)
+- `NET_RECV_TRY (122)`: `(socket:int, max_bytes:int) -> string`, `""` on failure or no data (never raises)
 
 If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are allowed.
 
@@ -70,32 +70,32 @@ If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are all
 
 ## String helpers
 
-- `STR_FIND (30)` — `(hay:string, needle:string[, from:int]) -> index:int (-1 if not found)`
+- `STR_FIND (30)`: `(hay:string, needle:string[, from:int]) -> index:int (-1 if not found)`
   - `from` is an optional byte offset (clamped to the string; out-of-range returns -1).
-- `STR_REPLACE (31)` — `(s:string, needle:string, repl:string) -> string`
-- `RE_MATCH (32)` — `(s:string, regex:string) -> bool` (POSIX; may be unavailable on Windows builds)
-- `RE_REPLACE (33)` — `(s:string, regex:string, repl:string) -> string`
-- `STR_CONTAINS (34)` — `(s:string, sub:string) -> bool`
-- `STR_STARTSWITH (35)` — `(s:string, prefix:string) -> bool`
-- `STR_ENDSWITH (36)` — `(s:string, suffix:string) -> bool`
-- `STR_BETWEEN (37)` — `(s:string, left:string, right:string) -> string|nil`
+- `STR_REPLACE (31)`: `(s:string, needle:string, repl:string) -> string`
+- `RE_MATCH (32)`: `(s:string, regex:string) -> bool` (POSIX; may be unavailable on Windows builds)
+- `RE_REPLACE (33)`: `(s:string, regex:string, repl:string) -> string`
+- `STR_CONTAINS (34)`: `(s:string, sub:string) -> bool`
+- `STR_STARTSWITH (35)`: `(s:string, prefix:string) -> bool`
+- `STR_ENDSWITH (36)`: `(s:string, suffix:string) -> bool`
+- `STR_BETWEEN (37)`: `(s:string, left:string, right:string) -> string|nil`
 
 ---
 
 ## Filesystem (policy: allow_fs)
 
-- `FILE_READ (40)` — `(path:string) -> bytes` (size limited)
-- `FILE_WRITE (41)` — `(path:string, data:string|bytes) -> int(written)`
-- `FILE_CREATE (42)` — `(path:string) -> bool`
-- `FILE_EXISTS (43)` — `(path:string) -> bool`
-- `FILE_STAT (44)` — `(path:string) -> string(JSON)`
-- `DISK_INFO (45)` — `() -> string(JSON)`
+- `FILE_READ (40)`: `(path:string) -> bytes` (size limited)
+- `FILE_WRITE (41)`: `(path:string, data:string|bytes) -> int(written)`
+- `FILE_CREATE (42)`: `(path:string) -> bool`
+- `FILE_EXISTS (43)`: `(path:string) -> bool`
+- `FILE_STAT (44)`: `(path:string) -> string(JSON)`
+- `DISK_INFO (45)`: `() -> string(JSON)`
 
 
-- `SYS_PLATFORM (46)` — `() -> string` (`"linux"` or `"windows"`)
-- `CWD (47)` — `() -> string` (current working directory)
-- `CHDIR (48)` — `(path:string) -> bool`
-- `DIR_LIST (49)` — `([path:string]) -> string` (newline-separated entry names)
+- `SYS_PLATFORM (46)`: `() -> string` (`"linux"` or `"windows"`)
+- `CWD (47)`: `() -> string` (current working directory)
+- `CHDIR (48)`: `(path:string) -> bool`
+- `DIR_LIST (49)`: `([path:string]) -> string` (newline-separated entry names)
 
 ### Job / module arguments
 
@@ -103,10 +103,10 @@ These are **positional arguments** provided either by the management server
 (`runbc`/`bgbc` with the `JOB` line) or by the `mbc` runner (any arguments
 after the bytecode path on the command line).
 
-- `ARGC (52)` — `() -> int`
-- `ARGV (53)` — `(i:int) -> string` (empty string if out of range)
-- `ARGV_INT (54)` — `(i:int, default:int) -> int` (base-10 parse or default)
-- `ARGS_SET_HEX (55)` — `(argc:int, joined_hex:string) -> bool`
+- `ARGC (52)`: `() -> int`
+- `ARGV (53)`: `(i:int) -> string` (empty string if out of range)
+- `ARGV_INT (54)`: `(i:int, default:int) -> int` (base-10 parse or default)
+- `ARGS_SET_HEX (55)`: `(argc:int, joined_hex:string) -> bool`
   - Internal: sets args from a whitespace-separated list of hex-encoded UTF-8 tokens.
 
 If `fs_root` is set, paths are restricted to that subtree.
@@ -115,25 +115,25 @@ If `fs_root` is set, paths are restricted to that subtree.
 
 ## HTTP / WebSocket (policy: allow_network)
 
-- `HTTP_REQUEST (50)` — performs an HTTP/HTTPS request via libcurl.
+- `HTTP_REQUEST (50)`: performs an HTTP/HTTPS request via libcurl.
   - Args: `method:string, url:string, [body:string|bytes|nil], [headers:string]`
   - Returns: pushes `status:int` then `body:bytes` (body is on top of the stack)
   - `headers` is newline-separated, e.g. `"Accept: */*\nX-Test: 1\n"`
   - If policy `allow_insecure_tls` is enabled, TLS verification can be disabled.
 
-- `WS_CONNECT (60)` — `(url:string) -> ws:int`
-- `WS_SEND (61)` — `(ws:int, data:string|bytes) -> int(sent)`
-- `WS_RECV (62)` — `(ws:int, max_bytes:int) -> string|bytes|nil`
-- `WS_CLOSE (63)` — `(ws:int) -> (void)`
+- `WS_CONNECT (60)`: `(url:string) -> ws:int`
+- `WS_SEND (61)`: `(ws:int, data:string|bytes) -> int(sent)`
+- `WS_RECV (62)`: `(ws:int, max_bytes:int) -> string|bytes|nil`
+- `WS_CLOSE (63)`: `(ws:int) -> (void)`
 
 ---
 
 ## Dynamic procedure import
 
-- `PROC_IMPORT (51)` — imports bytecode from bytes/string into a procedure slot.
+- `PROC_IMPORT (51)`: imports bytecode from bytes/string into a procedure slot.
   - Args: `proc_id:int, argc:int, payload:bytes|string`
   - Returns: pushes `err:int` (0 on success)
-- `PROC_CLEAR (56)` — `(min_proc_id:int, max_proc_id:int) -> removed:int`
+- `PROC_CLEAR (56)`: `(min_proc_id:int, max_proc_id:int) -> removed:int`
   - Deletes all registered procedures with proc id in `[min, max]` and frees the
     bytecodes owned by them. Long-running hosts (the management agent) use it
     to unload job modules; see `system_procs.md` for the standard ranges.
@@ -146,29 +146,29 @@ All numeric accessors use **little-endian** encoding.
 
 Core:
 
-- `BYTES_NEW (70)` — `(size:int) -> bytes`
-- `BYTES_LEN (71)` — `(b:bytes) -> int`
-- `BYTES_SLICE (72)` — `(b:bytes, off:int, len:int) -> bytes` (copy)
-- `BYTES_RESIZE (73)` — `(b:bytes, new_len:int) -> bytes`
-- `BYTES_FILL (74)` — `(b:bytes, off:int, len:int, byte:int) -> bytes`
-- `BYTES_COPY (75)` — `(dst:bytes, dst_off:int, src:bytes, src_off:int, len:int) -> bytes`
-- `BYTES_CONCAT (76)` — `(a:bytes, b:bytes) -> bytes`
-- `BYTES_TO_HEX (77)` — `(b:bytes) -> string`
-- `BYTES_FROM_HEX (78)` — `(s:string) -> bytes`
-- `BYTES_GET_LE (79)` — `(b:bytes, off:int, width:int{1,2,4,8}) -> int`
-- `BYTES_SET_LE (80)` — `(b:bytes, off:int, width:int{1,2,4,8}, value:int) -> bytes`
+- `BYTES_NEW (70)`: `(size:int) -> bytes`
+- `BYTES_LEN (71)`: `(b:bytes) -> int`
+- `BYTES_SLICE (72)`: `(b:bytes, off:int, len:int) -> bytes` (copy)
+- `BYTES_RESIZE (73)`: `(b:bytes, new_len:int) -> bytes`
+- `BYTES_FILL (74)`: `(b:bytes, off:int, len:int, byte:int) -> bytes`
+- `BYTES_COPY (75)`: `(dst:bytes, dst_off:int, src:bytes, src_off:int, len:int) -> bytes`
+- `BYTES_CONCAT (76)`: `(a:bytes, b:bytes) -> bytes`
+- `BYTES_TO_HEX (77)`: `(b:bytes) -> string`
+- `BYTES_FROM_HEX (78)`: `(s:string) -> bytes`
+- `BYTES_GET_LE (79)`: `(b:bytes, off:int, width:int{1,2,4,8}) -> int`
+- `BYTES_SET_LE (80)`: `(b:bytes, off:int, width:int{1,2,4,8}, value:int) -> bytes`
 
 Helpers:
 
-- `BYTES_EQ (102)` — `(a:bytes, b:bytes) -> bool`
-- `BYTES_CMP (103)` — `(a:bytes, b:bytes) -> int(-1|0|1)` lexicographic
-- `BYTES_FIND (104)` — `(hay:bytes, needle:bytes, [start:int]) -> int(index|-1)`
-- `BYTES_FIND_BYTE (105)` — `(b:bytes, byte:int, [start:int]) -> int(index|-1)`
-- `BYTES_XOR (106)` — `(a:bytes, b:bytes) -> bytes` (same length)
-- `BYTES_AND (107)` — `(a:bytes, b:bytes) -> bytes` (same length)
-- `BYTES_OR (108)` — `(a:bytes, b:bytes) -> bytes` (same length)
-- `BYTES_PACK_LE (109)` — `(width:int{1,2,4,8}, value:int) -> bytes`
-- `BYTES_APPEND_LE (110)` — `(b:bytes, width:int{1,2,4,8}, value:int) -> bytes`
+- `BYTES_EQ (102)`: `(a:bytes, b:bytes) -> bool`
+- `BYTES_CMP (103)`: `(a:bytes, b:bytes) -> int(-1|0|1)` lexicographic
+- `BYTES_FIND (104)`: `(hay:bytes, needle:bytes, [start:int]) -> int(index|-1)`
+- `BYTES_FIND_BYTE (105)`: `(b:bytes, byte:int, [start:int]) -> int(index|-1)`
+- `BYTES_XOR (106)`: `(a:bytes, b:bytes) -> bytes` (same length)
+- `BYTES_AND (107)`: `(a:bytes, b:bytes) -> bytes` (same length)
+- `BYTES_OR (108)`: `(a:bytes, b:bytes) -> bytes` (same length)
+- `BYTES_PACK_LE (109)`: `(width:int{1,2,4,8}, value:int) -> bytes`
+- `BYTES_APPEND_LE (110)`: `(b:bytes, width:int{1,2,4,8}, value:int) -> bytes`
 
 ---
 
@@ -178,55 +178,55 @@ MEM handles are integers managed by the host runtime. They provide stable addres
 
 Scopes:
 
-- `MEM_SCOPE_PUSH (81)` — `() -> depth:int`
-- `MEM_SCOPE_POP (82)` — `() -> freed:int`
+- `MEM_SCOPE_PUSH (81)`: `() -> depth:int`
+- `MEM_SCOPE_POP (82)`: `() -> freed:int`
 
 Allocation / lifetime:
 
-- `MEM_NEW (83)` — `(size:int) -> handle:int`
-- `MEM_PIN (84)` — `(b:bytes) -> handle:int` (copy into pinned memory)
-- `MEM_PIN_PERSIST (85)` — `(b:bytes) -> handle:int` (survives scope pop)
-- `MEM_UNPIN (86)` — `(handle:int) -> int(0|1)`
-- `MEM_PROMOTE (95)` — `(handle:int) -> handle:int` (move handle to parent scope)
+- `MEM_NEW (83)`: `(size:int) -> handle:int`
+- `MEM_PIN (84)`: `(b:bytes) -> handle:int` (copy into pinned memory)
+- `MEM_PIN_PERSIST (85)`: `(b:bytes) -> handle:int` (survives scope pop)
+- `MEM_UNPIN (86)`: `(handle:int) -> int(0|1)`
+- `MEM_PROMOTE (95)`: `(handle:int) -> handle:int` (move handle to parent scope)
 
 Access:
 
-- `MEM_PTR (87)` — `(handle:int) -> int(pointer)`
-- `MEM_SIZE (88)` — `(handle:int) -> int`
-- `MEM_SLICE (89)` — `(handle:int, off:int, len:int) -> handle:int` (view)
-- `MEM_TO_BYTES (90)` — `(handle:int) -> bytes` (copy)
-- `MEM_READ (91)` — `(handle:int, off:int, len:int) -> bytes` (copy)
-- `MEM_WRITE (92)` — `(handle:int, off:int, data:bytes) -> int(written)`
-- `MEM_GET_LE (93)` — `(handle:int, off:int, width:int{1,2,4,8}) -> int`
-- `MEM_SET_LE (94)` — `(handle:int, off:int, width:int{1,2,4,8}, value:int) -> int(1)`
+- `MEM_PTR (87)`: `(handle:int) -> int(pointer)`
+- `MEM_SIZE (88)`: `(handle:int) -> int`
+- `MEM_SLICE (89)`: `(handle:int, off:int, len:int) -> handle:int` (view)
+- `MEM_TO_BYTES (90)`: `(handle:int) -> bytes` (copy)
+- `MEM_READ (91)`: `(handle:int, off:int, len:int) -> bytes` (copy)
+- `MEM_WRITE (92)`: `(handle:int, off:int, data:bytes) -> int(written)`
+- `MEM_GET_LE (93)`: `(handle:int, off:int, width:int{1,2,4,8}) -> int`
+- `MEM_SET_LE (94)`: `(handle:int, off:int, width:int{1,2,4,8}, value:int) -> int(1)`
 
 Bulk helpers:
 
-- `MEM_FILL (111)` — `(handle:int, off:int, len:int, byte:int) -> int(written)`
-- `MEM_COPY (112)` — `(dst:int, dst_off:int, src:int, src_off:int, len:int) -> int(written)`
-- `MEM_COMPARE (113)` — `(a:int, a_off:int, b:int, b_off:int, len:int) -> int(-1|0|1)`
-- `MEM_FIND_BYTE (114)` — `(handle:int, byte:int, [start:int]) -> int(index|-1)`
+- `MEM_FILL (111)`: `(handle:int, off:int, len:int, byte:int) -> int(written)`
+- `MEM_COPY (112)`: `(dst:int, dst_off:int, src:int, src_off:int, len:int) -> int(written)`
+- `MEM_COMPARE (113)`: `(a:int, a_off:int, b:int, b_off:int, len:int) -> int(-1|0|1)`
+- `MEM_FIND_BYTE (114)`: `(handle:int, byte:int, [start:int]) -> int(index|-1)`
 
 ---
 
 ## Encoding / casting helpers
 
-- `STR_TO_CSTRZ (96)` — `(s:string) -> bytes` (UTF-8 + NUL)
-- `BYTES_CSTRZ_TO_STR (97)` — `(b:bytes, [off:int]) -> string`
-- `STR_TO_UTF16LEZ (98)` — `(s:string) -> bytes` (UTF-16LE + NUL)
-- `BYTES_UTF16LEZ_TO_STR (99)` — `(b:bytes, [off:int], [max_u16:int]) -> string`
+- `STR_TO_CSTRZ (96)`: `(s:string) -> bytes` (UTF-8 + NUL)
+- `BYTES_CSTRZ_TO_STR (97)`: `(b:bytes, [off:int]) -> string`
+- `STR_TO_UTF16LEZ (98)`: `(s:string) -> bytes` (UTF-16LE + NUL)
+- `BYTES_UTF16LEZ_TO_STR (99)`: `(b:bytes, [off:int], [max_u16:int]) -> string`
 
 Extra:
 
-- `STR_TO_UTF8_BYTES (115)` — `(s:string) -> bytes` (raw UTF-8, no NUL)
-- `BYTES_UTF8_TO_STR (116)` — `(b:bytes, [off:int], [len:int]) -> string` (treat bytes as UTF-8)
+- `STR_TO_UTF8_BYTES (115)`: `(s:string) -> bytes` (raw UTF-8, no NUL)
+- `BYTES_UTF8_TO_STR (116)`: `(b:bytes, [off:int], [len:int]) -> string` (treat bytes as UTF-8)
 
 ---
 
 ## System helpers
 
-- `SYS_PTR_SIZE (100)` — `() -> int` (4 or 8)
-- `SYS_OS_NAME (101)` — `() -> string` (`"windows"` or `"linux"`)
+- `SYS_PTR_SIZE (100)`: `() -> int` (4 or 8)
+- `SYS_OS_NAME (101)`: `() -> string` (`"windows"` or `"linux"`)
 
 ---
 
@@ -241,7 +241,7 @@ Runtime gate:
   `CFG_SET("POLY","FFI",1)`.
 
 **Every native call runs under the fault guard** (`sys_ffi_call_guarded()`):
-a faulting call (bad signature, bad pointer) does not kill the process —
+a faulting call (bad signature, bad pointer) does not kill the process:
 `FFI_CALL` returns `nil` and `FFI_LAST_ERR` reports `6`. See `errors.md`.
 
 Limitations by design:
@@ -277,13 +277,13 @@ Returns:
 
 ### FFI error codes (FFI_LAST_ERR, 132)
 
-- `0` — ok
-- `1` — generic fallback (resolution failure with no OS error)
-- `2` — library table full (64 libs max)
-- `3` — invalid library index
-- `4` — symbol table full (256 symbols max)
-- `5` — FFI unsupported on this build (32-bit)
-- `6` — **native fault**: the call raised SIGSEGV/SIGBUS/SIGFPE/SIGILL (or a
+- `0`: ok
+- `1`: generic fallback (resolution failure with no OS error)
+- `2`: library table full (64 libs max)
+- `3`: invalid library index
+- `4`: symbol table full (256 symbols max)
+- `5`: FFI unsupported on this build (32-bit)
+- `6`: **native fault**: the call raised SIGSEGV/SIGBUS/SIGFPE/SIGILL (or a
   Windows structured exception) and was recovered by the guard. The VM
   survived; `FFI_CALL` returned `nil`.
 

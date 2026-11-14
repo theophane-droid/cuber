@@ -3,7 +3,7 @@ title: "The bytecode agent"
 ---
 
 
-The agent is a **bytecode program** — not a compiled-in feature. It turns a
+The agent is a **bytecode program**, not a compiled-in feature. It turns a
 deployed `mbc` runner into a remotely-controlled shell that:
 
 1. connects to the management server and announces itself,
@@ -46,7 +46,7 @@ The agent relies on the namespace rules from `system_procs.md`:
 
 | slot | use |
 |---|---|
-| PROC 2 | print hook — forwards job output to the server as `OUT` lines |
+| PROC 2 | print hook, forwards job output to the server as `OUT` lines |
 | PROC 101 | one poll cycle |
 | PROC 250 | import target for job modules |
 | proc ids 300+ | the agent's own functions (`--proc-id-base 300`, the compiler default) |
@@ -54,7 +54,7 @@ The agent relies on the namespace rules from `system_procs.md`:
 
 Job modules compiled by the server use proc ids 3000+ / helpers 6000+ and global
 slots 0-127, and the agent clears proc ids 3000-64999 with `PROC_CLEAR` after
-every job. The result: **jobs can never collide with, or crash, the agent** —
+every job. The result: **jobs can never collide with, or crash, the agent**;
 even a job that raises, halts, or fault-keeps running.
 
 ## Building and running an agent

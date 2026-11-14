@@ -1,5 +1,5 @@
 ---
-title: "TLG — a tiny Python-subset language that compiles to BCVM"
+title: "TLG: a tiny Python-subset language that compiles to BCVM"
 ---
 
 
@@ -150,7 +150,7 @@ def main():
 TLG exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
 They compile directly to hostcalls or VM opcodes.
 
-### `mem.*` — managed memory handles
+### `mem.*`: managed memory handles
 
 Maps to `HOST MEM_*` calls (see `docs/host_api.md`). Useful for preparing native
 layouts for FFI:
@@ -161,16 +161,16 @@ layouts for FFI:
 - `mem.read(handle, off, len)` / `mem.write(handle, off, bytes)`
 - `mem.scope_push()` / `mem.scope_pop()` / `mem.promote(handle)`
 
-### `bytes.*` — immutable buffers
+### `bytes.*`: immutable buffers
 
 Maps to `HOST BYTES_*` calls.
 
-### `enc.*` — encoding helpers
+### `enc.*`: encoding helpers
 
 Maps to helpers like `STR_TO_CSTRZ`, `BYTES_CSTRZ_TO_STR`, `STR_TO_UTF16LEZ`,
 `BYTES_UTF16LEZ_TO_STR`, etc.
 
-### `ffi.*` — dynamic FFI
+### `ffi.*`: dynamic FFI
 
 - `ffi.import_(lib, sym)` -> `FFI_IMPORT`
 - `ffi.call(fn_handle, *args)` -> `FFI_CALL`
@@ -187,7 +187,7 @@ It also provides:
 
 See: `docs/tlg_structs.md`.
 
-### `args.*` — runtime argv (set by the runner or the management server)
+### `args.*`: runtime argv (set by the runner or the management server)
 
 - `args.count()` -> number of arguments
 - `args.get(i)` -> argument `i` as a string
@@ -196,31 +196,31 @@ See: `docs/tlg_structs.md`.
 Sources: trailing command-line arguments of `mbc <file.bc> ...`, or job
 arguments sent with `runbc`/`bgbc`.
 
-### `fs.*` — filesystem (policy: allow_fs)
+### `fs.*`: filesystem (policy: allow_fs)
 
 - `fs.read(path, soft=0)` -> bytes (soft: unreadable/missing file returns empty bytes instead of failing the job)
 - `fs.write(path, data)` -> written count
 - `fs.create(path)`, `fs.exists(path)`, `fs.list(path)` -> string listing
 
-### `net.*` — non-raising TCP client helpers (policy: allow_network)
+### `net.*`: non-raising TCP client helpers (policy: allow_network)
 
 - `net.connect(host, port)` -> socket handle or -1
 - `net.send(sock, data)` -> sent or -1
 - `net.recv(sock, maxlen)` -> data or "" (empty when nothing available)
 - `net.close(sock)`
 
-### `process.*` — run external programs (policy: allow_process)
+### `process.*`: run external programs (policy: allow_process)
 
 - `process.exec(cmd, [args...])` -> exit code
 - `process.capture(cmd, [args...])` -> captured stdout/stderr as string
 
-### `proc.*` — dynamic procedure import
+### `proc.*`: dynamic procedure import
 
 - `proc.import(proc id, argc, payload_bytes_or_string)`
 - `proc.import_file(proc id, argc, path)`
 - `proc.import_http(proc id, argc, url)` *(requires network enabled at runner level)*
 
-### `vm.*` — checkpoints (rollback safety)
+### `vm.*`: checkpoints (rollback safety)
 
 Checkpoints snapshot VM state so you can **rollback** after running untrusted code.
 
@@ -236,7 +236,7 @@ Checkpoints snapshot VM state so you can **rollback** after running untrusted co
 
 Passing `id` is optional; `0` means "top of checkpoint stack".
 
-### `vm.introspect` — live introspection
+### `vm.introspect`: live introspection
 
 - `vm.introspect(what)` -> returns a string snapshot of the VM's own state
   (detailed table in the host API doc, `VM_INTROSPECT (143)`)
@@ -246,7 +246,7 @@ store, `5` non-nil globals, `6` resolved FFI symbols, `7` installed dispatch
 hooks. Other values return `nil`. Used by the `vm` builtin - handy to
 leak-check a long-running beacon.
 
-### `hook.*` — FFI dispatch hooks (policy: allow_ffi)
+### `hook.*`: FFI dispatch hooks (policy: allow_ffi)
 
 Redirect any `ffi.call` to a resolved symbol into a bytecode proc at
 runtime. The proc receives the original arguments and its integer return
@@ -279,7 +279,7 @@ program on disk.
 
 Example: `examples/lang_v1_ckpt_rollback.tlg`.
 
-### `http.*` — normalized HTTP helpers
+### `http.*`: normalized HTTP helpers
 
 `HTTP_REQUEST` returns **two** stack values (`status`, `body`). In TLG V1, every
 expression must leave exactly one value on the stack, so you should use:
@@ -287,7 +287,7 @@ expression must leave exactly one value on the stack, so you should use:
 - `http.request_body(method, url, [body], [headers])` -> returns `body` and discards `status`
 - `http.request_status(method, url, [body], [headers])` -> returns `status` and discards `body`
 
-### `sys.*` — small system helpers
+### `sys.*`: small system helpers
 
 - `sys.platform()` -> `"linux"` or `"windows"`
 - `sys.os_name()` -> OS name string

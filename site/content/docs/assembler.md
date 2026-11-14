@@ -34,9 +34,9 @@ jumps).
 
 ## Literals
 
-- `PUSHI #42` — integer
-- `PUSHF #3.14` or `PUSHF 3.14` — float
-- `PUSHS "text"` — string, escapes: `\n`, `\t`, `\"`, `\\`
+- `PUSHI #42`: integer
+- `PUSHF #3.14` or `PUSHF 3.14`, float
+- `PUSHS "text"`: string, escapes: `\n`, `\t`, `\"`, `\\`
 
 ## Labels and jumps
 
@@ -72,10 +72,10 @@ source of truth for all tools.
 
 ## Procedures
 
-- `PROCSET <proc id> <argc> <label>` — register a procedure
-- `CALLP <proc id> <argc>` — call it
-- `ARG <index>` — read an argument of the current frame
-- `RET` — return (the value under the argument area is the result)
+- `PROCSET <proc id> <argc> <label>`: register a procedure
+- `CALLP <proc id> <argc>`: call it
+- `ARG <index>`: read an argument of the current frame
+- `RET`: return (the value under the argument area is the result)
 
 A called proc returns a `(status, result)` pair to its caller; `RET` with
 nothing above the args returns `(0, nil)`. `HALT` inside a procedure frame

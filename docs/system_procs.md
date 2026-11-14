@@ -25,12 +25,12 @@ module-owned bytecodes.
 They *can* be redefined in bytecode (with a warning), but doing so can break
 the runtime.
 
-### PROC 0 — main entrypoint
+### PROC 0: main entrypoint
 
 - The runner automatically registers PROC `0` at offset 0 of the initially
   loaded bytecode, so any module can reliably `CALLP 0` as "main".
 
-### PROC 2 — print hook
+### PROC 2: print hook
 
 - If PROC `2` is **not defined**, `print(...)` writes to **stdout**.
 - If PROC `2` **is defined**, `print(...)` becomes a **fire-and-forget call**
@@ -39,7 +39,7 @@ the runtime.
 - The executing PROC 2's OWN prints go to stdout (recursion guard via a
   call-depth counter).
 
-### PROC 1 — embedded bootstrap (runner-provided)
+### PROC 1: embedded bootstrap (runner-provided)
 
 - `mbc --program payload.bc` (and the embedded-payload build mode) imports the
   payload as PROC `1` (argc 0); the built-in bootstrap calls it and halts.

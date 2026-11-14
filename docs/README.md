@@ -4,13 +4,13 @@ All BCVM documentation lives here, in English.
 
 ## Suggested reading order
 
-1. `quickstart.md` — build and run your first bytecode / TLG program.
-2. `architecture.md` — how the VM is layered and what keeps it stable.
-3. `bytecode.md` and `assembler.md` — the wire format and its assembly form.
-4. `tlg_guide.md` — the high-level authoring language (recommended).
-5. `host_api.md` — the syscall-like hostcall surface.
-6. `agent.md` + `management_server.md` — remote control of deployed runners.
-7. `security_policy.md` — what a runner is allowed to do, and how to change it at runtime.
+1. `quickstart.md`, build and run your first bytecode / TLG program.
+2. `architecture.md`, how the VM is layered and what keeps it stable.
+3. `bytecode.md` and `assembler.md`, the wire format and its assembly form.
+4. `tlg_guide.md`, the high-level authoring language (recommended).
+5. `host_api.md`, the syscall-like hostcall surface.
+6. `agent.md` + `management_server.md`, remote control of deployed runners.
+7. `security_policy.md`, what a runner is allowed to do, and how to change it at runtime.
 
 ## Reference
 

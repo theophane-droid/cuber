@@ -50,7 +50,7 @@ Notes:
 
 - `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK.
 - The produced binary `build-win64/mbc.exe` links only against the system
-  DLLs (ws2_32 via the static import lib) — no extra runtime dependencies.
+  DLLs (ws2_32 via the static import lib), no extra runtime dependencies.
 - The cross-build is exercised by the test workflow and produces no
   warnings; a Windows fault-guard/agent smoke test under Wine is included
   (`examples/nativeffi_pack/windows_ffi_fault_guard.tlg`, the agent).
@@ -66,7 +66,7 @@ smallest working binary:
 
 - ELF: `-fno-ident -Wl,--build-id=none` always; with clang additionally
   `-flto -fuse-ld=lld -Wl,--icf=all` (link-time optimization plus identical
-  code folding — the single biggest win, several KiB off the interpreter).
+  code folding, the single biggest win, several KiB off the interpreter).
 - MinGW PE: only `-fno-ident`. Lowering `--file-alignment` below the default
   512 saves ~700 bytes but produced loaders-mangled binaries in testing
   (crash under Wine); it is deliberately NOT used.
@@ -92,7 +92,7 @@ cmake --build build -j
 ```
 
 Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
-`host_call` (the hostcall switch) and the CLI usage text in `main` — i.e. the
+`host_call` (the hostcall switch) and the CLI usage text in `main`, i.e. the
 features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
 hundred KiB because of its dependency tree.
 

@@ -12,7 +12,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
-This produces `build/mbc` — the interpreter (a few tens of KB). Optional
+This produces `build/mbc`, the interpreter (a few tens of KB). Optional
 feature flags are described in `build_and_linking.md`; none are needed here.
 
 ## 2. Run bytecode
@@ -72,13 +72,13 @@ python3 tools/taramis_lang.py hello.tlg --run
 
 ## 4. Deploy a remotely-controlled runner (agent + server)
 
-Terminal 1 — the operator console:
+Terminal 1, the operator console:
 
 ```sh
 python3 server/taramis_server.py --port 9001
 ```
 
-Terminal 2 — an agent (edit `SERVER_HOST`/`SERVER_PORT` at the top of
+Terminal 2, an agent (edit `SERVER_HOST`/`SERVER_PORT` at the top of
 `agents/taramis_agent.tlg`, then compile it):
 
 ```sh

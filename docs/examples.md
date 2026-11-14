@@ -1,6 +1,6 @@
 # Examples and wrappers
 
-## wrappers/ — ready-to-use job modules
+## wrappers/: ready-to-use job modules
 
 The `wrappers/` folder ships small, self-contained TLG job modules that run
 standalone or under the management server. List and usage in
@@ -16,7 +16,7 @@ standalone or under the management server. List and usage in
 | `exec_capture` | run a program, capture stdout |
 | `native_os_pid` | native OS PID via dynamic FFI (cross-platform) |
 
-## examples/ — language and VM feature tours
+## examples/: language and VM feature tours
 
 Assemble and run (bcasm examples):
 
@@ -61,7 +61,7 @@ python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
 | `lang_v1_dyn_import_file.tlg` | runtime module import from disk |
 | `lang_v1_dyn_import_http.tlg` | runtime module import over HTTP |
 | `lang_v1_linux_getcwd.tlg` | manual libc FFI (Linux) |
-| `lang_v1_linux_getcwd_auto.tlg` — in nativeffi pack | auto-mode FFI |
+| `lang_v1_linux_getcwd_auto.tlg`, in nativeffi pack | auto-mode FFI |
 | `lang_v1_windows_getcomputername.tlg` | FFI with UTF-16 OUT buffer (Windows) |
 | `lang_v1_windows_toolhelp.tlg` | Toolhelp32 process walk via FFI + MEM (Windows, 64-bit) |
 | `lang_v1_hook_getpid.tlg` | FFI dispatch hook: intercept getpid, rewrite result, chain to `__orig` (Linux) |
@@ -70,7 +70,7 @@ python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
 
 The full test suite for this directory is `tools/test_tlg_examples.sh`.
 
-## nativeffi pack — `examples/nativeffi_pack/`
+## nativeffi pack: `examples/nativeffi_pack/`
 
 Dedicated native-FFI demos, including deliberate-fault isolation tests on
 both platforms; catalogued in `tlg_native_ffi.md`. Run them via

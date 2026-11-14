@@ -40,20 +40,20 @@ from `const char* bcvm_errstr(int err)`.
 ### Dynamic procedures (module imports)
 
 - `int vm_proc_import(VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);`
-  — registers/overwrites a proc (proc id `id`) bound to an owned bytecode module.
+ , registers/overwrites a proc (proc id `id`) bound to an owned bytecode module.
 - `int bcvm_proc_clear(VM* vm, uint16_t min_id, uint16_t max_id);`
-  — deletes every registered proc in `[min_id, max_id]`, freeing module-owned
+ , deletes every registered proc in `[min_id, max_id]`, freeing module-owned
   bytecodes; returns the number of removed entries.
 
 Procedures and globals are shared between the main bytecode and imported
-modules — plan namespaces accordingly (see `system_procs.md`; the TLG
+modules, plan namespaces accordingly (see `system_procs.md`; the TLG
 compiler implements the convention with `--proc-id-base` / `--globals-base`).
 
 ### Host / Policy
 
 - `Host* host_create(void);` / `void host_destroy(Host*);`
 - `void host_set_args(Host*, int argc, const char* const* argv);`
-  — runtime argv exposed to bytecode via ARGC/ARGV/ARGV_INT.
+ , runtime argv exposed to bytecode via ARGC/ARGV/ARGV_INT.
 - `Policy* policy_default(void);`
 - `Policy* policy_from_env(void);`
 - `void policy_destroy(Policy*);`
@@ -88,9 +88,9 @@ See `security_policy.md` for the complete key table.
 
 ### Relevant CMake options
 
-- `-DBCVM_ENABLE_CURL=ON|OFF` — HTTP hostcalls via libcurl.
-- `-DBCVM_ENFORCE_STATIC_CURL_RELEASE=ON` — **force static** libcurl in Release.
-- `-DBCVM_ENABLE_DEBUG_API=ON` — build `bcvm_shared` + the debug API for the
+- `-DBCVM_ENABLE_CURL=ON|OFF`: HTTP hostcalls via libcurl.
+- `-DBCVM_ENFORCE_STATIC_CURL_RELEASE=ON`: **force static** libcurl in Release.
+- `-DBCVM_ENABLE_DEBUG_API=ON`: build `bcvm_shared` + the debug API for the
   Python debugger (ON by default in Debug builds).
 
 ### Linux: static libcurl in Release

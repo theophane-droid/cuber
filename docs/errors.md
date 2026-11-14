@@ -2,7 +2,7 @@
 
 All VM errors are typed codes from the `BcErr` enum (`include/bcvm.h`).
 Host programs can map them to a human-readable string with
-`const char* bcvm_errstr(int err)` (implemented in `src/util.c`) — the `mbc`
+`const char* bcvm_errstr(int err)` (implemented in `src/util.c`), the `mbc`
 runner prints it on failure:
 
 ```
