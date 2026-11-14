@@ -29,8 +29,17 @@ typedef struct BcString {
     size_t len;
     size_t cap;
     int refcount;
+    uint8_t sealed; /* 1 => data[] is XOR-sealed with the per-run pool key */
     char *data;
 } BcString;
+
+/* Pool string sealing: bytecode string pools are encrypted at rest in
+   process memory with a key rolled at interpreter start, so a memory dump
+   shows no plaintext static strings (proc names included: they live in the
+   pool). Reads go through _bc_str_cstr, which decrypts into a small
+   rotating scratch ring; plaintext only exists while a value is in use. */
+void _bc_strings_init_key(void); /* seed the per-run key (idempotent) */
+void _bc_str_seal(BcString* s); /* encrypt data[] at rest */
 
 typedef struct BcBytes {
     size_t len;

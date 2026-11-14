@@ -18,6 +18,7 @@ static BcString* str_from_file(const uint8_t** p, const uint8_t* end) {
     if (!s->data) { free(s); return NULL; }
     memcpy(s->data, *p, len);
     s->data[len] = '\0';
+    _bc_str_seal(s); /* pool strings never rest as plaintext in memory */
     *p += len;
     return s;
 }

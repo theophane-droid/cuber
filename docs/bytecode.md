@@ -46,6 +46,16 @@ Each string carries a refcount for the pool itself: pushes from `PUSHS`
 increment it, and module unload (`bc_free`) releases it. Strings referenced
 by globals/stack stay valid after module unload.
 
+### At-rest string sealing
+
+Pool strings (so also proc names) never rest as plaintext in process
+memory: the loader XOR-seals them with a key rolled once per run
+(`_bc_str_seal`). Reads go through `_bc_str_cstr`, which decrypts on the
+fly into a small rotating scratch ring wiped on reuse, so a memory dump of
+an idle beacon shows no static strings. Runtime-composed strings
+(hashes, concatenation results) are short-lived heap values and stay
+plaintext while in use.
+
 ## Instruction set
 
 Numbers below are opcode bytes (from `include/bcvm_ref.h`, the single source

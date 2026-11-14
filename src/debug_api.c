@@ -47,7 +47,7 @@ static int value_to_dbg(const Value* in, BcDbgVal* out) {
       size_t n = in->as.s->len;
       char* buf = (char*)malloc(n + 1);
       if (!buf) return -1;
-      memcpy(buf, in->as.s->data, n);
+      memcpy(buf, _bc_str_cstr(in->as.s), n);
       buf[n] = '\0';
       out->s = buf;
       out->len = n;

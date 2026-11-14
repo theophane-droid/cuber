@@ -1,8 +1,45 @@
 #include "bcvm.h"
+#include "platform.h"
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdbool.h>
+
+const char* _bc_str_cstr(const BcString* s);
+
+/* ===== Pool string sealing (at-rest encryption) =====
+   Static strings (and proc names, which live in the pool) are XOR-sealed
+   in memory as soon as a module loads. The key is rolled once per run;
+   _bc_str_cstr decrypts on the fly into a rotating scratch ring, wiped on
+   reuse, so plaintext never rests in the heap. */
+
+static uint8_t g_sealkey[16];
+static int g_sealkey_ready = 0;
+
+static uint8_t seal_keystream(size_t i) {
+    return (uint8_t)(g_sealkey[i & 15] ^ (uint8_t)(i * 31 + 0x5B) ^ (uint8_t)(i >> 5));
+}
+
+void _bc_strings_init_key(void) {
+    if (g_sealkey_ready) return;
+    uint64_t seed = (uint64_t)platform_time_ms();
+    seed ^= (uint64_t)(uintptr_t)&g_sealkey;
+    seed ^= (uint64_t)(uintptr_t)&_bc_strings_init_key << 21;
+    seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+    for (int i = 0; i < 16; i++) {
+        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
+        g_sealkey[i] = (uint8_t)(seed >> 33);
+    }
+    g_sealkey_ready = 1;
+}
+
+void _bc_str_seal(BcString* s) {
+    if (!s || s->sealed || s->len == 0) return;
+    if (!g_sealkey_ready) _bc_strings_init_key();
+    for (size_t i = 0; i < s->len; i++) s->data[i] ^= seal_keystream(i);
+    s->sealed = 1;
+}
 
 /* ===== Strings ===== */
 
@@ -43,13 +80,15 @@ BcString* _bc_str_from_c(const char* s){
 
 BcString* _bc_str_concat(const BcString* a, const BcString* b){
     if (!a) return NULL;
-    BcString* r = str_new_len(a->data, a->len);
+    const char* ad = _bc_str_cstr(a);
+    BcString* r = str_new_len(ad, a->len);
     if (!r) return NULL;
     if (b && b->len){
+        const char* bd = _bc_str_cstr(b); /* ring slot: ad stays valid (24 slots) */
         char* nd = (char*)realloc(r->data, r->len + b->len + 1);
         if (!nd){ str_decref(r); return NULL; }
         r->data = nd;
-        memcpy(r->data + r->len, b->data, b->len);
+        memcpy(r->data + r->len, bd, b->len);
         r->len += b->len;
         r->data[r->len] = '\0';
     }
@@ -57,7 +96,36 @@ BcString* _bc_str_concat(const BcString* a, const BcString* b){
 }
 
 size_t _bc_str_len(const BcString* s){ return s ? s->len : 0; }
-const char* _bc_str_cstr(const BcString* s){ return s ? s->data : ""; }
+
+/* Decryption scratch ring: each _bc_str_cstr call gets its own slot, so
+   several strings can be live in one expression (printf("%s %s", a, b)).
+   Slots are wiped just before reuse; leftover plaintext lives only until
+   the ring wraps. The VM is single-threaded, so no locking is needed. */
+#define STR_RING 24
+
+const char* _bc_str_cstr(const BcString* s){
+    if (!s) return "";
+    if (!s->sealed) return s->data;
+    if (!g_sealkey_ready) _bc_strings_init_key();
+    static char* ring_buf[STR_RING];
+    static size_t ring_cap[STR_RING];
+    static unsigned ring_i;
+    unsigned slot = ring_i++ % STR_RING;
+    size_t need = s->len + 1;
+    if (ring_cap[slot] < need) {
+        size_t ncap = need < 64 ? 64 : need;
+        char* nb = (char*)realloc(ring_buf[slot], ncap);
+        if (!nb) return "";
+        ring_buf[slot] = nb;
+        ring_cap[slot] = ncap;
+    }
+    char* out = ring_buf[slot];
+    memset(out, 0, ring_cap[slot]); /* wipe previous plaintext */
+    const char* d = s->data;
+    for (size_t i = 0; i < s->len; i++) out[i] = d[i] ^ seal_keystream(i);
+    out[s->len] = '\0';
+    return out;
+}
 
 /* ===== Bytes ===== */
 
@@ -184,7 +252,7 @@ void value_print(const Value* v){
         case VAL_INT:   printf("%lld", (long long)v->as.i); break;
         case VAL_FLOAT: printf("%.9g", v->as.f); break;
         case VAL_STRING:
-            if (v->as.s && v->as.s->data) printf("%s", v->as.s->data);
+            if (v->as.s && v->as.s->data) printf("%s", _bc_str_cstr(v->as.s));
             else printf("(str:null)");
             break;
         case VAL_BYTES: {

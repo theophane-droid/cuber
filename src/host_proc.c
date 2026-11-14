@@ -422,8 +422,8 @@ int host_proc_import(struct VM *vm, int argc, struct Value *args) {
     len = args[2].as.by->len;
   } else if (args[2].type == VAL_STRING) {
     if (!args[2].as.s) { err = BCERR_TYPE; goto done; }
-    buf = (const uint8_t *)args[2].as.s->data;
-    len = args[2].as.s->len;
+    buf = (const uint8_t *)_bc_str_cstr(args[2].as.s);
+    len = _bc_str_len(args[2].as.s);
   } else {
     err = BCERR_TYPE; goto done;
   }
