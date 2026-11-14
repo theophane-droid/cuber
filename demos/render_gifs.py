@@ -104,11 +104,6 @@ class Term:
         return img
 
 
-def pseudo(code, cond):
-    # not used: kept tiny on purpose
-    raise NotImplementedError
-
-
 def build_frames(sc):
     first_prompt = sc["events"][0].get("prompt", "$ ")
     title = ("mbc - taramis operator console"
