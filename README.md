@@ -13,30 +13,28 @@ the hostname on screen is a prop, nothing else is scripted.
 
 ## Why bother with a bytecode implant
 
-Because the classic pattern is expensive. A BOF is compiled C: one build
-per platform and arch, flat memory access, a bad pointer that kills the
-process, and any behavior change means recompile, re-deliver, pray. MBC
-inverts that: the capability lives in bytecode, executed by a small,
-fault-guarded VM. Side by side:
+A BOF is compiled C staged into the beacon at runtime: the loader
+**allocates memory, writes the object sections, flips the pages to RX/RWX
+and jumps** to the entry through a function pointer. That is the
+shellcode gesture, rehearsed on every single capability push, and it is
+exactly what defenders are best at catching: RWX transitions, execution
+in unbacked memory, import patching by an in-memory loader. MBC removes
+the gesture entirely: bytecode is **data**, not native code, and the
+"loader" is the interpreter inside the on-disk binary.
 
 | | classic BOF (compiled C) | MBC (bytecode + VM) |
 |---|---|---|
-| authoring | C, full toolchain, linker quirks per target | TLG, a Python subset; a job is one small file |
-| targets | build matrix: OS x arch x compiler | one bytecode file; the VM is the abstraction layer |
-| changing behavior | recompile, rebuild, re-deliver a new artifact | `runbc` another job; the binary on the box never moves |
-| calling the OS | direct C calls baked in at build time | symbols resolved **by name** at runtime (FFI), buffers as typed MEM handles |
-| a bad pointer / crash | can take the beacon down with it | fault guard returns an error value; the job dies, the beacon keeps looping |
-| mid-engagement instrumentation | needs a new build | dispatch hooks redefine API behavior live (sleep-obfuscation demo: ~20 lines of TLG) |
-| introspection | a debugger, if you are lucky | `vm stat / procs / ffi / hooks` from the console, on the live agent |
+| staging | alloc, write, RX/RWX flip, jump into fresh memory | bytecode arrives as data and stays in RW heap pages; nothing new ever becomes executable |
+| transfer of execution | call through a function pointer into unbacked memory | the VM's instruction pointer walks the interpreter loop; nothing is jumped to |
+| native calls | resolved and patched by the in-memory loader, then called flat | symbols resolved by name via the OS loader (`dlopen`/`LoadLibrary`), called through a guarded C wrapper |
+| changing behavior | new artifact, same load pattern, every time | `runbc` another job; the binary on the box never moves and does the same thing |
 | replay & audit | rerun approximate source, trust the build | replay the exact bytecode bytes that ran on the wire |
 
-That last row is the purple bargain: the bytecode *is* the evidence.
-Detection engineers build rules against what actually executed, byte for
-byte, on both camps' captures; the engagement ends with measurable,
-explainable detections instead of anecdotes.
-
-No exploits, no credential theft, no built-in evasion, a programmable
-engagement runtime. What you run on it is yours to justify.
+The last row is the purple bargain: the bytecode *is* the evidence,
+byte for byte on both camps' captures; EDR testing happens by varying
+the payload, not the pattern. No exploits, no credential theft, no
+built-in evasion, a programmable engagement runtime. What you run on it
+is yours to justify.
 
 ## Demonstrations
 
