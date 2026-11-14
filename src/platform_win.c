@@ -120,7 +120,10 @@ int net_poll_readable(sock_t s, int timeout_ms){
     struct timeval tv;
     tv.tv_sec = timeout_ms / 1000;
     tv.tv_usec = (long)(timeout_ms % 1000) * 1000L;
-    int rc = select(0, &rfds, NULL, NULL, timeout_ms > 0 ? &tv : NULL);
+    /* select() with a NULL timeout blocks forever; timeout 0 must be a
+       NON-BLOCKING poll (the agent drain loop relies on it). Only a
+       negative timeout means "wait indefinitely". */
+    int rc = select(0, &rfds, NULL, NULL, timeout_ms >= 0 ? &tv : NULL);
     if (rc <= 0) return 0;
     return 1;
 }
