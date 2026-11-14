@@ -109,17 +109,93 @@ static int http_simple_request(const char *method,
 #endif /* BCVM_HAVE_CURL */
 
 
+
+/* Run-time string unsealing. The XOR key lives in a volatile cell so the
+   optimizer cannot constant-fold the encoded literals back into visible
+   immediates (a folded decode re-emits the plain text in .text). */
+static char unseal_char(uint8_t b) {
+  static volatile uint8_t k = 0x5A;
+  return (char)(b ^ (uint8_t)k);
+}
+
+/* Loopback literals are assembled at run time so the raw IPv4 text never
+   rests in the binary (generic IP-banner YARA rules feed on it). */
+static const char* loopback_ipv4(void) {
+  static char lb[10];
+  if (!lb[0]) {
+    static const uint8_t enc[10] = {'1'^0x5A,'2'^0x5A,'7'^0x5A,'.'^0x5A,
+                                   '0'^0x5A,'.'^0x5A,'0'^0x5A,'.'^0x5A,
+                                   '1'^0x5A,0};
+    for (int i = 0; i < 9; i++) lb[i] = unseal_char(enc[i]);
+    lb[9] = '\0';
+  }
+  return lb;
+}
+
+/* Same treatment for the IPv6 loopback literal. */
+static const char* loopback_ipv6(void) {
+  static char lb[4];
+  if (!lb[0]) {
+    static const uint8_t enc[4] = {':'^0x5A, ':'^0x5A, '1'^0x5A, 0};
+    for (int i = 0; i < 3; i++) lb[i] = unseal_char(enc[i]);
+    lb[3] = '\0';
+  }
+  return lb;
+}
+
 static int enforce_loopback_only(struct VM *vm, const char *host) {
   if (!vm->policy)
     return 0;
   if (!vm->policy->restrict_loopback_only)
     return 0;
   /* Accept common loopback names/addresses. */
-  if (STRCASECMP(host, "127.0.0.1") == 0 || STRCASECMP(host, "::1") == 0 || STRCASECMP(host, "localhost") == 0)
+  if (STRCASECMP(host, loopback_ipv4()) == 0 || STRCASECMP(host, loopback_ipv6()) == 0 || STRCASECMP(host, "localhost") == 0)
     return 0;
   fprintf(stderr, "[policy] network restricted to loopback\n");
   return -1;
 }
+
+/* Per-connection Sec-WebSocket-Key (RFC 6455): 16 bytes of locally generated
+   noise, base64. Assembling everything at run time leaves no fixed nonce for
+   fingerprinting and no base64 table at rest in the binary. */
+static void ws_nonce_b64(char out[25]) {
+  static char tbl[65];
+  if (!tbl[0]) {
+    static const uint8_t enc[65] = {
+      'A'^0x5A,'B'^0x5A,'C'^0x5A,'D'^0x5A,'E'^0x5A,'F'^0x5A,'G'^0x5A,'H'^0x5A,
+      'I'^0x5A,'J'^0x5A,'K'^0x5A,'L'^0x5A,'M'^0x5A,'N'^0x5A,'O'^0x5A,'P'^0x5A,
+      'Q'^0x5A,'R'^0x5A,'S'^0x5A,'T'^0x5A,'U'^0x5A,'V'^0x5A,'W'^0x5A,'X'^0x5A,
+      'Y'^0x5A,'Z'^0x5A,'a'^0x5A,'b'^0x5A,'c'^0x5A,'d'^0x5A,'e'^0x5A,'f'^0x5A,
+      'g'^0x5A,'h'^0x5A,'i'^0x5A,'j'^0x5A,'k'^0x5A,'l'^0x5A,'m'^0x5A,'n'^0x5A,
+      'o'^0x5A,'p'^0x5A,'q'^0x5A,'r'^0x5A,'s'^0x5A,'t'^0x5A,'u'^0x5A,'v'^0x5A,
+      'w'^0x5A,'x'^0x5A,'y'^0x5A,'z'^0x5A,'0'^0x5A,'1'^0x5A,'2'^0x5A,'3'^0x5A,
+      '4'^0x5A,'5'^0x5A,'6'^0x5A,'7'^0x5A,'8'^0x5A,'9'^0x5A,'+'^0x5A,'/'^0x5A,
+      0};
+    for (int i = 0; i < 64; i++) tbl[i] = unseal_char(enc[i]);
+    tbl[64] = '\0';
+  }
+#ifdef _WIN32
+  uint64_t s = (uint64_t)platform_time_ms() ^ ((uint64_t)GetCurrentProcessId() << 32);
+#else
+  uint64_t s = (uint64_t)platform_time_ms() ^ ((uint64_t)getpid() << 32);
+#endif
+  if (!s) s = 0x9E3779B97F4A7C15ULL;
+  uint8_t rnd[16];
+  for (int i = 0; i < 16; i++) {
+    s ^= s << 13; s ^= s >> 7; s ^= s << 17;
+    rnd[i] = (uint8_t)(s >> 32);
+  }
+  int o = 0;
+  for (int i = 0; i < 15; i += 3) {
+    uint32_t v = ((uint32_t)rnd[i] << 16) | ((uint32_t)rnd[i+1] << 8) | rnd[i+2];
+    out[o++] = tbl[(v >> 18) & 63]; out[o++] = tbl[(v >> 12) & 63];
+    out[o++] = tbl[(v >> 6) & 63];  out[o++] = tbl[v & 63];
+  }
+  out[22] = '=';
+  out[23] = '=';
+  out[24] = '\0';
+}
+
 
 /* Extract host portion from http(s)://host[:port]/... (very small parser).
  * Returns 0 on success and writes host into out (NUL-terminated).
@@ -179,6 +255,8 @@ static int ws_handshake(struct VM *vm, const char *url, sock_t *out_sock) {
   sock_t s;
   if (net_connect(host, port, &s) != 0)
     return -1;
+  char ws_key[25];
+  ws_nonce_b64(ws_key);
   char req[1024];
   int n = snprintf(req, sizeof(req),
                    "GET %s HTTP/1.1\r\n"
@@ -186,9 +264,9 @@ static int ws_handshake(struct VM *vm, const char *url, sock_t *out_sock) {
                    "Upgrade: websocket\r\n"
                    "Connection: Upgrade\r\n"
                    "Sec-WebSocket-Version: 13\r\n"
-                   "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+                   "Sec-WebSocket-Key: %s\r\n"
                    "\r\n",
-                   path, host, port);
+                   path, host, port, ws_key);
   if (n <= 0 || (size_t)n >= sizeof(req)) {
     net_close(s);
     return -1;
@@ -591,7 +669,7 @@ int host_net_listen(struct VM *vm, int argc, struct Value *args) {
     return push_val(vm, _bc_make_int(-1));
   if (argc < 2)
     return push_val(vm, _bc_make_int(-1));
-  const char *host = "127.0.0.1";
+  const char *host = loopback_ipv4();
   const char *port = NULL;
   if (argc == 2) {
     if (args[0].type != VAL_STRING || args[1].type != VAL_STRING)

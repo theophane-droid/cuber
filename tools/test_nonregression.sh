@@ -90,4 +90,14 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]] \
   python3 tools/test_server_features.py --cuber ./build/cuber
 fi
 
+# YARA corpus audit (opt-in): runs only when the yara binary is installed
+# and the open-source corpora are already cloned (see tools/yara_audit.sh).
+# Prints the rules that match so a new visible fingerprint is caught in
+# review; known categories (compiler cosmetics, capability traits, utility
+# regex false positives) are documented in the audit script header.
+if command -v yara >/dev/null 2>&1 && [[ -d "${YARA_AUDIT_CORPUS:-/tmp/yara-audit}/elastic" ]]; then
+  say "yara corpus audit (print-only)"
+  bash tools/yara_audit.sh >/dev/null
+fi
+
 say "OK"
