@@ -1,0 +1,31 @@
+# file_peek.mbc1 - read the first bytes of a file (hex dump).
+#
+# Usage:
+#   cube> runbc wrappers/file_peek.bc <path> [max_bytes]
+#
+# Standalone:
+#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py file_peek.mbc1 --run -- /etc/hostname
+
+MAX_DUMP = 512
+
+def main():
+    n = args.count()
+    if n < 1:
+        print("usage: file_peek <path> [max_bytes]")
+        return 1
+    path = args.get(0)
+    limit = MAX_DUMP
+    if n >= 2:
+        limit = args.get_int(1, 512)
+
+    b = fs.read(path)
+    total = bytes.len(b)
+    print("file: ", path)
+    print("size: ", total, " bytes")
+    if limit < total:
+        b = bytes.slice(b, 0, limit)
+    print("hex (first ", bytes.len(b), " bytes):")
+    print(bytes.to_hex(b))
+    return 0
+
+main()

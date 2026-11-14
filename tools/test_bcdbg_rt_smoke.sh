@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # (Much faster than reconfiguring/rebuilding from scratch.)
 BUILD="$ROOT/build"
 
-if [ ! -f "$BUILD/mbc" ] || [ ! -f "$BUILD/libbcvm_shared.so" ]; then
+if [ ! -f "$BUILD/cuber" ] || [ ! -f "$BUILD/libbcvm_shared.so" ]; then
   echo "Missing Debug build artifacts in $BUILD (run tools/test_nonregression.sh)" >&2
   exit 1
 fi

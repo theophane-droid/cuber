@@ -5,7 +5,7 @@ Used by tools/embed_build.sh to bake a C2 profile into a payload at build
 time. Values that look like integers are stored unquoted (the agent does
 arithmetic on POLL/JITR); string keys keep their quotes.
 
-Usage: bake_c2.py <source.tlg> <KEY> <VALUE>
+Usage: bake_c2.py <source.cube> <KEY> <VALUE>
 """
 import re
 import sys

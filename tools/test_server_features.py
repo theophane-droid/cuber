@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Feature test: dynamic listeners, sqlite state, remote bake, completion.
 
-Covers what test_taranis_e2e.py does not:
+Covers what test_cube_e2e.py does not:
 - listeners opened/closed at runtime through the operator client
 - the sqlite state db (agent sessions, job history, listener persistence)
 - listener restore across a server restart (no --port given)
 - `bake` through the client: configured agent bytecode fetched back
 - the remote-completion control verb (_comp)
 
-Usage: python3 tools/test_server_features.py [--mbc build/mbc]
+Usage: python3 tools/test_server_features.py [--cuber build/cuber]
 Exit code 0 = all checks passed.
 """
 from __future__ import annotations
@@ -34,16 +34,16 @@ def free_port() -> int:
     return port
 
 
-def compile_agent(tmp: Path, port: int, mbc: str) -> Path:
-    src = (REPO / "agents" / "taranis_agent.tlg").read_text(encoding="utf-8")
+def compile_agent(tmp: Path, port: int, cuber: str) -> Path:
+    src = (REPO / "agents" / "cube_agent.cube").read_text(encoding="utf-8")
     src = src.replace('config.set("C2", "PORT", "9001")',
                       f'config.set("C2", "PORT", "{port}")')
-    tlg = tmp / f"agent_{port}.tlg"
-    tlg.write_text(src, encoding="utf-8")
+    cube = tmp / f"agent_{port}.cube"
+    cube.write_text(src, encoding="utf-8")
     bc = tmp / f"agent_{port}.bc"
     r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
-         str(tlg), "-o", str(bc), "--globals-base", "128"],
+        [sys.executable, str(REPO / "tools" / "cube_lang.py"),
+         str(cube), "-o", str(bc), "--globals-base", "128"],
         capture_output=True, text=True)
     if r.returncode != 0:
         raise RuntimeError("agent compile failed: " + r.stdout + r.stderr)
@@ -52,7 +52,7 @@ def compile_agent(tmp: Path, port: int, mbc: str) -> Path:
 
 def client_cmd(ctl_port: int, *cmds: str, cwd: Path) -> str:
     r = subprocess.run(
-        [sys.executable, "-u", str(REPO / "server" / "taranis_client.py"),
+        [sys.executable, "-u", str(REPO / "server" / "cube_client.py"),
          "-p", str(ctl_port), *sum((["-c", c] for c in cmds), [])],
         capture_output=True, text=True, timeout=60, cwd=str(cwd))
     return r.stdout
@@ -61,10 +61,10 @@ def client_cmd(ctl_port: int, *cmds: str, cwd: Path) -> str:
 def main() -> int:
     import argparse
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mbc", default=str(REPO / "build" / "mbc"))
+    ap.add_argument("--cuber", default=str(REPO / "build" / "cuber"))
     args = ap.parse_args()
 
-    tmp = Path(tempfile.mkdtemp(prefix="taranis_feat_"))
+    tmp = Path(tempfile.mkdtemp(prefix="cube_feat_"))
     failures: list[str] = []
     db_path = tmp / "state.db"
     ctl_port = free_port()
@@ -72,7 +72,7 @@ def main() -> int:
 
     # Phase 1: headless server, NO listener prechosen, NO --port at all.
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "cube_server.py"),
          "--ctl", str(ctl_port), "--headless", "--db", str(db_path)],
         stdout=open(tmp / "srv1.log", "wb"), stderr=subprocess.STDOUT)
     time.sleep(1.0)
@@ -104,8 +104,8 @@ def main() -> int:
         failures.append(f"phase1: http listener not listed: {out[:300]!r}")
 
     # Agent connects to the runtime-opened TCP listener.
-    bc = compile_agent(tmp, agent_port, args.mbc)
-    agent = subprocess.Popen([args.mbc, str(bc)],
+    bc = compile_agent(tmp, agent_port, args.cuber)
+    agent = subprocess.Popen([args.cuber, str(bc)],
                              stdout=open(tmp / "agent.log", "wb"),
                              stderr=subprocess.STDOUT)
     ok = False
@@ -154,7 +154,7 @@ def main() -> int:
                      "bake linux format=bc host=10.9.8.7 port=4242 "
                      "transport=http poll=1234 jitter=55",
                      cwd=bake_cwd)
-    bc_artifacts = sorted(bake_cwd.glob("taranis-agent-*.bc"))
+    bc_artifacts = sorted(bake_cwd.glob("cube-agent-*.bc"))
     if not bc_artifacts or not out.count("artifact") >= 1:
         failures.append(f"phase1: bake bc artifact missing: {out[:300]!r}")
     else:
@@ -171,7 +171,7 @@ def main() -> int:
     # Phase 2: restart with the same db, NO --port: the listener must be
     # restored and a fresh agent connects to the same port.
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "cube_server.py"),
          "--ctl", str(ctl_port), "--headless", "--db", str(db_path)],
         stdout=open(tmp / "srv2.log", "wb"), stderr=subprocess.STDOUT)
     time.sleep(1.0)
@@ -182,7 +182,7 @@ def main() -> int:
         print("[feat] listener restored across a server restart (state db)")
 
     if not failures:
-        agent2 = subprocess.Popen([args.mbc, str(bc)],
+        agent2 = subprocess.Popen([args.cuber, str(bc)],
                                   stdout=open(tmp / "agent2.log", "wb"),
                                   stderr=subprocess.STDOUT)
         ok = False

@@ -46,11 +46,11 @@ cmake --build build-win64
 Notes:
 
 - `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK.
-- The produced binary `build-win64/mbc.exe` links only against the system
+- The produced binary `build-win64/cuber.exe` links only against the system
   DLLs (ws2_32 via the static import lib), no extra runtime dependencies.
 - The cross-build is exercised by the test workflow and produces no
   warnings; a Windows fault-guard/agent smoke test under Wine is included
-  (`examples/nativeffi_pack/windows_ffi_fault_guard.tlg`, the agent).
+  (`examples/nativeffi_pack/windows_ffi_fault_guard.cube`, the agent).
 - FFI is enabled by default everywhere; gate it off with `BCVM_ALLOW_FFI=0` (see `host_api.md`).
 
 ## Recommended flags
@@ -105,7 +105,7 @@ See `security_policy.md` for `allow_*`, `fs_root`, `max_steps`, and other runtim
   Enables libcurl-based HTTP hostcalls (`HOST_HTTP_REQUEST`).
 
 - `-DBCVM_EMBED_PAYLOAD=ON|OFF` (default: OFF)
-  Embeds a payload `.bc` **module** into the `mbc` runner. When enabled and `mbc` is executed
+  Embeds a payload `.bc` **module** into the `cuber` runner. When enabled and `cuber` is executed
   with **no arguments**, it runs the embedded payload automatically.
 
 - `-DBCVM_EMBED_PAYLOAD_PATH=/path/to/payload.bc`
@@ -115,7 +115,7 @@ See `embedded_payload.md` for details.
 
 ## Build example
 
-This way you can build mbc with an embedded bytecode :
+This way you can build cuber with an embedded bytecode :
 
 ```bash
 mkdir build && cd build

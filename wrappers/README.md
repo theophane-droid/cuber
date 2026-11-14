@@ -1,4 +1,4 @@
-# Job wrappers (ready-to-use TLG modules)
+# Job wrappers (ready-to-use CUBE modules)
 
 **House rule: introspection wrappers never spawn system commands.** Process
 listing, user identity, environment, machine name are read through the OS
@@ -9,11 +9,11 @@ process. `exec_capture` is the only wrapper that runs a program, because
 that is its documented purpose; it is the explicit opt-in, not a building
 block for the others.
 
-Each file here is a small, self-contained job module written in the TLG
-language (`tlg` source, compiled `.bc` bytecode). They run in two modes:
+Each file here is a small, self-contained job module written in the CUBE
+language (`cube` source, compiled `.bc` bytecode). They run in two modes:
 
-- under the Taranis management server (as remote jobs), and
-- standalone on any machine via the `mbc` runner.
+- under the Cube management server (as remote jobs), and
+- standalone on any machine via the `cuber` runner.
 
 Wrappers declare the policies they need themselves (via `config.set`), so
 they work unchanged against an agent that runs with the requested policy
@@ -52,7 +52,7 @@ with the host program that runs them (see `docs/agent.md`).
 Standalone (compile + run + arguments in one command):
 
 ```sh
-BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py wrappers/fs_list.tlg --run -- /etc
+BCVM_ALLOW_FS=1 python3 tools/cube_lang.py wrappers/fs_list.cube --run -- /etc
 ```
 
 Note: arguments after `--` (or the input path) are passed to the bytecode as
@@ -61,9 +61,9 @@ runtime argv (`args.count()` / `args.get()` / `args.get_int()`).
 Under the management server (agent session started with `use <id>`):
 
 ```
-taranis(agent:1)> runbc wrappers/fs_list.bc /etc
-taranis(agent:1)> runbc wrappers/exec_capture.bc hostname
-taranis(agent:1)> runbc wrappers/file_peek.bc /etc/hostname 16
+cube(agent:1)> runbc wrappers/fs_list.bc /etc
+cube(agent:1)> runbc wrappers/exec_capture.bc hostname
+cube(agent:1)> runbc wrappers/file_peek.bc /etc/hostname 16
 ```
 
 Job arguments after the module path are forwarded to the bytecode the same
@@ -71,14 +71,14 @@ way. Output printed by jobs is streamed back to the operator console.
 
 ## Writing your own wrapper
 
-1. Write `mywrapper.tlg` in the TLG language (Python subset; see
-   `docs/tlg_language.md` and `docs/tlg_guide.md`).
+1. Write `mywrapper.cube` in the CUBE language (Python subset; see
+   `docs/cube_language.md` and `docs/cube_guide.md`).
 2. Call `config.set("POLY", ...)` for any policy it expects (FS, PROCESS, ...).
 3. Read inputs from `args.*` so the module works in both modes.
 4. Compile into the job namespace:
 
    ```sh
-   python3 tools/taranis_lang.py wrappers/mywrapper.tlg \
+   python3 tools/cube_lang.py wrappers/mywrapper.cube \
        -o wrappers/mywrapper.bc --pid-base 3000 --helper-base 6000
    ```
 

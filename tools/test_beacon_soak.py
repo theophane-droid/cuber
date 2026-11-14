@@ -39,7 +39,7 @@ import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DUR = Path(tempfile.mkdtemp(prefix="mbc_soak_"))
+DUR = Path(tempfile.mkdtemp(prefix="cuber_soak_"))
 
 # The default churn job: exercises string concat, mem handles and OUT
 # framing - the value paths that historically leaked.
@@ -62,11 +62,11 @@ main()
 
 
 def compile_job_hex() -> str:
-    src_path = DUR / "churn_job.tlg"
+    src_path = DUR / "churn_job.cube"
     src_path.write_text(CHURN_JOB_SRC, encoding="utf-8")
     bc_path = DUR / "churn_job.bc"
     r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
+        [sys.executable, str(REPO / "tools" / "cube_lang.py"),
          str(src_path), "-o", str(bc_path),
          "--proc-id-base", "3000", "--helper-base", "6000"],
         capture_output=True, text=True)
@@ -174,19 +174,19 @@ def serve():
 def main():
     global stop
     # agent: fast poll, tcp, pointing at the chaos server
-    src = (REPO / "agents" / "taranis_agent.tlg").read_text()
+    src = (REPO / "agents" / "cube_agent.cube").read_text()
     src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{PORT}")')
     src = src.replace("config.set(\"C2\", \"POLL\", 200)", "config.set(\"C2\", \"POLL\", 25)")
-    tlg = DUR / "soak_agent.tlg"
-    tlg.write_text(src)
+    cube = DUR / "soak_agent.cube"
+    cube.write_text(src)
     bc = DUR / "soak_agent.bc"
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
-                        str(tlg), "-o", str(bc), "--globals-base", "128"],
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "cube_lang.py"),
+                        str(cube), "-o", str(bc), "--globals-base", "128"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
     threading.Thread(target=serve, daemon=True).start()
-    agent = subprocess.Popen([str(REPO / "build" / "mbc"), "-n", "-p", str(bc)],
+    agent = subprocess.Popen([str(REPO / "build" / "cuber"), "-n", "-p", str(bc)],
                              stdout=subprocess.DEVNULL,
                              stderr=open(DUR / "agent.err", "wb"))
 

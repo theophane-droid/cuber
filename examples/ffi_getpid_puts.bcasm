@@ -4,7 +4,7 @@
 ; Build:
 ;   python3 tools/bcasm.py examples/ffi_getpid_puts.bcasm -o examples/ffi_getpid_puts.bc --globals 4
 ; Run:
-;   BCVM_ALLOW_FFI=1 ./build/mbc examples/ffi_getpid_puts.bc
+;   BCVM_ALLOW_FFI=1 ./build/cuber examples/ffi_getpid_puts.bc
 ;
 ; Globals:
 ;  G0 fn_getpid

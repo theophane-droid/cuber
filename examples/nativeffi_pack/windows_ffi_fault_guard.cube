@@ -1,0 +1,30 @@
+# Fault isolation demo (Windows): call lstrlenA with an invalid pointer on
+# purpose. The vectored-exception guard keeps the VM alive: FFI_CALL returns
+# nil and FFI_LAST_ERR reports 6 (native fault). A valid call afterwards works.
+#
+# Run on Windows (or under Wine): cuber.exe examples/nativeffi_pack/windows_ffi_fault_guard.bc
+
+def main():
+    config.set("POLY", "FFI", 1)
+    h = ffi.import_("kernel32.dll", "lstrlenA")
+    print("handle= ", h)
+
+    bad_ptr = 1099511627776
+    r = ffi.call(h, bad_ptr)
+    print("faulty call returned: ", r)        # nil: the call faulted
+    err = ffi.last_err()
+    print("ffi_last_err= ", err)              # 6 = native fault
+    if err != 6:
+        print("unexpected: expected ffi error 6")
+        return 1
+
+    s = enc.utf8_bytes("hello")
+    r2 = ffi.call(h, s)
+    print("recovery call ok: ", r2)
+    if r2 != 5:
+        print("unexpected: lstrlenA(\"hello\") should be 5")
+        return 1
+    print("vm survived the faulting native call")
+    return 0
+
+main()

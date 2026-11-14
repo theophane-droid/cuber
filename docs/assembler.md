@@ -16,7 +16,7 @@ This guide covers the whole format; the opcode/hostcall tables live in
 
 ```sh
 python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
-./build/mbc examples/arith.bc
+./build/cuber examples/arith.bc
 ```
 
 `--globals N` sets the global slot count. Phase order: the assembler
@@ -86,7 +86,7 @@ of modules goes through `HOST PROC_IMPORT` and is unloaded with
 
 ## Runtime arguments in procedures
 
-Modules intended for dynamic import (`PROC_IMPORT`, `mbc --program`, the
+Modules intended for dynamic import (`PROC_IMPORT`, `cuber --program`, the
 management server) should:
 
 - be entered at offset 0,

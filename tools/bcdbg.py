@@ -4,7 +4,7 @@
 This tool does NOT execute hostcalls. It's an interactive disassembly navigator
 useful to inspect control flow, immediates, imported procedures, etc.
 
-For runtime tracing, use: ./mbc --trace <file.bc> (if enabled).
+For runtime tracing, use: ./cuber --trace <file.bc> (if enabled).
 """
 
 from __future__ import annotations

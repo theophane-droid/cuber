@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.10)
-project(mbc C)
+project(cuber C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -14,7 +14,7 @@ option(BCVM_ENABLE_PROCESS "Enable process execution host function" OFF)
 option(BCVM_DEBUG "Enable debug logs" OFF)
 option(BCVM_ENABLE_CURL "Enable libcurl-based HTTP host functions" OFF)
 option(BCVM_ENFORCE_STATIC_CURL_RELEASE "Force static libcurl link in Release" ON)
-option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the mbc runner" OFF)
+option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the cuber runner" OFF)
 # Aggressive size optimization in Release builds (LTO + identical code folding
 # with clang/lld on ELF, tighter PE file alignment with MinGW). Turn off with
 # -DBCVM_SIZEOPT=OFF if your toolchain misbehaves.
@@ -122,15 +122,15 @@ if(BCVM_DEBUG)
 endif()
 
 # ---- Runner ----
-add_executable(mbc src/main.c)
-target_link_libraries(mbc bcvm_lib)
+add_executable(cuber src/main.c)
+target_link_libraries(cuber bcvm_lib)
 
 if(BCVM_DEBUG)
-  target_compile_definitions(mbc PRIVATE BCVM_DEBUG=1)
+  target_compile_definitions(cuber PRIVATE BCVM_DEBUG=1)
 endif()
 
 # Optional embedded payload (stored in a custom binary section). If enabled and no
-# args are passed at runtime, mbc will run the embedded bootstrap and import this
+# args are passed at runtime, cuber will run the embedded bootstrap and import this
 # payload as proc id 1 (argc 0).
 if(BCVM_EMBED_PAYLOAD)
   if(NOT BCVM_EMBED_PAYLOAD_PATH)
@@ -155,13 +155,13 @@ if(BCVM_EMBED_PAYLOAD)
     DEPENDS ${EMBED_IN} ${PROJECT_SOURCE_DIR}/tools/embed_bc.py ${PROJECT_SOURCE_DIR}/include/embed_payload_bc.h
     VERBATIM
   )
-  target_sources(mbc PRIVATE ${EMBED_OUT})
+  target_sources(cuber PRIVATE ${EMBED_OUT})
 else()
-  target_sources(mbc PRIVATE src/embed_payload_bc_stub.c)
+  target_sources(cuber PRIVATE src/embed_payload_bc_stub.c)
 endif()
 
 # ---- libcurl (optional) ----
-# In Release, the user wants libcurl linked statically into the mbc binary when enabled.
+# In Release, the user wants libcurl linked statically into the cuber binary when enabled.
 if(BCVM_ENABLE_CURL)
   if(BCVM_ENFORCE_STATIC_CURL_RELEASE AND CMAKE_BUILD_TYPE STREQUAL "Release")
     if(WIN32)
@@ -239,5 +239,5 @@ if(BCVM_ENABLE_DEBUG_API)
 endif()
 
 if(WIN32)
-  target_link_options(mbc PRIVATE -mconsole)
+  target_link_options(cuber PRIVATE -mconsole)
 endif()

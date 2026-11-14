@@ -8,9 +8,9 @@ say(){ echo "[nr] $*"; }
 say "file size policy (max 900 lines per code file)"
 bash tools/check_file_sizes.sh
 
-say "compile tlg examples"
-for f in examples/*.tlg; do
-  python3 tools/taranis_lang.py "$f" -o "${f%.tlg}.bc" >/dev/null
+say "compile cube examples"
+for f in examples/*.cube; do
+  python3 tools/cube_lang.py "$f" -o "${f%.cube}.bc" >/dev/null
 done
 
 say "build Debug (build/)"
@@ -18,8 +18,8 @@ rm -rf build
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON >/dev/null
 cmake --build build -j 2 >/dev/null
 
-say "run tlg example suite (Debug)"
-./tools/test_tlg_examples.sh >/dev/null
+say "run cube example suite (Debug)"
+./tools/test_cube_examples.sh >/dev/null
 
 say "run nativeffi pack suite (Debug)"
 bash ./tools/test_nativeffi_pack.sh >/dev/null
@@ -45,9 +45,9 @@ fi
 
 say "verify no dynamic libcurl in Release (static-curl builds only)"
 if [[ -n "$CURL_A" && -f "$CURL_A" ]]; then
-  if ldd build_rel/mbc | grep -i curl >/dev/null 2>&1; then
-    echo "[nr] FAIL: build_rel/mbc links dynamic libcurl" >&2
-    ldd build_rel/mbc | grep -i curl >&2
+  if ldd build_rel/cuber | grep -i curl >/dev/null 2>&1; then
+    echo "[nr] FAIL: build_rel/cuber links dynamic libcurl" >&2
+    ldd build_rel/cuber | grep -i curl >&2
     exit 1
   fi
 fi
@@ -60,19 +60,19 @@ if ls build_rel | grep -q bcvm_shared; then
 fi
 
 say "run key examples under Release"
-./build_rel/mbc examples/lang_v1_hello.bc >/dev/null
-./build_rel/mbc examples/lang_v1_mem_bytes_smoke.bc >/dev/null
-./build_rel/mbc examples/lang_v1_structs_smoke.bc >/dev/null
-./build_rel/mbc examples/lang_v1_endian_be.bc >/dev/null
-./build_rel/mbc examples/lang_v1_dyn_import_file.bc >/dev/null
-./build_rel/mbc examples/lang_v1_ckpt_rollback.bc >/dev/null
-BCVM_ALLOW_FFI=1 ./build_rel/mbc examples/lang_v1_linux_getcwd.bc >/dev/null
+./build_rel/cuber examples/lang_v1_hello.bc >/dev/null
+./build_rel/cuber examples/lang_v1_mem_bytes_smoke.bc >/dev/null
+./build_rel/cuber examples/lang_v1_structs_smoke.bc >/dev/null
+./build_rel/cuber examples/lang_v1_endian_be.bc >/dev/null
+./build_rel/cuber examples/lang_v1_dyn_import_file.bc >/dev/null
+./build_rel/cuber examples/lang_v1_ckpt_rollback.bc >/dev/null
+BCVM_ALLOW_FFI=1 ./build_rel/cuber examples/lang_v1_linux_getcwd.bc >/dev/null
 
 say "run nativeffi pack suite (Release)"
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
-  ./build_rel/mbc examples/nativeffi_pack/linux_getcwd_auto.bc >/dev/null
-  ./build_rel/mbc examples/nativeffi_pack/linux_readlink_self_exe.bc >/dev/null
-  ./build_rel/mbc examples/nativeffi_pack/pointers_demo.bc >/dev/null
+  ./build_rel/cuber examples/nativeffi_pack/linux_getcwd_auto.bc >/dev/null
+  ./build_rel/cuber examples/nativeffi_pack/linux_readlink_self_exe.bc >/dev/null
+  ./build_rel/cuber examples/nativeffi_pack/pointers_demo.bc >/dev/null
 fi
 
 # Memory-seal audit: sealed pool strings and the bytecode itself must not
@@ -87,7 +87,7 @@ fi
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]] \
    && python3 -c "import sqlite3" >/dev/null 2>&1; then
   say "server feature suite (listeners/sqlite/bake)"
-  python3 tools/test_server_features.py --mbc ./build/mbc
+  python3 tools/test_server_features.py --cuber ./build/cuber
 fi
 
 say "OK"

@@ -14,7 +14,7 @@ Most host calls push **one** return value, but a few may push multiple values (d
 
 > **Note**: IDs and names are generated from `include/bcvm_ref.h`
 > (`BCVM_HOSTCALL_LIST`), the single source of truth shared by the C
-> dispatcher, the assembler and the TLG compiler (via `tools/refparse.py`).
+> dispatcher, the assembler and the CUBE compiler (via `tools/refparse.py`).
 
 ---
 
@@ -97,7 +97,7 @@ If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are all
 ### Job / module arguments
 
 These are **positional arguments** provided either by the management server
-(`runbc`/`bgbc` with the `JOB` line) or by the `mbc` runner (any arguments
+(`runbc`/`bgbc` with the `JOB` line) or by the `cuber` runner (any arguments
 after the bytecode path on the command line).
 
 - `ARGC (52)`: `() -> int`

@@ -47,7 +47,7 @@ static int http_simple_request(const char *method,
   }
   curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, method);
   curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-  curl_easy_setopt(curl, CURLOPT_USERAGENT, "mbc-vm/1.0");
+  curl_easy_setopt(curl, CURLOPT_USERAGENT, "cuber-vm/1.0");
   curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, http_body_cb);
   curl_easy_setopt(curl, CURLOPT_WRITEDATA, (void *)&buf);
   struct curl_slist *hdrs = NULL;

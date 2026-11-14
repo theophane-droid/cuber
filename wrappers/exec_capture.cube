@@ -1,0 +1,29 @@
+# exec_capture.mbc1 - run a program and print its captured output.
+#
+# Self-enables the PROCESS policy via the config store, so it runs unchanged
+# on an agent started without -p (and standalone with BCVM_ALLOW_PROCESS=1).
+#
+# Usage:
+#   cube> runbc wrappers/exec_capture.bc <cmd> [args...]
+#
+# Standalone:
+#   python3 tools/cube_lang.py exec_capture.cube --run -- hostname
+
+def main():
+    config.set("POLY", "PROC", 1)
+    n = args.count()
+    if n < 1:
+        print("usage: exec_capture <cmd> [args...]")
+        return 1
+    if n == 1:
+        out = process.capture(args.get(0))
+        print(out)
+        return 0
+    if n == 2:
+        out = process.capture(args.get(0), args.get(1))
+        print(out)
+        return 0
+    print("usage: exec_capture supports cmd with at most one argument ")
+    return 1
+
+main()

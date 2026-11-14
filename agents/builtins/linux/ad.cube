@@ -1,0 +1,155 @@
+# Builtin: ad - domain-recon from a LINUX member of an AD forest, WITHOUT
+# spawning a single system command (no getent/kinit/realm/kerberos tools,
+# no exec): pure file reads of the join/servers configuration.
+#   Platform: Linux. (The Windows twin lives in agents/builtins/win/ad.cube)
+# Output sections:
+#   search      /etc/resolv.conf search domains (the AD domain usually
+#               appears here on a joined host)
+#   realm       /etc/krb5.conf default_realm + kdc/admin_server lines
+#   sssd        /etc/sssd/sssd.conf domain sections (id-mapping provider,
+#               etc.) - needs root to read (0600)
+#   workgroup   /etc/samba/smb.conf workgroup/realm lines
+# Purple use: post-exploitation triage of a linux server in the forest:
+# what domain is it joined to, which KDC/DC it talks to. (__WHAT__ is
+# accepted for console symmetry; the full inventory is always printed.)
+# Placeholders: __WHAT__ __ARG__
+
+WHAT = "__WHAT__"
+WHO = "__ARG__"
+
+
+def _la_slice(la_s, la_a, la_b):
+    # substring by byte offsets [la_a, la_b)
+    la_b2 = enc.utf8_bytes(la_s)
+    return enc.utf8_to_str(bytes.slice(la_b2, la_a, la_b - la_a))
+
+
+def _la_val_after(va_line, va_sep):
+    # value after va_sep with leading spaces/tabs stripped, "" if absent
+    va_i = host("STR_FIND", va_line, va_sep, 0)
+    if va_i < 0:
+        return ""
+    va_s = _la_slice(va_line, va_i + host("STRLEN", va_sep), host("STRLEN", va_line))
+    va_b = enc.utf8_bytes(va_s)
+    va_k = 0
+    while va_k < bytes.len(va_b):
+        va_c = bytes.get_le(va_b, va_k, 1)
+        if va_c == 32:
+            va_k = va_k + 1
+        else:
+            if va_c == 9:
+                va_k = va_k + 1
+            else:
+                if va_c == 61:
+                    va_k = va_k + 1
+                else:
+                    return _la_slice(va_s, va_k, host("STRLEN", va_s))
+    return ""
+
+
+def _la_resolv():
+    rs_txt = enc.utf8_to_str(fs.read("/etc/resolv.conf", 1))
+    if rs_txt == "":
+        print("search  (no /etc/resolv.conf)")
+        return
+    if host("STR_ENDSWITH", rs_txt, "\n") == 0:
+        rs_txt = rs_txt + "\n"
+    rs_nl = host("STR_FIND", rs_txt, "\n", 0)
+    while rs_nl >= 0:
+        rs_line = _la_slice(rs_txt, 0, rs_nl)
+        if host("STR_STARTSWITH", rs_line, "search ") != 0:
+            print("search  " + _la_val_after(rs_line, "search "))
+        rs_txt = _la_slice(rs_txt, rs_nl + 1, host("STRLEN", rs_txt))
+        rs_nl = host("STR_FIND", rs_txt, "\n", 0)
+
+
+def _la_krb5():
+    kb_txt = enc.utf8_to_str(fs.read("/etc/krb5.conf", 1))
+    if kb_txt == "":
+        print("realm   (no /etc/krb5.conf - not a joined host?)")
+        return
+    if host("STR_ENDSWITH", kb_txt, "\n") == 0:
+        kb_txt = kb_txt + "\n"
+    kb_nl = host("STR_FIND", kb_txt, "\n", 0)
+    while kb_nl >= 0:
+        kb_line = _la_slice(kb_txt, 0, kb_nl)
+        kb_v = ""
+        if host("STR_STARTSWITH", kb_line, "#") == 0:
+            kb_v = _la_val_after(kb_line, "default_realm")
+        if kb_v != "":
+            print("realm   default_realm=" + kb_v)
+        kb_v = ""
+        if host("STR_STARTSWITH", kb_line, "#") == 0:
+            kb_v = _la_val_after(kb_line, "kdc")
+        if kb_v != "":
+            print("realm   kdc=" + kb_v)
+        kb_v = ""
+        if host("STR_STARTSWITH", kb_line, "#") == 0:
+            kb_v = _la_val_after(kb_line, "admin_server")
+        if kb_v != "":
+            print("realm   admin_server=" + kb_v)
+        kb_v = ""
+        if host("STR_STARTSWITH", kb_line, "#") == 0:
+            kb_v = _la_val_after(kb_line, "dns_lookup_realm")
+        if kb_v != "":
+            print("realm   dns_lookup_realm=" + kb_v)
+        kb_txt = _la_slice(kb_txt, kb_nl + 1, host("STRLEN", kb_txt))
+        kb_nl = host("STR_FIND", kb_txt, "\n", 0)
+
+
+def _la_sssd():
+    ss_txt = enc.utf8_to_str(fs.read("/etc/sssd/sssd.conf", 1))
+    if ss_txt == "":
+        if fs.exists("/etc/sssd/sssd.conf") == 0:
+            print("sssd    (no /etc/sssd/sssd.conf)")
+        else:
+            print("sssd    (/etc/sssd/sssd.conf unreadable - try elevated)")
+        return
+    if host("STR_ENDSWITH", ss_txt, "\n") == 0:
+        ss_txt = ss_txt + "\n"
+    ss_nl = host("STR_FIND", ss_txt, "\n", 0)
+    while ss_nl >= 0:
+        ss_line = _la_slice(ss_txt, 0, ss_nl)
+        if host("STR_STARTSWITH", ss_line, "[domain/") != 0:
+            print("sssd    " + ss_line)
+        ss_txt = _la_slice(ss_txt, ss_nl + 1, host("STRLEN", ss_txt))
+        ss_nl = host("STR_FIND", ss_txt, "\n", 0)
+
+
+def _la_samba():
+    sm_txt = enc.utf8_to_str(fs.read("/etc/samba/smb.conf", 1))
+    if sm_txt == "":
+        if fs.exists("/etc/samba/smb.conf") == 0:
+            print("samba   (no /etc/samba/smb.conf)")
+        else:
+            print("samba   (/etc/samba/smb.conf unreadable - try elevated)")
+        return
+    if host("STR_ENDSWITH", sm_txt, "\n") == 0:
+        sm_txt = sm_txt + "\n"
+    sm_nl = host("STR_FIND", sm_txt, "\n", 0)
+    while sm_nl >= 0:
+        sm_line = _la_slice(sm_txt, 0, sm_nl)
+        sm_v = ""
+        if host("STR_STARTSWITH", sm_line, "#") == 0:
+            sm_v = _la_val_after(sm_line, "workgroup")
+        if sm_v != "":
+            print("samba   workgroup=" + sm_v)
+        sm_v = ""
+        if host("STR_STARTSWITH", sm_line, "#") == 0:
+            sm_v = _la_val_after(sm_line, "realm")
+        if sm_v != "":
+            print("samba   realm=" + sm_v)
+        sm_txt = _la_slice(sm_txt, sm_nl + 1, host("STRLEN", sm_txt))
+        sm_nl = host("STR_FIND", sm_txt, "\n", 0)
+
+
+def main():
+    print("ad (linux) - domain join inventory, zero fork:")
+    _la_resolv()
+    _la_krb5()
+    _la_sssd()
+    _la_samba()
+    return 0
+
+
+main()

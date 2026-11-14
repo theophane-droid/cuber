@@ -1,0 +1,19 @@
+# sysinfo.mbc1 - self-contained system information job.
+#
+# Prints platform, pointer width and current working directory. Requires no
+# policy privileges. Works standalone or as a management-server job:
+#
+#   python3 tools/cube_lang.py sysinfo.mbc1 --run
+#   cube> runbc wrappers/sysinfo.bc
+
+def main():
+    # Self-declare required policies (the management agent enables FS).
+    config.set("POLY", "FS", 1)
+    print("platform : ", sys.platform())
+    print("os       : ", sys.os_name())
+    print("ptr size : ", sys.ptr_size(), " bytes")
+    print("cwd      : ", sys.cwd())
+    print("time     : ", sys.time_ms(), " ms (monotonic)")
+    return 0
+
+main()

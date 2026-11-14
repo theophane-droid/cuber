@@ -6,7 +6,7 @@
 # readable in one sitting and forces a split before a file becomes a dump.
 #
 # Applies to tracked and new (untracked but not ignored) files:
-#   .c .h .py .sh .tlg .md is NOT code; demos/captures may embed long
+#   .c .h .py .sh .cube .md is NOT code; demos/captures may embed long
 #   transcripts, so only code extensions are checked.
 #
 # Usage: bash tools/check_file_sizes.sh [max_lines]
@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 fail=0
 git ls-files --cached --others --exclude-standard 2>/dev/null \
-  | grep -E '\.(c|h|py|sh|tlg)$' \
+  | grep -E '\.(c|h|py|sh|cube)$' \
   | while read -r f; do
       n=$(wc -l < "$f" 2>/dev/null) || continue
       if [ "$n" -gt "$MAX" ]; then

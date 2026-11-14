@@ -13,7 +13,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-REPO = Path("/home/theo/project/mbc")
+REPO = Path("/home/theo/project/cuber")
 TXN = json.loads(Path("/tmp/gifdemo/v2.json").read_text())
 OUTDIR = REPO / "demos"
 
@@ -106,8 +106,8 @@ class Term:
 
 def build_frames(sc):
     first_prompt = sc["events"][0].get("prompt", "$ ")
-    title = ("mbc - taranis operator console"
-             if "taranis" in first_prompt else "bash - mbc bytecode vm")
+    title = ("cuber - cube operator console"
+             if "cube" in first_prompt else "bash - cuber bytecode vm")
     term = Term(title)
     frames = []
 

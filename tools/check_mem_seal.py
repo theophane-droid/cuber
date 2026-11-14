@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-MBC = REPO / "build_rel" / "mbc"
+CUBER = REPO / "build_rel" / "cuber"
 SENTINEL = "TARNIS-SEAL-SENTINEL-864213"
 
 
@@ -34,8 +34,8 @@ def fail(msg: str):
 
 
 def main():
-    if not MBC.exists():
-        print("[mem-seal] skipped (no build_rel/mbc)")
+    if not CUBER.exists():
+        print("[mem-seal] skipped (no build_rel/cuber)")
         return
     if sys.platform != "linux":
         print("[mem-seal] skipped (linux-only)")
@@ -67,7 +67,7 @@ def main():
         out = tempfile.NamedTemporaryFile(delete=False)
         # stdbuf: the probe idles forever, so libc would never flush stdout;
         # force line buffering to capture the printed sentinel up front.
-        p = subprocess.Popen(["stdbuf", "-o0", str(MBC), str(bc)],
+        p = subprocess.Popen(["stdbuf", "-o0", str(CUBER), str(bc)],
                              stdout=out, stderr=subprocess.DEVNULL)
         out.close()
         try:

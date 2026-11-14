@@ -1,7 +1,7 @@
 ; HTTPS with invalid certificate (requires insecure TLS policy)
 ; Example target: https://expired.badssl.com/ (normally fails TLS verification)
 ; Run like:
-;   BCVM_INSECURE_TLS=1 ./mbc examples/http_insecure_tls.bc
+;   BCVM_INSECURE_TLS=1 ./cuber examples/http_insecure_tls.bc
 ; Stack after HTTP_REQUEST: [ ... , status:int, body:bytes ]
 
 PUSHS "GET"

@@ -92,14 +92,14 @@ bytecode or be bound to an imported module:
 
 **proc-id namespaces** (enforced by convention through the compiler, see
 `system_procs.md`): system 0-99, management-agent 100-299, host-program
-300-2999 (tlg auto-assignment base), dynamically imported job modules
+300-2999 (cube auto-assignment base), dynamically imported job modules
 3000-64999 (cleared with `PROC_CLEAR`), compiler helpers 6000+ (job modules)
 / 65000+ (host programs).
 
 ## Global model and module isolation
 
 The VM has a single flat global table (`BCVM_MAX_GLOBALS` slots). All
-modules share it, which is why the TLG compiler relocates each module's
+modules share it, which is why the CUBE compiler relocates each module's
 globals through `--globals-base`:
 
 - host/base program: `--globals-base 128` (slots 128-255)
@@ -130,10 +130,10 @@ sections in `build_and_linking.md` track the flags.
 ## Code layout policy
 
 One file per domain, and a hard size cap: **every code file (.c/.h/.py/.sh/
-.tlg) stays under 900 lines**, checked on every regression run
+.cube) stays under 900 lines**, checked on every regression run
 (`tools/check_file_sizes.sh`). A file that outgrows the cap is split by
 domain rather than grown - the same rule that produced `src/host_*.c`,
-`server/taranis_*.py` and `tools/tlglib/tlg_*.py`, all of which are direct
-splits of former monoliths (`src/host.c`, `server/taranis_server.py`,
-`tools/taranis_lang.py`) with unchanged behavior and, for the C side,
+`server/cube_*.py` and `tools/cubelib/cube_*.py`, all of which are direct
+splits of former monoliths (`src/host.c`, `server/cube_server.py`,
+`tools/cube_lang.py`) with unchanged behavior and, for the C side,
 unchanged binary size.

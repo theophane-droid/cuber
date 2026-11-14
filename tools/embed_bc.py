@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Convert a .bc binary into a C source file containing a byte array.
 
-This is used to embed a payload into the mbc runner binary.
+This is used to embed a payload into the cuber runner binary.
 
 Usage:
   python3 tools/embed_bc.py --input payload.bc --output embed_payload_bc.c \

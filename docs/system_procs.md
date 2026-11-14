@@ -1,7 +1,7 @@
 # System procedures and proc-ID namespaces
 
 Procedure IDs (proc ids) are a flat 16-bit space shared by every module in a
-running VM. BCVM reserves ranges and the TLG compiler enforces the
+running VM. BCVM reserves ranges and the CUBE compiler enforces the
 namespace by relocating auto-assigned ids (see `--proc-id-base`).
 
 ## Standard ranges
@@ -10,8 +10,8 @@ namespace by relocating auto-assigned ids (see `--proc-id-base`).
 |---|---|---|
 | 0-99 | system | PROCSET warns when writing this range |
 | 100-299 | management agent | the agent's poller and import slots |
-| 300-2999 | host/base program functions | tlg default `--proc-id-base 300` |
-| 3000-64999 | dynamically imported job modules | server compiles `.tlg` jobs with `--proc-id-base 3000` |
+| 300-2999 | host/base program functions | cube default `--proc-id-base 300` |
+| 3000-64999 | dynamically imported job modules | server compiles `.cube` jobs with `--proc-id-base 3000` |
 | 30000-64999 | user-explicit `proc_NNN` ids | free for hand-named procedures |
 | 6000-64999 (helpers) | job-module compiler helpers | `--helper-base 6000` for jobs |
 | 65000+ (helpers) | host-program compiler helpers | default base |
@@ -41,7 +41,7 @@ the runtime.
 
 ### PROC 1: embedded bootstrap (runner-provided)
 
-- `mbc --program payload.bc` (and the embedded-payload build mode) imports the
+- `cuber --program payload.bc` (and the embedded-payload build mode) imports the
   payload as PROC `1` (argc 0); the built-in bootstrap calls it and halts.
 - Programs that implement their own supervision (like the management agent)
   are free to keep 100+ for their own loop:
@@ -50,7 +50,7 @@ the runtime.
 
 ## Management agent convention (100-299)
 
-`agents/taranis_agent.tlg` uses:
+`agents/cube_agent.cube` uses:
 
 | proc id | role |
 |---|---|

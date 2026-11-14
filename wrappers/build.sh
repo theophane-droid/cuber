@@ -12,50 +12,50 @@ NAMES=(sysinfo fs_list file_peek file_write net_probe exec_capture native_os_pid
 
 say "compile wrappers -> <name>.bc"
 for n in "${NAMES[@]}"; do
-  python3 tools/taranis_lang.py "wrappers/$n.tlg" -o "wrappers/$n.bc" \
+  python3 tools/cube_lang.py "wrappers/$n.cube" -o "wrappers/$n.bc" \
       --pid-base 3000 --helper-base 6000
 done
 say "compile OK"
 
 say "smoke: sysinfo"
-./build/mbc wrappers/sysinfo.bc
+./build/cuber wrappers/sysinfo.bc
 
 say "smoke: fs_list (FS policy)"
-BCVM_ALLOW_FS=1 ./build/mbc wrappers/fs_list.bc
+BCVM_ALLOW_FS=1 ./build/cuber wrappers/fs_list.bc
 
 say "smoke: file_peek /etc/hostname"
-BCVM_ALLOW_FS=1 ./build/mbc wrappers/file_peek.bc /etc/hostname 32
+BCVM_ALLOW_FS=1 ./build/cuber wrappers/file_peek.bc /etc/hostname 32
 
 say "smoke: file_write"
-BCVM_ALLOW_FS=1 rm -f /tmp/mbc_wrapper_write.txt
-BCVM_ALLOW_FS=1 ./build/mbc wrappers/file_write.bc /tmp/mbc_wrapper_write.txt hello from wrappers
-grep -q "hello from wrappers" /tmp/mbc_wrapper_write.txt && echo "file_write content OK"
+BCVM_ALLOW_FS=1 rm -f /tmp/cuber_wrapper_write.txt
+BCVM_ALLOW_FS=1 ./build/cuber wrappers/file_write.bc /tmp/cuber_wrapper_write.txt hello from wrappers
+grep -q "hello from wrappers" /tmp/cuber_wrapper_write.txt && echo "file_write content OK"
 
 say "smoke: net_probe (expect a refused connect on a closed port)"
-out="$(BCVM_ALLOW_NETWORK=1 ./build/mbc wrappers/net_probe.bc 127.0.0.1 1 || true)"
+out="$(BCVM_ALLOW_NETWORK=1 ./build/cuber wrappers/net_probe.bc 127.0.0.1 1 || true)"
 echo "$out" | grep -q "connect FAILED" && echo "net_probe correctly reported a failed connect"
 
 say "smoke: exec_capture (PROCESS policy)"
-BCVM_ALLOW_PROCESS=1 ./build/mbc wrappers/exec_capture.bc hostname
+BCVM_ALLOW_PROCESS=1 ./build/cuber wrappers/exec_capture.bc hostname
 
 say "smoke: native_os_pid (FFI policy)"
-BCVM_ALLOW_FFI=1 ./build/mbc wrappers/native_os_pid.bc
+BCVM_ALLOW_FFI=1 ./build/cuber wrappers/native_os_pid.bc
 
 say "smoke: ps (zero-fork process list via /proc)"
-out="$(./build/mbc wrappers/ps.bc)"
+out="$(./build/cuber wrappers/ps.bc)"
 # pid 1 shows as "<cmdline>" when we own it / are root, else "[comm]"
 echo "$out" | grep -qE "^1 (\[?systemd|/sbin/init|\[init\])" && echo "ps listed the init process"
 
 say "smoke: whoami (no exec: /proc + /etc/passwd)"
-out="$(./build/mbc wrappers/whoami.bc)"
+out="$(./build/cuber wrappers/whoami.bc)"
 [ -n "$out" ] && echo "whoami -> $out"
 
 say "smoke: hostname (no exec: /proc/sys/kernel/hostname)"
-out="$(./build/mbc wrappers/hostname.bc)"
+out="$(./build/cuber wrappers/hostname.bc)"
 [ -n "$out" ] && echo "hostname -> $out"
 
 say "smoke: env (no exec: /proc/self/environ)"
-out="$(./build/mbc wrappers/env.bc)"
+out="$(./build/cuber wrappers/env.bc)"
 echo "$out" | grep -q "SHELL" && echo "env dump OK"
 
 say "done"

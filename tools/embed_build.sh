@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# embed_build.sh - build a self-contained mbc binary with a baked C2 config
-# and a pre-loaded bytecode payload (e.g. the Taranis agent).
+# embed_build.sh - build a self-contained cuber binary with a baked C2 config
+# and a pre-loaded bytecode payload (e.g. the Cube agent).
 #
 # The payload runs when the binary is executed with NO arguments. It is
 # stored in a dedicated .bcvm_payload section (BCVM_EMBED_PAYLOAD machinery,
 # see docs/embedded_payload.md).
 #
 # Usage:
-#   tools/embed_build.sh --bc agents/taranis_agent.tlg [options]
-#   tools/embed_build.sh --bc agents/taranis_agent.bc  [options]
+#   tools/embed_build.sh --bc agents/cube_agent.cube [options]
+#   tools/embed_build.sh --bc agents/cube_agent.bc  [options]
 #
 # Options (all optional except --bc):
-#   --bc FILE          payload: .bc bytecode, or a .tlg source that is
+#   --bc FILE          payload: .bc bytecode, or a .cube source that is
 #                      compiled first (host-program compile, default bases)
-#   --out NAME         output binary path (default: ./mbc-agent[-.exe])
+#   --out NAME         output binary path (default: ./cuber-agent[-.exe])
 #   --c2-host HOST     bake the C2 host into an agent payload
 #   --c2-port PORT     bake the C2 port
 #   --c2-transport T   bake the transport: tcp | http | https
@@ -29,17 +29,17 @@
 #
 # The C2 options are baked by rewriting the config.set("C2", ...) defaults in
 # a temp copy of the payload source, so they work for any payload using the
-# same config keys (the shipped Taranis agent does).
+# same config keys (the shipped Cube agent does).
 #
 # Examples:
 #   # Linux agent pointing at 10.0.0.5:9020 over HTTP:
-#   tools/embed_build.sh --bc agents/taranis_agent.tlg \
-#       --c2-host 10.0.0.5 --c2-port 9020 --c2-transport http --out mbc-agent
+#   tools/embed_build.sh --bc agents/cube_agent.cube \
+#       --c2-host 10.0.0.5 --c2-port 9020 --c2-transport http --out cuber-agent
 #
 #   # Windows agent (cross-compile, run under wine or copy to the target):
-#   tools/embed_build.sh --bc agents/taranis_agent.tlg \
+#   tools/embed_build.sh --bc agents/cube_agent.cube \
 #       --c2-host 10.0.0.5 --c2-port 9001 \
-#       --toolchain cmake/toolchains/mingw-w64-x86_64.cmake --out mbc-agent.exe
+#       --toolchain cmake/toolchains/mingw-w64-x86_64.cmake --out cuber-agent.exe
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -86,8 +86,8 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 # ---- prepare the payload bytecode -------------------------------------
 PAYLOAD_BC="$BC"
 case "$BC" in
-  *.tlg|*.mbc1)  # .mbc1 = legacy alias
-    SRC="$BUILD_DIR/payload.tlg"
+  *.cube|*.mbc1)  # .mbc1 = legacy alias
+    SRC="$BUILD_DIR/payload.cube"
     cp "$BC" "$SRC"
     # Bake the C2 profile: each config.set("C2", "<KEY>", ...) line is
     # rewritten (whole-line rewrite, so customized copies work too).
@@ -105,7 +105,7 @@ case "$BC" in
     bake LNKP "$C2_LINKP"
     bake LNKH "$C2_LINKH"
     PAYLOAD_BC="$BUILD_DIR/payload.bc"
-    python3 "$REPO_ROOT/tools/taranis_lang.py" "$SRC" -o "$PAYLOAD_BC"
+    python3 "$REPO_ROOT/tools/cube_lang.py" "$SRC" -o "$PAYLOAD_BC"
     echo "[embed_build] compiled payload: $BC (C2 profile baked at build time)"
     ;;
   *) echo "[embed_build] using pre-built bytecode: $BC" ;;
@@ -144,13 +144,13 @@ cmake "${CMAKE_ARGS[@]}" >/dev/null
 cmake --build "$BUILD_DIR/build" -j"$(nproc 2>/dev/null || echo 2)" >/dev/null
 
 # ---- ship -------------------------------------------------------------
-BIN="$BUILD_DIR/build/mbc"
+BIN="$BUILD_DIR/build/cuber"
 OUT_EXT=""
-if [[ ! -f "$BIN" && -f "$BUILD_DIR/build/mbc.exe" ]]; then
-  BIN="$BUILD_DIR/build/mbc.exe"
+if [[ ! -f "$BIN" && -f "$BUILD_DIR/build/cuber.exe" ]]; then
+  BIN="$BUILD_DIR/build/cuber.exe"
   OUT_EXT=".exe"
 fi
-[[ -z "$OUT" ]] && OUT="./mbc-agent${OUT_EXT}"
+[[ -z "$OUT" ]] && OUT="./cuber-agent${OUT_EXT}"
 cp "$BIN" "$OUT"
 SIZE="$(stat -c '%s' "$OUT" 2>/dev/null || wc -c < "$OUT")"
 echo "[embed_build] built $OUT ($SIZE bytes)"

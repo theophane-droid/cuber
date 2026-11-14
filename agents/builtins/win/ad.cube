@@ -1,0 +1,309 @@
+# Builtin: ad <dc|users|groups|localgroups|shares|sessions|user> [arg] -
+# Active Directory recon WITHOUT spawning a single system command (no
+# net.exe / nltest / wmic / Get-ADUser, no PowerShell): everything goes
+# through raw NetApi32 + kernel32 FFI.
+#   Platform: Windows. (The Linux twin lives in agents/builtins/linux/ad.cube)
+# Subcommands (__WHAT__):
+#   dc            DsGetDcNameA: locate the DC of the [domain] (or the
+#                 machine's primary domain / trusted root when empty -> forest,
+#                 DC site, client site)
+#   users         NetUserEnum level 0: account names (domain SAM when a DC
+#                 is passed as [server], local SAM of the host otherwise)
+#   groups        NetGroupEnum level 0: domain global groups
+#   localgroups   NetLocalGroupEnum level 0: local groups of the host
+#   shares        NetShareEnum level 1: shared resources of [server]
+#   sessions      NetSessionEnum level 10: WHO is connected to [server]
+#                 right now - prime purple telemetry
+#   user <name>   NetUserGetInfo level 1: one account's details
+# Purple use: post-exploitation asset inventory that generates ZERO child
+# processes; nothing but plain TCP appears on the wire.
+# Placeholders: __WHAT__ __ARG__
+
+lib("netapi32.dll")
+extern("int DsGetDcNameA(void* computer, void* domain, void* guid, void* site, int flags, void* info)", "raw")
+extern("int NetUserEnum(void* server, int level, int filter, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
+extern("int NetUserGetInfo(void* server, void* username, int level, void* buf)", "raw")
+extern("int NetGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
+extern("int NetLocalGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
+extern("int NetShareEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
+extern("int NetSessionEnum(void* server, void* base, void* user, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
+extern("int NetApiBufferFree(void* buf)", "raw")
+
+lib("kernel32.dll")
+extern("void* GetCurrentProcess()", "raw")
+extern("int ReadProcessMemory(void* proc, void* base, void* dst, int n, void* got)", "raw")
+
+WHAT = "__WHAT__"
+WHO = "__ARG__"
+
+# pseudo-handle of our own process, filled once at startup
+AH_proc = 0
+
+
+def _ad_rmem(rm_addr, rm_n):
+    # copy rm_n bytes from an API-ALLOCATED address (not a VM handle) into
+    # bytes: ReadProcessMemory(getpid_of_self, addr, ...) bridges the NetApi
+    # buffers into the VM's own memory
+    rm_buf = mem.new(rm_n)
+    rm_got = mem.new(8)
+    rm_r = ReadProcessMemory(AH_proc, rm_addr, mem.ptr(rm_buf), rm_n, mem.ptr(rm_got))
+    if rm_r == 0:
+        return bytes.new(0)
+    return mem.read(rm_buf, 0, mem.get_le(rm_got, 0, 8))
+
+
+def _ad_wstr(ws_addr):
+    # UTF-16LE NUL-terminated string at an API address -> str
+    # (code units above U+007F are dropped; samAccountName stays ASCII)
+    ws_b = _ad_rmem(ws_addr, 512)
+    ws_o = bytes.new(0)
+    ws_i = 0
+    while ws_i + 1 < bytes.len(ws_b):
+        ws_u = bytes.get_le(ws_b, ws_i, 1) + bytes.get_le(ws_b, ws_i + 1, 1) * 256
+        if ws_u == 0:
+            return enc.utf8_to_str(ws_o)
+        if ws_u < 128:
+            ws_o = bytes.append_le(ws_o, 1, ws_u)
+        ws_i = ws_i + 2
+    return enc.utf8_to_str(ws_o)
+
+
+def _ad_astr(as_addr):
+    # NUL-terminated ANSI string at an API address -> str
+    as_b = _ad_rmem(as_addr, 256)
+    as_o = bytes.new(0)
+    as_i = 0
+    while as_i < bytes.len(as_b):
+        as_c = bytes.get_le(as_b, as_i, 1)
+        if as_c == 0:
+            return enc.utf8_to_str(as_o)
+        as_o = bytes.append_le(as_o, 1, as_c)
+        as_i = as_i + 1
+    return enc.utf8_to_str(as_o)
+
+
+def _ad_argptr():
+    # WHO as an argument pointer: UTF-16LEZ bytes, or NULL(0) when empty
+    if WHO == "":
+        return 0
+    return host("STR_TO_UTF16LEZ", WHO)
+
+
+def _ad_list_names(ls_base, ls_n):
+    # ls_n LPWSTR rows of 8 bytes at the API address ls_base
+    ls_rows = _ad_rmem(ls_base, 8 * ls_n)
+    ls_i = 0
+    while ls_i < ls_n:
+        ls_name = _ad_wstr(bytes.get_le(ls_rows, 8 * ls_i, 8))
+        if ls_name != "":
+            print(ls_name)
+        ls_i = ls_i + 1
+
+
+def _ad_share_type(st_t):
+    # SHARE_INFO_1 type bits -> short tag
+    st_v = st_t
+    while st_v >= 2147483648:
+        st_v = st_v - 2147483648
+    if st_v == 0:
+        return "disk"
+    if st_v == 1:
+        return "print"
+    if st_v == 2:
+        return "device"
+    if st_v == 3:
+        return "ipc"
+    return "?"
+
+
+def _ad_priv_name(pv_p):
+    if pv_p == 0:
+        return "guest"
+    if pv_p == 1:
+        return "user"
+    if pv_p == 2:
+        return "admin"
+    return "?"
+
+
+def main():
+    config.set("POLY", "FFI", 1)
+    AH_proc = GetCurrentProcess()
+    if WHAT == "dc":
+        return _ad_dc()
+    if WHAT == "user":
+        return _ad_userget()
+    if WHAT == "users":
+        return _ad_enum(_ad_argptr(), "users", "NetUserEnum")
+    if WHAT == "groups":
+        return _ad_enum(_ad_argptr(), "groups", "NetGroupEnum")
+    if WHAT == "localgroups":
+        return _ad_enum(_ad_argptr(), "localgroups", "NetLocalGroupEnum")
+    if WHAT == "shares":
+        return _ad_shares()
+    if WHAT == "sessions":
+        return _ad_sessions()
+    print("ad: unknown subcommand '" + WHAT + "'")
+    return 0
+
+
+def _ad_dc():
+    # DsGetDcNameA -> DOMAIN_CONTROLLER_INFOA, x64 layout:
+    # DcName ptr@0, DcAddr ptr@8, Guid@16, Domain ptr@32, Forest ptr@40,
+    # DcSite ptr@48, ClientSite ptr@56
+    dc_bp = mem.new(8)
+    dc_rc = DsGetDcNameA(0, _ad_argptr(), 0, 0, 0, mem.ptr(dc_bp))
+    if dc_rc != 0:
+        if dc_rc == 1355:
+            print("ad: 1355 - no such domain / host is not domain-joined")
+            return 0
+        print("ad: DsGetDcNameA rc=" + str(dc_rc))
+        return 0
+    dc_p = mem.get_le(dc_bp, 0, 8)
+    dc_head = _ad_rmem(dc_p, 64)
+    print("dc         " + _ad_astr(bytes.get_le(dc_head, 0, 8)))
+    print("dc_addr    " + _ad_astr(bytes.get_le(dc_head, 8, 8)))
+    print("domain     " + _ad_astr(bytes.get_le(dc_head, 32, 8)))
+    print("forest     " + _ad_astr(bytes.get_le(dc_head, 40, 8)))
+    print("dc_site    " + _ad_astr(bytes.get_le(dc_head, 48, 8)))
+    print("client_site " + _ad_astr(bytes.get_le(dc_head, 56, 8)))
+    dc_f = NetApiBufferFree(dc_p)
+    return 0
+
+
+def _ad_userget():
+    # NetUserGetInfo level 1 -> USER_INFO_1, x64 layout:
+    # name ptr@0, password_age u32@8, priv u32@12, home ptr@16,
+    # comment ptr@24, flags u32@32, script ptr@40
+    if WHO == "":
+        print("ad: usage - ad user <name>")
+        return 0
+    ug_bp = mem.new(8)
+    ug_rc = NetUserGetInfo(0, _ad_argptr(), 1, mem.ptr(ug_bp))
+    if ug_rc != 0:
+        print("ad: NetUserGetInfo rc=" + str(ug_rc) + " (2224=not found)")
+        return 0
+    ug_p = mem.get_le(ug_bp, 0, 8)
+    ug_row = _ad_rmem(ug_p, 48)
+    print("name       " + _ad_wstr(bytes.get_le(ug_row, 0, 8)))
+    print("priv       " + _ad_priv_name(bytes.get_le(ug_row, 12, 4)))
+    print("pw_age     " + str(bytes.get_le(ug_row, 8, 4)) + "s")
+    print("home       " + _ad_wstr(bytes.get_le(ug_row, 16, 8)))
+    print("comment    " + _ad_wstr(bytes.get_le(ug_row, 24, 8)))
+    print("script     " + _ad_wstr(bytes.get_le(ug_row, 40, 8)))
+    print("flags      " + bytes.to_hex(bytes.slice(ug_row, 32, 4)))
+    ug_f = NetApiBufferFree(ug_p)
+    return 0
+
+
+def _ad_enum(en_srv, en_kind, en_api):
+    # generic level-0 paging wrapper around the NetXxxEnum family; entries
+    # are plain LPWSTR rows. Resume handles page through long domains.
+    en_bp = mem.new(8)
+    en_nr = mem.new(8)
+    en_tot = mem.new(8)
+    en_res = mem.new(8)
+    en_pages = 0
+    en_sum = 0
+    en_done = 0
+    while en_done == 0:
+        mem.set_le(en_bp, 0, 8, 0)
+        mem.set_le(en_nr, 0, 8, 0)
+        en_rc = 0
+        if en_kind == "users":
+            en_rc = NetUserEnum(en_srv, 0, 0, mem.ptr(en_bp), 1048576, mem.ptr(en_nr), mem.ptr(en_tot), mem.ptr(en_res))
+        else:
+            if en_kind == "groups":
+                en_rc = NetGroupEnum(en_srv, 0, mem.ptr(en_bp), 1048576, mem.ptr(en_nr), mem.ptr(en_tot), mem.ptr(en_res))
+            else:
+                en_rc = NetLocalGroupEnum(en_srv, 0, mem.ptr(en_bp), 1048576, mem.ptr(en_nr), mem.ptr(en_tot), mem.ptr(en_res))
+        if en_rc != 0:
+            if en_rc != 234:
+                print("ad: " + en_api + " rc=" + str(en_rc) + " (50=not supported by the host, 5=access denied)")
+                en_done = 1
+        en_n = mem.get_le(en_nr, 0, 8)
+        if en_n > 0:
+            _ad_list_names(mem.get_le(en_bp, 0, 8), en_n)
+            en_f = NetApiBufferFree(mem.get_le(en_bp, 0, 8))
+        en_sum = en_sum + en_n
+        if en_n == 0:
+            en_done = 1
+        if mem.get_le(en_res, 0, 8) == 0:
+            en_done = 1
+        if en_pages >= 256:
+            en_done = 1
+        en_pages = en_pages + 1
+    print("ad: " + en_kind + " listed " + str(en_sum))
+    return 0
+
+
+def _ad_shares():
+    # NetShareEnum level 1 -> SHARE_INFO_1 rows (24 bytes): name ptr@0,
+    # type u32@8, remark ptr@16
+    sh_bp = mem.new(8)
+    sh_nr = mem.new(8)
+    sh_tot = mem.new(8)
+    sh_res = mem.new(8)
+    sh_srv = _ad_argptr()
+    sh_pages = 0
+    sh_done = 0
+    while sh_done == 0:
+        mem.set_le(sh_bp, 0, 8, 0)
+        mem.set_le(sh_nr, 0, 8, 0)
+        sh_rc = NetShareEnum(sh_srv, 1, mem.ptr(sh_bp), 1048576, mem.ptr(sh_nr), mem.ptr(sh_tot), mem.ptr(sh_res))
+        if sh_rc != 0:
+            if sh_rc != 234:
+                print("ad: NetShareEnum rc=" + str(sh_rc))
+                sh_done = 1
+        sh_n = mem.get_le(sh_nr, 0, 8)
+        if sh_n > 0:
+            sh_rows = _ad_rmem(mem.get_le(sh_bp, 0, 8), 24 * sh_n)
+            sh_i = 0
+            while sh_i < sh_n:
+                sh_name = _ad_wstr(bytes.get_le(sh_rows, 24 * sh_i, 8))
+                sh_type = _ad_share_type(bytes.get_le(sh_rows, 24 * sh_i + 8, 4))
+                sh_rem = _ad_wstr(bytes.get_le(sh_rows, 24 * sh_i + 16, 8))
+                print("share  " + sh_name + "  " + sh_type + "  " + sh_rem)
+                sh_i = sh_i + 1
+            sh_f = NetApiBufferFree(mem.get_le(sh_bp, 0, 8))
+        if sh_n == 0:
+            sh_done = 1
+        if mem.get_le(sh_res, 0, 8) == 0:
+            sh_done = 1
+        if sh_pages >= 64:
+            sh_done = 1
+        sh_pages = sh_pages + 1
+    return 0
+
+
+def _ad_sessions():
+    # NetSessionEnum level 10 -> SESSION_INFO_10 rows (24 bytes):
+    # client ptr@0, user ptr@8, time u32@16, idle u32@20
+    se_bp = mem.new(8)
+    se_nr = mem.new(8)
+    se_tot = mem.new(8)
+    se_res = mem.new(8)
+    se_srv = _ad_argptr()
+    se_rc = NetSessionEnum(se_srv, 0, 0, 10, mem.ptr(se_bp), 1048576, mem.ptr(se_nr), mem.ptr(se_tot), mem.ptr(se_res))
+    if se_rc != 0:
+        if se_rc != 234:
+            print("ad: NetSessionEnum rc=" + str(se_rc) + " (2141/not started, 5=access denied)")
+            return 0
+    se_n = mem.get_le(se_nr, 0, 8)
+    if se_n > 0:
+        se_rows = _ad_rmem(mem.get_le(se_bp, 0, 8), 24 * se_n)
+        se_i = 0
+        while se_i < se_n:
+            se_cli = _ad_wstr(bytes.get_le(se_rows, 24 * se_i, 8))
+            se_usr = _ad_wstr(bytes.get_le(se_rows, 24 * se_i + 8, 8))
+            se_time = bytes.get_le(se_rows, 24 * se_i + 16, 4)
+            se_idle = bytes.get_le(se_rows, 24 * se_i + 20, 4)
+            print("session  " + se_cli + "  " + se_usr + "  active=" + str(se_time) + "s idle=" + str(se_idle) + "s")
+            se_i = se_i + 1
+        se_f = NetApiBufferFree(mem.get_le(se_bp, 0, 8))
+    if se_n == 0:
+        print("ad sessions: none")
+    return 0
+
+
+main()

@@ -1,10 +1,10 @@
 <p align="center">
-  <img src="docs/logo.png" alt="MBC logo" width="512">
+  <img src="docs/logo.png" alt="CUBER logo" width="512">
 </p>
 
-# MBC: a bytecode implant you actually want to operate
+# CUBER: a bytecode implant you actually want to operate
 
-MBC is a tiny bytecode VM for adversary-emulation and purple-team work.
+CUBER is a tiny bytecode VM for adversary-emulation and purple-team work.
 Drop one binary on a box, and from that point on you barely touch the
 machine again: everything the operator does afterwards (recon, module
 runs, tooling, cleanup) is bytecode, sent over the wire and executed by
@@ -22,11 +22,11 @@ A BOF is compiled C staged into the beacon at runtime: the loader
 and jumps** to the entry through a function pointer. That is the
 shellcode gesture, rehearsed on every single capability push, and it is
 exactly what defenders are best at catching: RWX transitions, execution
-in unbacked memory, import patching by an in-memory loader. MBC removes
+in unbacked memory, import patching by an in-memory loader. CUBER removes
 the gesture entirely: bytecode is **data**, not native code, and the
 "loader" is the interpreter inside the on-disk binary.
 
-| | classic BOF (compiled C) | MBC (bytecode + VM) |
+| | classic BOF (compiled C) | CUBER (bytecode + VM) |
 |---|---|---|
 | staging | alloc, write, RX/RWX flip, jump into fresh memory | bytecode arrives as data and stays in RW heap pages; nothing new ever becomes executable |
 | transfer of execution | call through a function pointer into unbacked memory | the VM's instruction pointer walks the interpreter loop; nothing is jumped to |
@@ -61,7 +61,7 @@ re-runs the previous job). The `modules` command shows what the beacon
 process actually has loaded; directory listing, file reads and the recon
 builtins fork nothing. The server keeps the console listeners and the
 agents; you can run it headless (`--headless --ctl 9000`) and work from
-your own machine with `python3 server/taranis_client.py --port 9000`,
+your own machine with `python3 server/cube_client.py --port 9000`,
 same commands, local files pushed to the server for you.
 
 ### Dynamic FFI, from a job, on the connected agent <a id="ffi"></a>
@@ -95,7 +95,7 @@ def main():
     return 0
 ```
 
-That is the whole trick of MBC: any C library on the box is an API the
+That is the whole trick of CUBER: any C library on the box is an API the
 agent can decide to call at runtime, `vm ffi` lists what is resolved,
 and every call runs under the fault guard (a bad signature is an error
 value, not a dead beacon).
@@ -105,7 +105,7 @@ value, not a dead beacon).
 ![](demos/demo-crossplat.gif)
 
 One bytecode file, two runtimes: the Linux build and the cross-compiled
-Windows `mbc.exe` (here under Wine) produce the same result. The
+Windows `cuber.exe` (here under Wine) produce the same result. The
 cross-build is warning-clean and part of the regression suite.
 
 ### Repoint the beacon at runtime <a id="c2ops"></a>
@@ -165,33 +165,33 @@ first one's socket.
 
 ```sh
 # one terminal: your console
-python3 server/taranis_server.py --port 9001
+python3 server/cube_server.py --port 9001
 
 # the target: one binary, one line
-./mbc -n agents/taranis_agent.bc
+./cuber -n agents/cube_agent.bc
 ```
 
 ```sh
-taranis> use 1
-taranis(1·linux)> runbc sysinfo
-taranis(1·linux)> runbc proc_list
-taranis(1·linux)> download /etc/hostname hostname.txt
-taranis(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
+cube> use 1
+cube(1·linux)> runbc sysinfo
+cube(1·linux)> runbc proc_list
+cube(1·linux)> download /etc/hostname hostname.txt
+cube(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
 ```
 
 For directory recon the console carries AD-shaped builtins:
 
 ```sh
-taranis(1·linux)> dns _ldap._tcp.dc._msdcs.corp.local srv   # find the DCs
-taranis(2·win)>   ad dc                                      # DC + forest + sites
-taranis(2·win)>   ad sessions                                # who is connected now
-taranis(2·win)>   ldap ou=people,dc=corp,dc=local "(objectClass=person)" \
+cube(1·linux)> dns _ldap._tcp.dc._msdcs.corp.local srv   # find the DCs
+cube(2·win)>   ad dc                                      # DC + forest + sites
+cube(2·win)>   ad sessions                                # who is connected now
+cube(2·win)>   ldap ou=people,dc=corp,dc=local "(objectClass=person)" \
                          bind=corp\jdupont pass=...
 ```
 
 ## Modules: written like normal code
 
-Jobs are TLG (`.tlg`), compiled to bytecode. If you can read Python, you
+Jobs are CUBE (`.cube`), compiled to bytecode. If you can read Python, you
 can read an implant module:
 
 ```python
@@ -215,7 +215,7 @@ runnable from the console by bare name.
 | piece | what it is |
 |---|---|
 | `src/` | C11 VM (stack, procs, typed config), hostcalls, platform layer |
-| `tools/` | `taranis_lang` compiler, `bcasm` assembler, debugger, test harnesses |
+| `tools/` | `cube_lang` compiler, `bcasm` assembler, debugger, test harnesses |
 | `wrappers/` | the purple-team module pack |
 | `agents/` | the bytecode agent + server-side builtins |
 | `server/` | the operator console server (dynamic listeners, sqlite state, remote baking of configured agents), the operator client |
@@ -229,7 +229,7 @@ including an agent that re-points its C2 live), and the cross-build.
 
 ```sh
 bash tools/test_nonregression.sh
-python3 tools/test_taranis_e2e.py
+python3 tools/test_cube_e2e.py
 ```
 
 Defenders: yes, read the source. Detection engineering against tooling
@@ -237,7 +237,7 @@ you fully understand is the entire point of purple work.
 
 ## A note on scope
 
-MBC ships no exploits, no evasion tricks, no credential theft. It is a
+CUBER ships no exploits, no evasion tricks, no credential theft. It is a
 programmable runtime for authorized engagements, the payload of the
 payload is yours, and the operator shoulders the authorization checks.
 Use it on networks you are paid to be on.

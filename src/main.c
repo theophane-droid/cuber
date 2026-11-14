@@ -200,7 +200,7 @@ int main(int argc, char** argv){
     int rc = vm_execute(vm, pol->max_steps);
     int last_error = bcvm_get_last_error(vm);
     if (rc != 0){
-        fprintf(stderr, "mbc: runtime error %d (%s)\n", last_error, bcvm_errstr(last_error));
+        fprintf(stderr, "cuber: runtime error %d (%s)\n", last_error, bcvm_errstr(last_error));
     }
 
     vm_destroy(vm);

@@ -10,7 +10,7 @@
 ;
 ; Run (Windows):
 ;   set BCVM_ALLOW_FFI=1
-;   mbc.exe examples\windows_process_list_toolhelp.bc
+;   cuber.exe examples\windows_process_list_toolhelp.bc
 ;
 ; Globals:
 ;  G0  ptr_size

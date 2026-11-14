@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Capture real mbc/taranis transcripts for the demo GIFs (v2).
+"""Capture real cuber/cube transcripts for the demo GIFs (v2).
 
-Operator-grade scenarios showing the VM, cross-platform builds, the TLG
+Operator-grade scenarios showing the VM, cross-platform builds, the CUBE
 language, bytecode and remote hooks. Everything recorded here actually
 runs (console + agent over the wire, real binaries). One thing is staged
 for the camera: the hostname of the capture machine is renamed to a
@@ -20,7 +20,7 @@ import tempfile
 import time
 from pathlib import Path
 
-REPO = Path("/home/theo/project/mbc")
+REPO = Path("/home/theo/project/cuber")
 OUT = Path("/tmp/gifdemo")
 OUT.mkdir(parents=True, exist_ok=True)
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -30,7 +30,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 # fictitious lab directory. Only presentation is staged - everything runs.
 import re as _re
 MUNGE = {
-    str(REPO): "~mbc",
+    str(REPO): "~cuber",
     "sauron01": "WS-FORENSIC-07",
     " theo theo ": " operator operator ",
 }
@@ -53,18 +53,18 @@ def free_port():
     return p
 
 
-def compile_agent(tmp_dir, port, name="a.tlg", link=""):
-    src = (REPO / "agents" / "taranis_agent.tlg").read_text()
+def compile_agent(tmp_dir, port, name="a.cube", link=""):
+    src = (REPO / "agents" / "cube_agent.cube").read_text()
     src = src.replace('config.set("C2", "PORT", "9001")',
                       'config.set("C2", "PORT", "%d")' % port)
     if link:
         src = src.replace('config.set("C2", "LNKP", "")',
                           'config.set("C2", "LNKP", "%d")' % link)
-    tlg = Path(tmp_dir) / name
-    tlg.write_text(src)
+    cube = Path(tmp_dir) / name
+    cube.write_text(src)
     bc = Path(tmp_dir) / (name + ".bc")
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
-                        str(tlg), "-o", str(bc), "--globals-base", "128"],
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "cube_lang.py"),
+                        str(cube), "-o", str(bc), "--globals-base", "128"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return bc
@@ -79,7 +79,7 @@ class Console:
         self.bc = compile_agent(self.tmp, self.port)
         self.logpath = self.tmp / "s.log"
         self.srv = subprocess.Popen(
-            [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
+            [sys.executable, "-u", str(REPO / "server" / "cube_server.py"),
              "--port", str(self.port),
              "--db", str(self.tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=open(self.logpath, "wb"),
@@ -90,7 +90,7 @@ class Console:
             e.update(env)
         wd = workdir or self.tmp
         self.ag = subprocess.Popen(
-            [str(REPO / "build" / "mbc"), "-n", str(self.bc)],
+            [str(REPO / "build" / "cuber"), "-n", str(self.bc)],
             stdout=open(self.tmp / "a.log", "wb"), stderr=subprocess.STDOUT,
             cwd=wd, env=e)
         self.events = []
@@ -112,7 +112,7 @@ class Console:
         self.srv.stdin.write((line + "\n").encode())
         self.srv.stdin.flush()
 
-    def cmd(self, line, wait=2.5, maxlines=16, prompt="taranis(1·linux)> "):
+    def cmd(self, line, wait=2.5, maxlines=16, prompt="cube(1·linux)> "):
         self.mark_pos = len(self._read())
         self._send(line)
         time.sleep(wait)
@@ -122,7 +122,7 @@ class Console:
         for ln in raw.splitlines():
             ln = cam(ANSI.sub("", ln).rstrip())
             s = ln.strip()
-            if not s or re.match(r"^taranis.*>", s) or s == line.strip():
+            if not s or re.match(r"^cube.*>", s) or s == line.strip():
                 continue
             self.events.append({"e": "out", "t": ln})
             n += 1
@@ -155,12 +155,12 @@ def make_wrappers():
     """Small clean-named wrappers so the on-film commands are the real ones."""
     b = OUT / "bin"
     b.mkdir(exist_ok=True)
-    (b / "taranis-lang").write_text(
-        "#!/bin/sh\nexec python3 %s/tools/taranis_lang.py \"$@\"\n" % REPO)
+    (b / "cube-lang").write_text(
+        "#!/bin/sh\nexec python3 %s/tools/cube_lang.py \"$@\"\n" % REPO)
     (b / "bcdis").write_text(
         "#!/bin/sh\nexec python3 %s/tools/bcdis.py \"$@\"\n" % REPO)
-    (b / "mbc").write_text(
-        "#!/bin/sh\nexec %s/build/mbc \"$@\"\n" % REPO)
+    (b / "cuber").write_text(
+        "#!/bin/sh\nexec %s/build/cuber \"$@\"\n" % REPO)
     for f in b.iterdir():
         f.chmod(0o755)
     return str(b)
@@ -193,26 +193,26 @@ def main():
         shutil.copytree(REPO, d, ignore=shutil.ignore_patterns(
             "build", "build_*", ".git", "site", "__pycache__"))
         (d / "build-win64").mkdir(exist_ok=True)
-        shutil.copy(REPO / "build-win64" / "mbc.exe", d / "build-win64" / "mbc.exe")
-    if not (d / "build_demo" / "mbc").exists():
+        shutil.copy(REPO / "build-win64" / "cuber.exe", d / "build-win64" / "cuber.exe")
+    if not (d / "build_demo" / "cuber").exists():
         shell("cmake -S . -B build_demo -DCMAKE_BUILD_TYPE=Release >/dev/null "
               "&& cmake --build build_demo -j4 >/dev/null 2>&1",
               cwd=str(d))
     txn["deploy"] = shell_scenario("deploy", "Build once, run anywhere", [
-        ("ls -l build_demo/mbc", {"cwd": str(d)}),
-        ("file build_demo/mbc build-win64/mbc.exe | cut -c1-72",
+        ("ls -l build_demo/cuber", {"cwd": str(d)}),
+        ("file build_demo/cuber build-win64/cuber.exe | cut -c1-72",
          {"cwd": str(d), "maxlines": 2}),
-        ("python3 tools/taranis_lang.py agents/taranis_agent.tlg -o beacon.bc --globals-base 128",
+        ("python3 tools/cube_lang.py agents/cube_agent.cube -o beacon.bc --globals-base 128",
          {"cwd": str(d)}),
         ("ls -l beacon.bc", {"cwd": str(d)}),
     ])
 
-    # ---------- D2: TLG -> bytecode ----------
+    # ---------- D2: CUBE -> bytecode ----------
     pw2 = OUT / "pipeline_work"
     pw2.mkdir(exist_ok=True)
     # ---------- FFI live on a connected agent ----------
     c = Console()
-    c.cmd("runbc demos/payloads/sysinfo_ffi.tlg", 6.0, maxlines=10)
+    c.cmd("runbc demos/payloads/sysinfo_ffi.cube", 6.0, maxlines=10)
     c.cmd("vm ffi", 3.0, maxlines=6)
     c.cmd("vm stat", 3.0, maxlines=3)
     txn["ffi"] = {"name": "ffi", "title": "Dynamic FFI from a job, on the agent",
@@ -225,8 +225,8 @@ def main():
         "login OK user=alice\nlogin DENIED user=bob reason=badpass\n"
         "upload OK user=alice\nlogin DENIED user=root reason=locked\n")
     c = Console(workdir=pw)
-    c.cmd("agents", 2.5, prompt="taranis> ")
-    c.cmd("use 1", 1.5, prompt="taranis> ", maxlines=2)
+    c.cmd("agents", 2.5, prompt="cube> ")
+    c.cmd("use 1", 1.5, prompt="cube> ", maxlines=2)
     c.cmd("pwd", 2.5)
     c.cmd("ls", 3.0, maxlines=5)
     c.cmd("cat app.log", 3.0, maxlines=6)
@@ -247,17 +247,17 @@ def main():
     # ---------- D5: cross-platform bytecode ----------
     txn["crossplat"] = shell_scenario(
         "crossplat", "Same bytecode, Linux and Windows", [
-            ("./build/mbc examples/arith.bc", {"maxlines": 2}),
-            ("wine build-win64/mbc.exe examples/arith.bc", {"maxlines": 2}),
-            ("ls -l build-win64/mbc.exe", {"maxlines": 2}),
+            ("./build/cuber examples/arith.bc", {"maxlines": 2}),
+            ("wine build-win64/cuber.exe examples/arith.bc", {"maxlines": 2}),
+            ("ls -l build-win64/cuber.exe", {"maxlines": 2}),
         ])
 
     # ---------- D6: hooks live on the beacon ----------
     c = Console()
     c.cmd("vm hooks", 3.0, maxlines=3)
-    c.cmd("runbc demos/payloads/sleep_hook_persist.tlg", 13.0, maxlines=11)
+    c.cmd("runbc demos/payloads/sleep_hook_persist.cube", 13.0, maxlines=11)
     c.cmd("vm hooks", 3.0, maxlines=3)
-    c.cmd("runbc demos/payloads/sleep_trigger.tlg", 9.0, maxlines=7)
+    c.cmd("runbc demos/payloads/sleep_trigger.cube", 9.0, maxlines=7)
     c.cmd("vm hooks", 3.0, maxlines=3)
     c.cmd("vm stat", 3.0, maxlines=3)
     txn["hooks"] = {"name": "hooks", "title": "Hook the beacon's Sleep, from a job",
@@ -274,11 +274,11 @@ def main():
 
     # ---------- D8: the VM does not die ----------
     c = Console()
-    (REPO / "demos" / "payloads" / "crash.tlg").write_text(
+    (REPO / "demos" / "payloads" / "crash.cube").write_text(
         "def main():\n    z = 0\n    print(10 / z)\n    return 0\n")
     c.cmd("vm stat", 3.0, maxlines=3)
-    shutil.copy(REPO / "demos" / "payloads" / "sleep_hook_persist.tlg", pw / "unrelated.tlg")
-    c.cmd("runbc demos/payloads/crash.tlg", 5.0, maxlines=4)
+    shutil.copy(REPO / "demos" / "payloads" / "sleep_hook_persist.cube", pw / "unrelated.cube")
+    c.cmd("runbc demos/payloads/crash.cube", 5.0, maxlines=4)
     c.cmd("vm stat", 3.0, maxlines=3)
     c.cmd("pwd", 3.0, maxlines=2)
     c.cmd("vm mem", 3.0, maxlines=3)
@@ -290,28 +290,28 @@ def main():
     port = free_port()
     link_port = free_port()
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "cube_server.py"),
          "--port", str(port), "--db", str(tmp / "state.db")],
         stdin=subprocess.PIPE,
         stdout=open(tmp / "s.log", "wb"), stderr=subprocess.STDOUT)
-    relay_bc = compile_agent(tmp, port, "relay.tlg", link=link_port)
-    child_src = (REPO / "agents" / "taranis_agent.tlg").read_text()
+    relay_bc = compile_agent(tmp, port, "relay.cube", link=link_port)
+    child_src = (REPO / "agents" / "cube_agent.cube").read_text()
     child_src = child_src.replace('config.set("C2", "PORT", "9001")',
                                   'config.set("C2", "PORT", "%d")' % link_port)
-    (tmp / "child.tlg").write_text(child_src)
-    cbc = tmp / "child.tlg.bc"
-    subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
-                    str(tmp / "child.tlg"), "-o", str(cbc),
+    (tmp / "child.cube").write_text(child_src)
+    cbc = tmp / "child.cube.bc"
+    subprocess.run([sys.executable, str(REPO / "tools" / "cube_lang.py"),
+                    str(tmp / "child.cube"), "-o", str(cbc),
                     "--globals-base", "128"], check=True, capture_output=True)
     envf = dict(os.environ); envf["BCVM_ALLOW_FFI"] = "1"
     target_dir = OUT / "d9_target"
     target_dir.mkdir(exist_ok=True)
-    relay = subprocess.Popen([str(REPO / "build" / "mbc"), "-n", relay_bc],
+    relay = subprocess.Popen([str(REPO / "build" / "cuber"), "-n", relay_bc],
                              stdout=open(tmp / "relay.log", "wb"),
                              stderr=subprocess.STDOUT, env=envf,
                              cwd=str(target_dir))
     time.sleep(1.2)
-    child = subprocess.Popen([str(REPO / "build" / "mbc"), "-n", cbc],
+    child = subprocess.Popen([str(REPO / "build" / "cuber"), "-n", cbc],
                              stdout=open(tmp / "child.log", "wb"),
                              stderr=subprocess.STDOUT, env=envf,
                              cwd=str(target_dir))
@@ -339,17 +339,17 @@ def main():
         for ln in lp.read_bytes()[pos:].decode(errors="replace").splitlines():
             ln = cam(ANSI.sub("", ln).rstrip())
             s = ln.strip()
-            if not s or re.match(r"^taranis.*>", s) or s == cmd.strip():
+            if not s or re.match(r"^cube.*>", s) or s == cmd.strip():
                 continue
             ev.append({"e": "out", "t": ln})
             n += 1
             if n >= maxlines:
                 break
 
-    snap("agents", "taranis> ", 2.5, maxlines=4)
-    snap("use 2", "taranis> ", 1.5, maxlines=2)
-    snap("hostname", "taranis(2·linux)> ", 4.0, maxlines=4)
-    snap("pwd", "taranis(2·linux)> ", 3.0, maxlines=3)
+    snap("agents", "cube> ", 2.5, maxlines=4)
+    snap("use 2", "cube> ", 1.5, maxlines=2)
+    snap("hostname", "cube(2·linux)> ", 4.0, maxlines=4)
+    snap("pwd", "cube(2·linux)> ", 3.0, maxlines=3)
     child.kill(); relay.kill(); srv.kill()
     txn["chain"] = {"name": "chain", "title": "Chain agents behind one exit",
                     "events": ev}

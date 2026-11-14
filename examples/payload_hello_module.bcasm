@@ -1,5 +1,5 @@
 ; A payload meant to be imported as proc id 1 (argc 0)
-; Used with: ./build/mbc --program examples/payload_hello_module.bc
+; Used with: ./build/cuber --program examples/payload_hello_module.bc
 
 PUSHS "Hello from payload module"
 HOST PRINT 1

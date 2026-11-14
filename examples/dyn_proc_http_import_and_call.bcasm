@@ -1,6 +1,6 @@
 ;
 ; HTTP -> import proc -> call proc
-; Requires network allowed (run mbc with -n).
+; Requires network allowed (run cuber with -n).
 
 PUSHS "GET"
 PUSHS "http://127.0.0.1:8000/remote_add_module.bc"

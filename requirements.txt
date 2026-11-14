@@ -1,5 +1,5 @@
-# Python side of Taranis (server/, tools/, demos/): the server, the operator
-# client, the TLG compiler, the assembler, the debugger runtime and the test
+# Python side of Cube (server/, tools/, demos/): the server, the operator
+# client, the CUBE compiler, the assembler, the debugger runtime and the test
 # battery all run on the Python standard library only - install nothing to
 # run the project.
 #

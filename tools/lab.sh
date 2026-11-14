@@ -27,14 +27,14 @@ BUILD="$ROOT/build_lab"
 say(){ echo "[lab] $*"; }
 
 # ---- 1. Build the bytecode engine (size-optimized Release) ----
-say "building mbc..."
+say "building cuber..."
 if command -v clang >/dev/null 2>&1; then
   CC=clang cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release >/dev/null
 else
   cmake -S . -B "$BUILD" -DCMAKE_BUILD_TYPE=Release >/dev/null
 fi
 cmake --build "$BUILD" -j"$(nproc)" >/dev/null
-say "mbc: $BUILD/mbc ($(stat -c%s "$BUILD/mbc") bytes)"
+say "cuber: $BUILD/cuber ($(stat -c%s "$BUILD/cuber") bytes)"
 
 # ---- 2. Compile the agent bound to this port ----
 mkdir -p /tmp/lab_logs
@@ -42,11 +42,11 @@ say "compiling agent for 127.0.0.1:$PORT ..."
 port="$PORT" python3 - <<'PY'
 import os, subprocess, sys
 port = os.environ["port"]
-src = open("agents/taranis_agent.tlg", encoding="utf-8").read()
+src = open("agents/cube_agent.cube", encoding="utf-8").read()
 src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{port}")')
-open("/tmp/lab_agent.tlg", "w", encoding="utf-8").write(src)
-r = subprocess.run([sys.executable, "tools/taranis_lang.py",
-                    "/tmp/lab_agent.tlg", "-o", "/tmp/lab_agent.bc",
+open("/tmp/lab_agent.cube", "w", encoding="utf-8").write(src)
+r = subprocess.run([sys.executable, "tools/cube_lang.py",
+                    "/tmp/lab_agent.cube", "-o", "/tmp/lab_agent.bc",
                     "--globals-base", "128"], capture_output=True, text=True)
 if r.returncode != 0:
     print(r.stdout + r.stderr); sys.exit(1)
@@ -65,7 +65,7 @@ trap cleanup EXIT
 # Start agents first: they reconnect until the server listens.
 AGENT_PIDS=()
 for i in $(seq 1 "$AGENTS"); do
-  "$BUILD/mbc" -n -p /tmp/lab_agent.bc > "/tmp/lab_logs/agent-$i.log" 2>&1 &
+  "$BUILD/cuber" -n -p /tmp/lab_agent.bc > "/tmp/lab_logs/agent-$i.log" 2>&1 &
   AGENT_PIDS+=($!)
 done
 say "started $AGENTS agent(s) (logs in /tmp/lab_logs/agent-*.log)"
@@ -75,5 +75,5 @@ say "starting the operator console (type 'exit' to shut the lab down)."
 say "good first commands: agents | use 1 | sysinfo | runbc sysinfo | help"
 say ""
 exec_out=0
-python3 -u server/taranis_server.py --port "$PORT" "${HTTP_ARGS[@]}" || exec_out=$?
+python3 -u server/cube_server.py --port "$PORT" "${HTTP_ARGS[@]}" || exec_out=$?
 exit $exec_out

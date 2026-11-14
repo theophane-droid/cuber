@@ -1,0 +1,31 @@
+# native_os_pid.mbc1 - cross-platform native OS PID via dynamic FFI.
+#
+# Demonstrates the dynamic system-API binding: resolve GetCurrentProcessId on
+# Windows or getpid on Linux at runtime, with the native fault guard active.
+# The wrapper enables the FFI policy itself, so it runs unchanged on both
+# platforms and under the management server.
+#
+# Usage:
+#   cube> runbc wrappers/native_os_pid.bc
+#   BCVM_ALLOW_FFI=1 python3 tools/cube_lang.py native_os_pid.mbc1 --run
+
+def main():
+    config.set("POLY", "FFI", 1)
+    plat = sys.platform()
+    if plat == "windows":
+        h = ffi.import_("kernel32.dll", "GetCurrentProcessId")
+    else:
+        h = ffi.import_("libc.so.6", "getpid")
+    if h < 0:
+        print("ffi import failed, err=", ffi.last_err())
+        return 1
+    pid = ffi.call(h)
+    if pid < 0:
+        # fetch errno for the diagnosis
+        e = ffi.last_err()
+        print("ffi call failed, err=", e)
+        return 1
+    print("platform=", plat, " os pid=", pid)
+    return 0
+
+main()
