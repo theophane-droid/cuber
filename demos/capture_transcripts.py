@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Capture real mbc/taramis transcripts for demo GIF rendering.
+"""Capture real mbc/taramis transcripts for the demo GIFs (v2).
 
-Each scenario runs the actual binaries (console + agent via pipes, or direct
-shell runs) and records a list of events:
-  {"e": "cmd", "t": "..."}   -> line typed at a prompt
-  {"e": "out", "t": "..."}   -> line of captured output
-with the prompt label stored once per scenario.
-Result: transcripts.json
+Operator-grade scenarios showing the VM, cross-platform builds, the TLG
+language, bytecode and remote hooks. Everything recorded here actually
+runs (console + agent over the wire, real binaries). One thing is staged
+for the camera: the hostname of the capture machine is renamed to a
+fictitious workstation name so no operator accident.
+
+Result: /tmp/gifdemo/v2.json
 """
 import json
+import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -22,6 +25,25 @@ OUT = Path("/tmp/gifdemo")
 OUT.mkdir(parents=True, exist_ok=True)
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
+# Staged identity for the video (this machine stays anonymous on film):
+# hostname is renamed, repo path is shortened, scratch dirs become a
+# fictitious lab directory. Only presentation is staged - everything runs.
+import re as _re
+MUNGE = {
+    str(REPO): "~mbc",
+    "sauron01": "WS-FORENSIC-07",
+    " theo theo ": " operator operator ",
+}
+_WORKDIR_RX = _re.compile(r"/tmp/(gifdemo/[a-z0-9_]+|demo2[a-z]?_[a-z0-9_]+)")
+
+
+def cam(s: str) -> str:
+    s = s.replace("\r", "")
+    for a, b in MUNGE.items():
+        s = s.replace(a, b)
+    s = _WORKDIR_RX.sub("/labs/target", s)
+    return s
+
 
 def free_port():
     s = socket.socket()
@@ -31,122 +53,124 @@ def free_port():
     return p
 
 
-def compile_agent(tmp, port, name="a.tlg", link=""):
+def compile_agent(tmp_dir, port, name="a.tlg", link=""):
     src = (REPO / "agents" / "taramis_agent.tlg").read_text()
-    src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{port}")')
+    src = src.replace('config.set("C2", "PORT", "9001")',
+                      'config.set("C2", "PORT", "%d")' % port)
     if link:
-        src = src.replace('config.set("C2", "LNKP", "")', f'config.set("C2", "LNKP", "{link}")')
-    tlg = tmp / name
+        src = src.replace('config.set("C2", "LNKP", "")',
+                          'config.set("C2", "LNKP", "%d")' % link)
+    tlg = Path(tmp_dir) / name
     tlg.write_text(src)
-    bc = tmp / (name + ".bc")
-    r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "taramis_lang.py"), str(tlg),
-         "-o", str(bc), "--globals-base", "128"],
-        capture_output=True, text=True)
+    bc = Path(tmp_dir) / (name + ".bc")
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+                        str(tlg), "-o", str(bc), "--globals-base", "128"],
+                       capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     return bc
 
 
 class Console:
-    """Server + one agent harness; records typed commands and their output."""
+    """Server + agent over the wire; records a demo scenario."""
 
-    def __init__(self, prompt="taramis> ", use_line="use 1"):
-        self.tmp = Path(tempfile.mkdtemp(prefix="gifcap_"))
+    def __init__(self, env=None, workdir=None):
+        self.tmp = Path(tempfile.mkdtemp(prefix="demo2_"))
         self.port = free_port()
         self.bc = compile_agent(self.tmp, self.port)
         self.logpath = self.tmp / "s.log"
-        self.log = open(self.logpath, "wb")
         self.srv = subprocess.Popen(
             [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
              "--port", str(self.port)],
-            stdin=subprocess.PIPE, stdout=self.log, stderr=subprocess.STDOUT)
-        self.aout = open(self.tmp / "a.log", "wb")
+            stdin=subprocess.PIPE, stdout=open(self.logpath, "wb"),
+            stderr=subprocess.STDOUT)
+        e = dict(os.environ)
+        e["BCVM_ALLOW_FFI"] = "1"
+        if env:
+            e.update(env)
+        wd = workdir or self.tmp
         self.ag = subprocess.Popen(
             [str(REPO / "build" / "mbc"), "-n", str(self.bc)],
-            stdout=self.aout, stderr=subprocess.STDOUT, cwd=self.tmp)
+            stdout=open(self.tmp / "a.log", "wb"), stderr=subprocess.STDOUT,
+            cwd=wd, env=e)
         self.events = []
-        self.eval = 0
-        self.prompt = prompt
-        # wait for the agent registration
+        self.mark_pos = 0
         for _ in range(60):
-            time.sleep(0.25)
+            time.sleep(0.4)
             self._send("agents")
-            if b"platform=" in self.readlog():
+            if b"platform=" in self._read():
                 break
-        time.sleep(0.3)
-        if use_line:
-            self._send(use_line)
-            time.sleep(0.3)
-        # swallow everything so far
-        self.mark()
+        time.sleep(0.6)
+        self._send("use 1")
+        time.sleep(1.0)
+        self.mark_pos = len(self._read())
 
-    def readlog(self):
-        with open(self.logpath, "rb") as f:
-            return f.read()
+    def _read(self):
+        return self.logpath.read_bytes()
 
     def _send(self, line):
         self.srv.stdin.write((line + "\n").encode())
         self.srv.stdin.flush()
 
-    def mark(self):
-        self.eval = len(self.readlog())
-
-    def run(self, cmd, wait=2.0, maxlines=14, keep=True):
-        """Type cmd at the console, capture output lines."""
-        self.mark()
-        self._send(cmd)
+    def cmd(self, line, wait=2.5, maxlines=16, prompt="taramis(1·linux)> "):
+        self.mark_pos = len(self._read())
+        self._send(line)
         time.sleep(wait)
-        raw = self.readlog()[self.eval:].decode(errors="replace")
-        lines = [ANSI.sub("", ln).rstrip() for ln in raw.splitlines()]
-        # drop echoed cmd-only artifact: first line may be "[job N] cmd" or echo
-        trimmed = [ln for ln in lines if ln.strip()]
-        out = []
-        for ln in trimmed:
-            if not keep and re.match(r"^taramis.*>\s*$", ln.strip()):
-                continue
-            out.append(ln)
-        # cut trailing prompt + following
-        final = []
-        for i, ln in enumerate(out):
-            if re.match(r"^taramis.*>", ln.strip()):
-                break
-            final.append(ln)
-        out = final[:maxlines]
-        self.events.append({"e": "cmd", "t": cmd, "prompt": self.prompt})
-        for ln in out:
-            if ln.strip() == cmd.strip():
-                continue
-            if re.match(r"^\[-> agent\] job", ln) or re.match(r"^\[job \d+\]", ln.strip()):
+        raw = self._read()[self.mark_pos:].decode(errors="replace")
+        self.events.append({"e": "cmd", "t": cam(line), "prompt": prompt})
+        n = 0
+        for ln in raw.splitlines():
+            ln = cam(ANSI.sub("", ln).rstrip())
+            s = ln.strip()
+            if not s or re.match(r"^taramis.*>", s) or s == line.strip():
                 continue
             self.events.append({"e": "out", "t": ln})
-        self.mark()
+            n += 1
+            if n >= maxlines:
+                break
 
     def done(self):
         self.ag.kill()
         self.srv.kill()
-        self.log.close()
-        self.aout.close()
         return self.events
 
 
-def shell(cmd, cwd=None, env=None):
-    """Run a real shell command, return output lines."""
-    import os
+CLEAN_PATH = "/tmp/cmbin:" + os.environ["PATH"]
+
+
+def shell(cmd, cwd=None, env=None, maxlines=16):
     e = dict(os.environ)
+    e["BCVM_ALLOW_FFI"] = "1"
+    e["LD_LIBRARY_PATH"] = ""   # vscode's libstdc++ breaks cmake otherwise
+    e["PATH"] = CLEAN_PATH
     if env:
         e.update(env)
-    r = subprocess.run(cmd, shell=True, cwd=cwd or str(REPO), capture_output=True,
-                       text=True, env=e)
-    return [ANSI.sub("", ln).rstrip() for ln in r.stdout.splitlines()]
+    r = subprocess.run(cmd, shell=True, cwd=cwd or str(REPO),
+                       capture_output=True, text=True, env=e)
+    return [ANSI.sub("", cam(ln)).rstrip()
+            for ln in r.stdout.splitlines() if ln.strip()][:maxlines]
 
 
-def shell_scenario(name, title, prompt, steps, outpath=None):
-    """steps: [(cmd, kwargs_for_shell)]"""
+def make_wrappers():
+    """Small clean-named wrappers so the on-film commands are the real ones."""
+    b = OUT / "bin"
+    b.mkdir(exist_ok=True)
+    (b / "taramis-lang").write_text(
+        "#!/bin/sh\nexec python3 %s/tools/taramis_lang.py \"$@\"\n" % REPO)
+    (b / "bcdis").write_text(
+        "#!/bin/sh\nexec python3 %s/tools/bcdis.py \"$@\"\n" % REPO)
+    (b / "mbc").write_text(
+        "#!/bin/sh\nexec %s/build/mbc \"$@\"\n" % REPO)
+    for f in b.iterdir():
+        f.chmod(0o755)
+    return str(b)
+
+
+def shell_scenario(name, title, steps):
     ev = []
     for cmd, kw in steps:
-        lines = shell(cmd, cwd=kw.get("cwd"), env=kw.get("env"))
-        lines = [ln for ln in lines if ln.strip()][: kw.get("maxlines", 16)]
-        ev.append({"e": "cmd", "t": cmd, "prompt": prompt})
+        lines = shell(cmd, cwd=kw.get("cwd"), env=kw.get("env"),
+                      maxlines=kw.get("maxlines", 14))
+        ev.append({"e": "cmd", "t": cam(cmd), "prompt": "$ "})
         for ln in lines:
             ev.append({"e": "out", "t": ln})
     return {"name": name, "title": title, "events": ev}
@@ -155,170 +179,181 @@ def shell_scenario(name, title, prompt, steps, outpath=None):
 def main():
     txn = {}
 
-    # 1 - quickstart: compile and run
-    qdir = OUT / "quickstart_workdir"
-    qdir.mkdir(exist_ok=True)
-    txn["quickstart"] = shell_scenario(
-        "quickstart", "Compile and run bytecode", "$ ", [
-            ("python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -o hello.bc", {} ),
-            ("ls -l hello.bc", {}),
-            ("./build/mbc hello.bc", {}),
+    # ---------- D1: build once, run anywhere ----------
+    d = OUT / "d1_deploy"
+    if not d.exists():
+        shutil.copytree(REPO, d, ignore=shutil.ignore_patterns(
+            "build", "build_*", ".git", "site", "__pycache__"))
+        (d / "build-win64").mkdir(exist_ok=True)
+        shutil.copy(REPO / "build-win64" / "mbc.exe", d / "build-win64" / "mbc.exe")
+    if not (d / "build_demo" / "mbc").exists():
+        shell("cmake -S . -B build_demo -DCMAKE_BUILD_TYPE=Release >/dev/null "
+              "&& cmake --build build_demo -j4 >/dev/null 2>&1",
+              cwd=str(d))
+    txn["deploy"] = shell_scenario("deploy", "Build once, run anywhere", [
+        ("ls -l build_demo/mbc", {"cwd": str(d)}),
+        ("file build_demo/mbc build-win64/mbc.exe | cut -c1-72",
+         {"cwd": str(d), "maxlines": 2}),
+        ("python3 tools/taramis_lang.py agents/taramis_agent.tlg -o beacon.bc --globals-base 128",
+         {"cwd": str(d)}),
+        ("ls -l beacon.bc", {"cwd": str(d)}),
+    ])
+
+    # ---------- D2: TLG -> bytecode ----------
+    pw2 = OUT / "pipeline_work"
+    pw2.mkdir(exist_ok=True)
+    (pw2 / "app.log").write_text(
+        "login OK user=alice\nlogin DENIED user=bob reason=badpass\n"
+        "upload OK user=alice\nlogin DENIED user=root reason=locked\n")
+    shutil.copy(REPO / "demos" / "payloads" / "log_scan.tlg", pw2 / "task.tlg")
+    wenv = {"PATH": make_wrappers() + ":" + os.environ["PATH"]}
+    txn["pipeline"] = shell_scenario(
+        "pipeline", "TLG -> bytecode -> VM", [
+            ("cat task.tlg", {"cwd": str(pw2), "maxlines": 24}),
+            ("taramis-lang task.tlg -o task.bc", {"cwd": str(pw2), "env": wenv}),
+            ("bcdis task.bc | head -6", {"cwd": str(pw2), "maxlines": 6, "env": wenv}),
+            ("mbc task.bc", {"cwd": str(pw2), "maxlines": 6, "env": wenv}),
         ])
 
-    # 2 - console basics
-    c = Console()
-    c.prompt = "taramis> "
-    c.run("agents", 2.5)
-    c.prompt = "taramis(1·linux)> "
-    c.run("pwd", 2.5)
-    c.run("ls", 3.0)
-    c.run("jobs", 2.0, maxlines=6)
-    txn["console"] = {"name": "console", "title": "Operator console", "events": c.done()}
+    # ---------- D3: operator console ----------
+    pw = OUT / "d3_workdir"
+    pw.mkdir(exist_ok=True)
+    (pw / "app.log").write_text(
+        "login OK user=alice\nlogin DENIED user=bob reason=badpass\n"
+        "upload OK user=alice\nlogin DENIED user=root reason=locked\n")
+    c = Console(workdir=pw)
+    c.cmd("agents", 2.5, prompt="taramis> ")
+    c.cmd("use 1", 1.5, prompt="taramis> ", maxlines=2)
+    c.cmd("pwd", 2.5)
+    c.cmd("ls", 3.0, maxlines=5)
+    c.cmd("cat app.log", 3.0, maxlines=6)
+    c.cmd("modules", 6.0, maxlines=10)
+    txn["console"] = {"name": "console", "title": "Operator console",
+                      "events": c.done()}
 
-    # 3 - zero-fork builtins
+    # ---------- D4: C2 profiles at runtime ----------
     c = Console()
-    c.prompt = "taramis(1·linux)> "
-    c.run("id", 2.5)
-    c.run("uptime", 2.5)
-    c.run("netstat", 3.5, maxlines=6)
-    c.run("runbc whoami", 3.0, maxlines=4)
-    txn["zerofork"] = {"name": "zerofork", "title": "Zero-fork builtins", "events": c.done()}
+    c.cmd("c2 show", 3.0, maxlines=8)
+    c.cmd("c2 set poll 2000", 2.5, maxlines=2)
+    c.cmd("c2 set jitter 500", 2.5, maxlines=2)
+    c.cmd("c2 show", 3.0, maxlines=8)
+    c.cmd("ad", 5.0, maxlines=12)
+    txn["c2ops"] = {"name": "c2ops", "title": "Reconfigure the C2 at runtime",
+                    "events": c.done()}
 
-    # 4 - C2 profiles
+    # ---------- D5: cross-platform bytecode ----------
+    txn["crossplat"] = shell_scenario(
+        "crossplat", "Same bytecode, Linux and Windows", [
+            ("./build/mbc examples/arith.bc", {"maxlines": 2}),
+            ("wine build-win64/mbc.exe examples/arith.bc", {"maxlines": 2}),
+            ("ls -l build-win64/mbc.exe", {"maxlines": 2}),
+        ])
+
+    # ---------- D6: hooks live on the beacon ----------
     c = Console()
-    c.prompt = "taramis(1·linux)> "
-    c.run("c2 show", 3.0, maxlines=8)
-    c.run("c2 set poll 1000", 2.5, maxlines=3)
-    c.run("c2 set jitter 250", 2.5, maxlines=3)
-    c.run("c2 show", 3.0, maxlines=8)
-    txn["c2"] = {"name": "c2", "title": "C2 profiles at runtime", "events": c.done()}
+    c.cmd("vm hooks", 3.0, maxlines=3)
+    c.cmd("runbc demos/payloads/sleep_hook_persist.tlg", 13.0, maxlines=11)
+    c.cmd("vm hooks", 3.0, maxlines=3)
+    c.cmd("runbc demos/payloads/sleep_trigger.tlg", 9.0, maxlines=7)
+    c.cmd("vm hooks", 3.0, maxlines=3)
+    c.cmd("vm stat", 3.0, maxlines=3)
+    txn["hooks"] = {"name": "hooks", "title": "Hook the beacon's Sleep, from a job",
+                    "events": c.done()}
 
-    # 5 - introspection
+    # ---------- D7: recon over FFI ----------
     c = Console()
-    c.prompt = "taramis(1·linux)> "
-    c.run("vm stat", 2.5)
-    c.run("vm cfg", 3.0, maxlines=11)
-    txn["vm"] = {"name": "vm", "title": "Live VM introspection", "events": c.done()}
+    c.cmd("dns example.com a", 4.5, maxlines=4)
+    c.cmd("ldap dc=corp,dc=purple host=127.0.0.1:3890 "
+          "bind=cn=admin,dc=corp,dc=purple pass=admin123", 8.0, maxlines=11)
+    c.cmd("dns _kerberos._tcp.corp.purple srv", 4.5, maxlines=4)
+    txn["recon"] = {"name": "recon", "title": "DNS + LDAP through raw FFI",
+                    "events": c.done()}
 
-    # 6 - AD/recon (dns + ldap on the test OpenLDAP)
+    # ---------- D8: the VM does not die ----------
     c = Console()
-    c.prompt = "taramis(1·linux)> "
-    c.run("dns example.com a", 4.5, maxlines=4)
-    c.run("ldap dc=corp,dc=purple host=127.0.0.1:3890 bind=cn=admin,dc=corp,dc=purple pass=admin123",
-          8.0, maxlines=13)
-    txn["recon"] = {"name": "recon", "title": "AD / LDAP recon over FFI", "events": c.done()}
+    (REPO / "demos" / "payloads" / "crash.tlg").write_text(
+        "def main():\n    z = 0\n    print(10 / z)\n    return 0\n")
+    c.cmd("vm stat", 3.0, maxlines=3)
+    shutil.copy(REPO / "demos" / "payloads" / "sleep_hook_persist.tlg", pw / "unrelated.tlg")
+    c.cmd("runbc demos/payloads/crash.tlg", 5.0, maxlines=4)
+    c.cmd("vm stat", 3.0, maxlines=3)
+    c.cmd("pwd", 3.0, maxlines=2)
+    c.cmd("vm mem", 3.0, maxlines=3)
+    txn["robust"] = {"name": "robust", "title": "A crashing job never kills the beacon",
+                     "events": c.done()}
 
-    # 7 - upload/download
-    updir = Path(tempfile.mkdtemp(prefix="gifup_"))
-    (updir / "loot.txt").write_text("credential stub for the purple demo\n" * 4)
-    c = Console()
-    c.prompt = "taramis(1·linux)> "
-    c.run(f"upload {updir}/loot.txt loot.txt", 5.0, maxlines=4)
-    c.run("cat loot.txt", 2.5, maxlines=3)
-    dn = updir / "back.txt"
-    c.run(f"download loot.txt {dn}", 5.0, maxlines=4)
-    got = dn.exists()
-    extra = [f"{dn}  ({dn.stat().st_size if got else 0} bytes)"]
-    ev = c.done()
-    ev.append({"e": "cmd", "t": f"ls -l {dn}", "prompt": "$ "})
-    if got:
-        ev.append({"e": "out", "t": f"-rw-r--r-- 1 theo theo {dn.stat().st_size} loot back.txt"})
-    txn["transfer"] = {"name": "transfer", "title": "Upload / download over the beacon",
-                       "events": ev}
-
-    # 8 - agent chaining (relay + child) - no capture of commands, synthesize
-    #     prompts around the read slices
-    tmp = Path(tempfile.mkdtemp(prefix="gifchain_"))
+    # ---------- D9: chaining ----------
+    tmp = Path(tempfile.mkdtemp(prefix="demo2c_"))
     port = free_port()
     link_port = free_port()
-    srvlog = open(tmp / "s.log", "wb")
     srv = subprocess.Popen(
         [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
-         "--port", str(port)],
-        stdin=subprocess.PIPE, stdout=srvlog, stderr=subprocess.STDOUT)
+         "--port", str(port)], stdin=subprocess.PIPE,
+        stdout=open(tmp / "s.log", "wb"), stderr=subprocess.STDOUT)
     relay_bc = compile_agent(tmp, port, "relay.tlg", link=link_port)
-    child_bc = None
-    src = (REPO / "agents" / "taramis_agent.tlg").read_text()
-    src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{link_port}")')
-    (tmp / "child.tlg").write_text(src)
+    child_src = (REPO / "agents" / "taramis_agent.tlg").read_text()
+    child_src = child_src.replace('config.set("C2", "PORT", "9001")',
+                                  'config.set("C2", "PORT", "%d")' % link_port)
+    (tmp / "child.tlg").write_text(child_src)
     cbc = tmp / "child.tlg.bc"
     subprocess.run([sys.executable, str(REPO / "tools" / "taramis_lang.py"),
-                    str(tmp / "child.tlg"), "-o", str(cbc), "--globals-base", "128"],
-                   check=True, capture_output=True)
-    lo = open(tmp / "relay.log", "wb")
+                    str(tmp / "child.tlg"), "-o", str(cbc),
+                    "--globals-base", "128"], check=True, capture_output=True)
+    envf = dict(os.environ); envf["BCVM_ALLOW_FFI"] = "1"
+    target_dir = OUT / "d9_target"
+    target_dir.mkdir(exist_ok=True)
     relay = subprocess.Popen([str(REPO / "build" / "mbc"), "-n", relay_bc],
-                             stdout=lo, stderr=subprocess.STDOUT)
+                             stdout=open(tmp / "relay.log", "wb"),
+                             stderr=subprocess.STDOUT, env=envf,
+                             cwd=str(target_dir))
     time.sleep(1.2)
-    co = open(tmp / "child.log", "wb")
     child = subprocess.Popen([str(REPO / "build" / "mbc"), "-n", cbc],
-                             stdout=co, stderr=subprocess.STDOUT)
+                             stdout=open(tmp / "child.log", "wb"),
+                             stderr=subprocess.STDOUT, env=envf,
+                             cwd=str(target_dir))
     ev = []
-    last_mark = [0]
+    lp = tmp / "s.log"
 
     def send(line):
         srv.stdin.write((line + "\n").encode())
         srv.stdin.flush()
 
-    def spawn_and_record(cmd, prompt, wait, maxlines=14, wants="[a-z]"):
-        """Send cmd, sleep, then record the lines produced since last call."""
-        time.sleep(0.2)
-        last_mark[0] = len(Path(tmp, "s.log").read_bytes())
+    t0 = time.time()
+    while time.time() - t0 < 30:
+        time.sleep(0.5)
+        send("agents")
+        time.sleep(0.8)
+        if b"transport=link" in lp.read_bytes():
+            break
+
+    def snap(cmd, prompt, wait, maxlines=12):
+        pos = len(lp.read_bytes())
         send(cmd)
         time.sleep(wait)
-        raw = Path(tmp, "s.log").read_bytes()[last_mark[0]:].decode(errors="replace")
-        ev.append({"e": "cmd", "t": cmd, "prompt": prompt})
+        ev.append({"e": "cmd", "t": cam(cmd), "prompt": prompt})
         n = 0
-        for ln in raw.splitlines():
-            ln = ANSI.sub("", ln).rstrip()
+        for ln in lp.read_bytes()[pos:].decode(errors="replace").splitlines():
+            ln = cam(ANSI.sub("", ln).rstrip())
             s = ln.strip()
-            if not s or re.match(r"^taramis.*>$", s):
-                continue
-            if s == cmd.strip():
-                continue
-            if "use 2" in cmd and re.match(r"^\[.*agent.*\]", s):
+            if not s or re.match(r"^taramis.*>", s) or s == cmd.strip():
                 continue
             ev.append({"e": "out", "t": ln})
             n += 1
             if n >= maxlines:
                 break
 
-    # wait until the chained agent is registered, silently
-    t0 = time.time()
-    while time.time() - t0 < 30:
-        time.sleep(0.4)
-        last_mark[0] = len(Path(tmp, "s.log").read_bytes())
-        send("agents")
-        time.sleep(1.0)
-        if "transport=link" in Path(tmp, "s.log").read_bytes()[last_mark[0]:].decode(errors="replace"):
-            break
-    # one clean "agents" capture
-    spawn_and_record("agents", "taramis> ", 2.5, maxlines=4)
-    spawn_and_record("use 2", "taramis> ", 1.5, maxlines=3)
-    spawn_and_record("hostname", "taramis(2\u00b7linux)> ", 4.0, maxlines=6)
-    spawn_and_record("pwd", "taramis(2\u00b7linux)> ", 3.0, maxlines=6)
+    snap("agents", "taramis> ", 2.5, maxlines=4)
+    snap("use 2", "taramis> ", 1.5, maxlines=2)
+    snap("hostname", "taramis(2·linux)> ", 4.0, maxlines=4)
+    snap("pwd", "taramis(2·linux)> ", 3.0, maxlines=3)
     child.kill(); relay.kill(); srv.kill()
-    srvlog.close(); lo.close(); co.close()
-    txn["chain"] = {"name": "chain", "title": "Agent chaining through one exit", "events": ev}
+    txn["chain"] = {"name": "chain", "title": "Chain agents behind one exit",
+                    "events": ev}
 
-    # 9 - sleep-obfuscation hook (linux, standalone)
-    txn["sleep_hook"] = shell_scenario(
-        "sleep_hook", "Sleep-encrypt hook (Ekko-style)", "$ ", [
-            ("BCVM_ALLOW_FFI=1 ./build/mbc examples/lang_v1_hook_sleep_encrypt.bc",
-             {"env": {"BCVM_ALLOW_FFI": "1"}, "maxlines": 12}),
-        ])
-
-    # 10 - windows hook + cross-compiled size (wine)
-    txn["win_hook"] = shell_scenario(
-        "win_hook", "Cross-compiled Windows agent, CreateRemoteThread hook", "$ ", [
-            ("ls -l build-win64/mbc.exe build_small/mbc", {"maxlines": 3}),
-            ("BCVM_ALLOW_FFI=1 wine build-win64/mbc.exe examples/lang_v1_hook_createremotethread.bc",
-             {"env": {"BCVM_ALLOW_FFI": "1"}, "maxlines": 13}),
-        ])
-
-    (OUT / "transcripts.json").write_text(json.dumps(txn, indent=1))
-    print("captured:", len(txn))
+    (OUT / "v2.json").write_text(json.dumps(txn, indent=1))
+    print("captured", len(txn), "scenarios")
     for k, v in txn.items():
-        print(f"  {k:12s} events={len(v['events'])}")
+        print("  %-10s events=%d" % (k, len(v["events"])))
 
 
 if __name__ == "__main__":

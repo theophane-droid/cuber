@@ -6,33 +6,95 @@ machine again: everything the operator does afterwards — recon, module
 runs, tooling, cleanup — is bytecode, sent over the wire and executed by
 the VM.
 
-We built it around four ideas that make exercises pleasant instead of
-painful:
+The rest of this page is demonstrations, because that is what the tool is:
+everything below is a real run (console + agent over the wire, actual
+binaries, real timings). Only the identity of the demo machine is staged
+— the hostname on screen is a prop; nothing else is scripted.
 
-**Removable logic, disposable code.**
-The implant is a ~70 KB interpreter with no compiled-in capability of its
-own. Capabilities are small bytecode modules you send at runtime
-(`runbc wrappers/native_os_pid.bc`). Both red and blue teams can study,
-capture and replay exactly the bytes that ran — perfect for tea-room
-arguments about detection gaps.
+## Demonstrations
 
-**One binary, every host.**
-One C codebase, no mandatory dependencies, builds to Linux, macOS and
-Windows — including a warning-clean MinGW cross-build straight from
-Linux, smoke-tested under Wine. Same agent behavior on both platforms.
+### Build once, run anywhere <a id="deploy"></a>
 
-**It should not die on you.**
-A faulting native call (bad signature, bad pointer — dynamic FFI is
-exactly where that happens) is caught by the guarded-call layer: the VM
-reports `ffi error 6` and keeps running, on Windows and POSIX alike. A
-module that raises, halts, or blows up unloads and the loop carries on.
-Mistakes cost you a job, not the implant.
+![](demos/demo-deploy.gif)
 
-**You can reason about it, and so can the defenders.**
-Deny-by-default policy (network, filesystem, process, FFI), a typed config
-store the alter both sides can flip at runtime, per-module namespace
-isolation, and full English documentation. Training value comes from
-things being explainable, not from obscurity.
+The whole engine in one C11 codebase: the Linux binary is ~70 KB, the
+Windows build (cross-compiled straight from Linux with MinGW) is ~78 KB,
+and the agent — its own bytecode — is under 10 KB. Capabilities are
+removable bytecode modules, never compiled in.
+
+### The operator console <a id="console"></a>
+
+![](demos/demo-console.gif)
+
+The console is where an exercise happens: agents register, you pick one,
+and from there every interaction is a job — stream output, repeat the
+last job with an empty line. The `modules` command shows what the beacon
+process actually has loaded; directory listing, file reads and the recon
+builtins fork nothing.
+
+### TLG, the job language — and the bytecode it becomes <a id="pipeline"></a>
+
+![](demos/demo-pipeline.gif)
+
+Jobs are written in TLG, a deliberate Python subset. The same source
+compiles to BCVM bytecode you can disassemble (`bcdis`) and execute
+everywhere the VM runs — the payload of the payload, inspectable before
+you ever send it.
+
+### Same bytecode on Linux and Windows <a id="crossplat"></a>
+
+![](demos/demo-crossplat.gif)
+
+One bytecode file, two runtimes: the Linux build and the cross-compiled
+Windows `mbc.exe` (here under Wine) produce the same result. The
+cross-build is warning-clean and part of the regression suite.
+
+### Reconfigure the beacon at runtime <a id="c2ops"></a>
+
+![](demos/demo-c2ops.gif)
+
+`c2 show` reads the live C2 profile from the agent's config store;
+`c2 set poll`, `c2 set jitter` (and transport switches) apply on the next
+beacon cycle — no re-dropping, no second binary.
+
+### Hook the beacon's Sleep, from a job <a id="hooks"></a>
+
+![](demos/demo-hooks.gif)
+
+A job installs a dispatch hook on the agent's own sleep API and stays
+resident: every sleep call lands in bytecode, which XOR-encrypts the
+payload in memory for the whole wait and restores it on wake. A second,
+unrelated job triggers the hook without knowing it exists (`vm hooks`
+lists what is live). This is the Ekko-style sleep obfuscation pattern —
+done from bytecode, nothing patched on disk, nothing loaded twice.
+
+### A crashing job never kills the beacon <a id="robust"></a>
+
+![](demos/demo-robust.gif)
+
+A payload that divides by zero reports its failure and is gone; the VM
+state (stack, frames, memory, sockets) is exactly what it was before.
+Introspection (`vm stat`, `vm mem`) is how you check a beacon that has
+been up for days.
+
+### Recon without the loud binaries <a id="recon"></a>
+
+![](demos/demo-recon.gif)
+
+DNS and LDAP through raw FFI sockets — no `nslookup`, no `ldapsearch`,
+no child process, nothing EDRs like to see alongside an implant. Windows
+twins cover `DsGetDcName`, NetApi32 users/groups/sessions/shares, the
+Toolhelp snapshot walk — same zero-fork discipline.
+
+### Chain agents behind a single exit <a id="chain"></a>
+
+![](demos/demo-chain.gif)
+
+An agent in link mode accepts TCP from downstream agents and multiplexes
+them to your console through itself: two agents, one network exit,
+remote jobs answered through the relay. Segment pivoting without new
+beachheads — the second agent in the demo is reached purely through the
+first one's socket.
 
 ## The loop, in practice
 
@@ -44,7 +106,7 @@ python3 server/taramis_server.py --port 9001
 ./mbc -n agents/taramis_agent.bc
 ```
 
-```
+```sh
 taramis> use 1
 taramis(1·linux)> runbc sysinfo
 taramis(1·linux)> runbc proc_list
@@ -52,28 +114,20 @@ taramis(1·linux)> download /etc/hostname hostname.txt
 taramis(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
 ```
 
-For directory recon the console carries AD-shaped builtins that still
-fork nothing — no `net.exe`, no `nltest`, no `ldapsearch`, no PowerShell:
+For directory recon the console carries AD-shaped builtins:
 
-```
+```sh
 taramis(1·linux)> dns _ldap._tcp.dc._msdcs.corp.local srv   # find the DCs
 taramis(2·win)>   ad dc                                      # DC + forest + sites
 taramis(2·win)>   ad sessions                                # who is connected now
-taramis(2·win)>   ad users dc01.corp.local                   # domain accounts
 taramis(2·win)>   ldap ou=people,dc=corp,dc=local "(objectClass=person)" \
                          bind=corp\jdupont pass=...
 ```
 
-That's the whole experience: TAB-complete a module name, stream its
-output, `last` to re-run it, an empty line repeats it. Jobs print their
-failure reason when they die — debugging a module happens from the same
-console, no shell on the target needed.
-
 ## Modules: written like normal code
 
-Jobs are written in TLG — a deliberate Python subset (`.tlg`)
-that compiles to bytecode. If you can read Python, you can read an
-implant module:
+Jobs are TLG (`.tlg`), compiled to bytecode. If you can read Python, you
+can read an implant module:
 
 ```python
 lib("kernel32.dll")
@@ -85,28 +139,11 @@ def main():
 ```
 
 The interesting part is the FFI layer: resolve a symbol by name, call it,
-pass `mem.ptr(...)` buffers for structs — the same workflow you'd use in C,
-here scripted. Each native call runs under the fault guard; get the
+pass `mem.ptr(...)` buffers for structs — the same workflow you'd use in
+C, here scripted. Each native call runs under the fault guard; get the
 signature wrong and you get an error value, not a dead implant.
-
-`wrappers/` ships a growing pack of ready-made modules for both platforms —
-process and user enumeration, environment discovery, network state, file
-transfer jobs — compile-checked on Linux and Windows, runnable from the
-console by bare name.
-
-## Beacons: the way agents talk
-
-The standard transport is plain TCP, but agents can beacon over HTTP too,
-speak both, and are configured live:
-
-- transport, C2 host/port and sleep/jitter are **runtime config**: change
-  them on a live agent with `c2 ...` and the next beacon adapts — redirect
-  a beacon mid-exercise without re-dropping anything;
-- jitter (`c2 jitter <ms>`) randomizes the cycle 0..N ms around the base;
-
-And agents can relay each other: an agent in link mode accepts TCP from
-downstream agents and multiplexes them up the chain — one direct box
-exposes the whole segment to your console.
+`wrappers/` ships a pack of ready-made modules for both platforms,
+runnable from the console by bare name.
 
 ## Under the hood
 
@@ -117,6 +154,7 @@ exposes the whole segment to your console.
 | `wrappers/` | the purple-team module pack |
 | `agents/` | the bytecode agent + server-side builtins |
 | `server/` | the operator console (TCP + HTTP beacon listeners) |
+| `demos/` | demo capture and render scripts, demo payloads |
 | `docs/` | full documentation, in English |
 
 Tests matter here — the repo runs a full regression on every change: VM

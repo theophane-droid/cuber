@@ -1,0 +1,18 @@
+# Second job: the beacon just sleeps - it knows nothing about the hook.
+# The hook installed by the previous job intercepts every sleep API call
+# and redefines its behavior (memory XOR-encrypted during the wait).
+
+ms = 400000
+
+
+def main():
+    if sys.os_name() == "windows":
+        f = ffi.import_("kernel32.dll", "Sleep")
+        ms = 400
+    else:
+        f = ffi.import_("libc.so.6", "usleep")
+    print("job: sleeping twice, nothing personal")
+    ffi.call(f, ms)
+    ffi.call(f, ms)
+    print("job: done")
+    return 0
