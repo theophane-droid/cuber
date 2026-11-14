@@ -113,6 +113,23 @@ plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
 means adding one `.tlg` file per platform and one CLI method in
 `server/taramis_server.py`; nothing changes in the agent or the engine.
 
+## TLG execution model (agent keeps its bytecode interpreter only)
+
+Operators dispatch TLG sources (`runbc payload.tlg`) as if the agent
+understood them directly; in reality the **server compiles TLG in-process**
+(its own `tools/taramis_lang.py`) and only bytecode ever crosses the wire to
+the agent. Consequences:
+
+- the target keeps exactly one language: bytecode - no compiler, no
+  Python, no disk artifacts on the implant side,
+- syntax and semantic errors are reported to the operator with their
+  source location (`line/col`), before anything is sent to the agent,
+- the compile step enforces the job namespace (proc ids 3000+, globals
+  base 0) so a job can never collide with the agent's own slots,
+- when attached through the operator client (`taramis_client.py`), the
+  TLG file only needs to exist on the operator's machine: the client
+  pushes it to the server first (see `docs/management_server.md`).
+
 ## Runtime userland hooks
 
 Any job can redirect the agent's own `ffi.call` targets to a bytecode proc

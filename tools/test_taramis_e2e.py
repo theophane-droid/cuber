@@ -431,6 +431,109 @@ def main() -> int:
                 print("[e2e] agent alive after transport round-trip")
 
         if not failures:
+            # ---- headless server + remote operator client ----------------
+            # Second server instance driven entirely through its control
+            # socket: no local console, TLG jobs pushed client-side.
+            ctl_port = free_port()
+            srv2_port = free_port()
+            srv2 = subprocess.Popen(
+                [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+                 "--port", str(srv2_port), "--ctl", str(ctl_port), "--headless"],
+                stdout=open(tmp / "srv2.log", "wb"), stderr=subprocess.STDOUT)
+            procs.append(srv2)
+
+            client = [sys.executable, "-u",
+                      str(REPO / "server" / "taramis_client.py"),
+                      "-p", str(ctl_port)]
+
+            # Wait until a client can see the agent on the second server.
+            def compile_variant2(name: str, src: str) -> Path:
+                tlg = tmp / name
+                tlg.write_text(src, encoding="utf-8")
+                bc = tmp / (name + ".bc")
+                r = subprocess.run(
+                    [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+                     str(tlg), "-o", str(bc), "--globals-base", "128"],
+                    capture_output=True, text=True)
+                if r.returncode != 0:
+                    failures.append(f"{name} compile failed")
+                return bc
+
+            agent2_bc = compile_variant2(
+                "agent2.tlg",
+                agent_src.replace(f'config.set("C2", "PORT", "{port}")',
+                                  f'config.set("C2", "PORT", "{srv2_port}")'))
+            if not failures:
+                agent2 = subprocess.Popen(
+                    [args.mbc, agent2_bc],
+                    stdout=open(tmp / "agent2.log", "wb"), stderr=subprocess.STDOUT)
+                procs.append(agent2)
+
+                ok_ctl = False
+                for _ in range(20):
+                    time.sleep(0.5)
+                    r = subprocess.run(client + ["-c", "agents"],
+                                       capture_output=True, text=True, timeout=10)
+                    if "platform=" in r.stdout:
+                        ok_ctl = True
+                        break
+                if not ok_ctl:
+                    failures.append("headless: agent never visible through the client")
+                else:
+                    print("[e2e] headless server + client: agent visible")
+
+            if not failures:
+                # A TLG job whose source only exists on the operator's side:
+                # the client pushes it, the server compiles and dispatches.
+                good_src = tmp / "ctl_job.tlg"
+                good_src.write_text('print("tlg-over-ctl-ok")\n', encoding="utf-8")
+                bad_src = tmp / "ctl_broken.tlg"
+                bad_src.write_text('def broken(:\n    pass\n', encoding="utf-8")
+                r = subprocess.run(
+                    client + ["-c", "use 1",
+                               "-c", "pwd",
+                               "-c", f"runbc {good_src}",
+                               "-c", f"runbc {bad_src}"],
+                    capture_output=True, text=True, timeout=30)
+                out = r.stdout
+                if "unknown agent" in out or "use:" in out or "not in an agent session" in out:
+                    print("[e2e] headless: no agent session:", out[:400])
+                    failures.append("headless: client lost the agent session")
+                elif str(REPO) not in out and "/tmp" not in out:
+                    failures.append(f"headless: pwd via client: {out[:200]!r}")
+                elif "tlg-over-ctl-ok" not in out:
+                    failures.append(f"headless: pushed TLG job output missing: {out[:300]!r}")
+                elif "taramis-push-" not in out:
+                    # The job must reference the server-side push dir copy,
+                    # proving the file went through the control-socket push.
+                    failures.append(f"headless: TLG not routed through the push dir: {out[:300]!r}")
+                else:
+                    print("[e2e] headless: pushed TLG ran on the agent through the client")
+                if "syntax error" not in out or "line 1" not in out:
+                    failures.append(f"headless: broken TLG error report missing: {out[:300]!r}")
+                else:
+                    print("[e2e] headless: broken TLG reported with a source location")
+
+            if not failures:
+                # File transfers through the client: push/round-trip via the
+                # control socket, not via server-visible paths.
+                up_src = tmp / "ctl_up.txt"
+                up_src.write_text("ctl-transfer-through-client\n", encoding="utf-8")
+                r = subprocess.run(
+                    client + ["-c", "use 1",
+                               "-c", f"upload {up_src} {tmp}/ctl_up_remote.txt",
+                               "-c", f"download {tmp}/ctl_up_remote.txt {tmp}/ctl_up_back.txt"],
+                    capture_output=True, text=True, timeout=40)
+                out = r.stdout
+                got = read_all(tmp / "ctl_up_back.txt")
+                if got != "ctl-transfer-through-client\n":
+                    failures.append(
+                        f"headless: client upload/download round-trip mismatch ({got!r}); "
+                        f"client output: {out[:300]!r}")
+                else:
+                    print("[e2e] headless: upload/download through the client ok")
+
+        if not failures:
             # ---- agent chaining: relay a second agent through the first ----
             link_port = free_port()
 

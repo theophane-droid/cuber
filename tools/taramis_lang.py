@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""taramis_lang.py — TLG (Taramis Language) compiler (Python-subset -> .bc)
+"""taramis_lang.py: TLG (Taramis Language) compiler (Python-subset -> .bc)
 
 The language name is TLG, files use the .tlg extension. Legacy .mbc1
 sources keep compiling (the compiler never enforced the extension).
@@ -335,8 +335,44 @@ def fourcc(s: str) -> int:
     )
 
 
-def die(msg: str) -> None:
-    raise SystemExit(msg)
+_CUR_LINE: Optional[int] = None  # last source line entered by the compiler walk
+
+
+class TlgError(Exception):
+    """Compile-time error with source location (when known).
+
+    str(e) already contains the location prefix (e.g. "line 3, col 5: ..."),
+    so callers can print it as-is. `line`/`col`/`msg` carry the parts for
+    callers that want a structured report.
+    """
+
+    def __init__(self, msg: str, line: Optional[int] = None, col: Optional[int] = None):
+        self.msg = msg
+        self.line = line
+        self.col = col
+        loc = f"line {line}, col {col}: " if (line and col) else (f"line {line}: " if line else "")
+        super().__init__(loc + msg)
+
+
+def _set_cur_line(node: ast.AST) -> None:
+    global _CUR_LINE
+    n = getattr(node, "lineno", None)
+    if n:
+        _CUR_LINE = n
+
+
+def die(msg: str, line: Optional[int] = None, col: Optional[int] = None) -> None:
+    """Abort compilation with an error.
+
+    Called from anywhere in the compiler (deep expression walks included),
+    so the current source line is tracked globally by the compile_stmt /
+    compile_expr entry points and folded in here when the caller did not
+    provide a location.
+    """
+    global _CUR_LINE
+    if "(line" not in msg:
+        line = line if line is not None else _CUR_LINE
+    raise TlgError(msg, line, col)
 
 
 def qstr(s: str) -> str:
@@ -764,6 +800,7 @@ class Compiler:
 
     # ---- statements
     def compile_stmt(self, st: ast.stmt, cur_func: Optional[FuncSig]) -> None:
+        _set_cur_line(st)
         if isinstance(st, ast.Assign):
             if len(st.targets) != 1 or not isinstance(st.targets[0], ast.Name):
                 die("Only simple assignments like `x = expr` are supported in V1")
@@ -822,6 +859,7 @@ class Compiler:
 
     # ---- expressions
     def compile_expr(self, e: ast.expr, cur_func: Optional[FuncSig]) -> None:
+        _set_cur_line(e)
         if isinstance(e, ast.Constant):
             v = e.value
             if isinstance(v, bool):
@@ -1680,7 +1718,7 @@ def compile_file(
     try:
         mod = ast.parse(src, filename=src_path)
     except SyntaxError as e:
-        die(f"Syntax error: {e}")
+        die(f"syntax error: {e.msg}", line=e.lineno, col=e.offset)
 
     c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base)
     asm_text, n_globals = c.compile_module(mod)
@@ -1705,6 +1743,9 @@ def compile_file(
         tmp_path = tf.name
     try:
         bcasm.assemble(tmp_path, out_path, n_globals=n_globals, verbose=False)
+    except SystemExit as e:
+        # bcasm signals assembler errors with SystemExit; repackage as TlgError
+        die(f"in the generated assembly: {e}")
     finally:
         try:
             os.unlink(tmp_path)
@@ -1762,7 +1803,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ns = ap.parse_args(argv)
 
     out_path = ns.out or default_out_path(ns.src)
-    compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base)
+    try:
+        compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base)
+    except TlgError as e:
+        print(f"tlg: {ns.src}: {e}", file=sys.stderr)
+        return 1
 
     if ns.run:
         mbc = find_mbc_binary()

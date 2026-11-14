@@ -52,10 +52,13 @@ removable bytecode modules, never compiled in.
 ![](demos/demo-console.gif)
 
 The console is where an engagement happens: agents register, you pick one,
-and from there every interaction is a job, stream output, repeat the
-last job with an empty line. The `modules` command shows what the beacon
+and from there every interaction is a job with streamed output (`last`
+re-runs the previous job). The `modules` command shows what the beacon
 process actually has loaded; directory listing, file reads and the recon
-builtins fork nothing.
+builtins fork nothing. The server keeps the console listeners and the
+agents; you can run it headless (`--headless --ctl 9000`) and work from
+your own machine with `python3 server/taramis_client.py --port 9000`,
+same commands, local files pushed to the server for you.
 
 ### Dynamic FFI, from a job, on the connected agent <a id="ffi"></a>
 
@@ -211,7 +214,7 @@ runnable from the console by bare name.
 | `tools/` | `taramis_lang` compiler, `bcasm` assembler, debugger, test harnesses |
 | `wrappers/` | the purple-team module pack |
 | `agents/` | the bytecode agent + server-side builtins |
-| `server/` | the operator console (TCP + HTTP beacon listeners) |
+| `server/` | the operator console server (TCP + HTTP beacon listeners, headless mode) and the remote client |
 | `demos/` | demo capture and render scripts, demo payloads |
 | `docs/` | full documentation, in English |
 

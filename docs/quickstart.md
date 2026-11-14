@@ -98,6 +98,15 @@ The agent is a bytecode program: poll the server, import the next job as a
 procedure, run it, stream prints back to the operator, unload it, repeat.
 Read `agent.md` for the protocol and conventions.
 
+Prefer to run the server without a console attached (or drive it from
+another machine)? Start it headless with a control socket and attach the
+operator client:
+
+```sh
+python3 server/taramis_server.py --port 9001 --ctl 9000 --headless
+python3 server/taramis_client.py --port 9000   # anywhere that reaches it
+```
+
 ## 5. Run the test suites
 
 ```sh

@@ -13,6 +13,51 @@ python3 server/taramis_server.py --host 0.0.0.0 --port 9001
 Each connecting agent appears with an incremental id and the platform it
 announces (`HELLO linux` / `HELLO windows`).
 
+## Headless operation and the remote operator client
+
+The server and its console are separable. Running with `--ctl PORT` opens a
+TCP **control socket** that speaks the exact same command language as the
+interactive console, and `--headless` drops the local console entirely:
+
+```sh
+# On the server host (or anywhere reachable):
+python3 server/taramis_server.py --port 9001 --ctl 9000 --headless
+```
+
+Operators then attach from their workstation with the client:
+
+```sh
+python3 server/taramis_client.py --host <server> --port 9000
+```
+
+The client is a thin, dependency-free REPL (readline, history, TAB
+completion). Unknown commands are forwarded verbatim, so the full command
+set (including `c2`, `ldap`, `vm hooks`, ...) keeps working through it.
+
+What the client adds on top of plain forwarding:
+
+- **Local files**: `runbc`/`bgbc` referencing a file on the operator machine
+  are pushed to the server first (`_pushmod` control verb), then dispatched,
+  so TLG sources compiled server-side and `.bc` files both travel. The same
+  applies to `upload` (local source), while `download` stages the file
+  server-side, pulls it back (`_fetchmod`) and writes it locally.
+- **Scripted mode**: `taramis_client.py -c "agents" -c "use 1" -c "pwd"`
+  runs commands and exits, so the whole client is pipeable/scriptable.
+
+Notes:
+
+- One control connection owns one console session (`use` state, job
+  tab): several operators can be attached at once, each with their own
+  session, but two sessions following the same agent compete for its
+  output stream. The intended use is one operator per agent.
+- Colors come from the server's own terminal detection: attached to a
+  headless server the client receives plain text and strips ANSI when its
+  own stdout is not a terminal.
+- The control protocol is line-oriented with SMTP-style framing:
+  response lines starting with `.` are escaped as `..`, and every response
+  ends with a lone `.` line, so arbitrary command output cannot be confused
+  with protocol markers.
+
 ## CLI basics
 
 - `agents`: list connected agents (the current session is marked `*`)
@@ -28,7 +73,7 @@ announces (`HELLO linux` / `HELLO windows`).
 
 - **readline** line editing with persistent history (`~/.taramis_history`)
   when stdin is a terminal.
-- **An empty line repeats the last command**, handy for poll-style jobs.
+- **An empty line is a no-op** (`last` re-runs the previous command on demand).
 - **Unknown commands get a "did you mean" hint** instead of a flat error.
 - **Colored output** (agent line, job states, errors), automatically disabled
   when stdout is not a terminal or `NO_COLOR` is set.
@@ -42,18 +87,27 @@ announces (`HELLO linux` / `HELLO windows`).
 
 `<module>` accepts, in resolution order:
 
-1. a file path as given (`.bc`, `.tlg`, `.tlg`)
+1. a file path as given (`.bc`, `.tlg`, legacy `.mbc1`)
 2. a local path with an implied extension (`sysinfo` -> `./sysinfo.bc`)
 3. a bare **wrappers/** name (`runbc sysinfo`, `runbc fs_list /etc`)
+4. through the client: names previously pushed by the operator client
+   (remote `.tlg`/`.bc` files land in the server's push dir)
 
 TAB-completion offers wrapper names and local module paths. Positional
 arguments are forwarded to the running module and are readable through
 `ARGC` / `ARGV` / `ARGV_INT` (or the TLG `args.*` pseudo-module).
 
-When a `.tlg`/`.tlg` path is given, the server compiles it on the fly
-**into the job namespace** (`--proc-id-base 3000 --helper-base 6000`, globals
-base 0), so imported modules are isolated from the agent's own procedure
-and global slots (see `docs/agent.md`, `docs/system_procs.md`).
+When a `.tlg` path is given, the server compiles it **in-process** into the
+job namespace (`--proc-id-base 3000 --helper-base 6000`, globals base 0),
+so imported modules are isolated from the agent's own procedure and global
+slots (see `docs/agent.md`, `docs/system_procs.md`). Compilation errors are
+reported with their source location, for example:
+
+```
+tlg compilation failed: line 3, col 18: syntax error: invalid syntax
+```
+
+so a broken payload is a one-line fix, not a subprocess traceback.
 
 When you send a pre-compiled `.bc`, compile it with the same flags or with
 the `wrappers/build.sh` script; the "Gotcha" is proc id collisions with the

@@ -42,6 +42,7 @@ except ImportError:  # pragma: no cover - Windows without readline builds
 import socket
 import subprocess
 import shlex
+import sys
 import tempfile
 import threading
 import time
@@ -104,31 +105,45 @@ def _unhex(hex_s: str) -> bytes:
     return bytes.fromhex(hex_s)
 
 
-def _compile_tlg_to_bc(tlg_path: Path) -> bytes:
-    """Compile a .tlg job module to .bc.
+def _tlg_compiler():
+    """Import the TLG compiler in-process (tools/taramis_lang.py).
+
+    In-process instead of a subprocess: job compilation is a frequent path
+    and structured errors (TlgError with line/col) propagate to the caller.
+    """
+    tools_dir = str(REPO_ROOT / "tools")
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import taramis_lang  # type: ignore
+    return taramis_lang
+
+
+def compile_tlg_source(tlg_path: Path, out_bc: Path) -> None:
+    """Compile a .tlg job module to .bc in-process.
 
     Job modules are compiled with a dedicated procedure-ID namespace
     (--proc-id-base 3000, --helper-base 6000) so they can never collide with the
     procedures of the host program (the agent) that imports them. The agent
     unloads this range with PROC_CLEAR after each job.
+
+    Raises RuntimeError whose message already contains the source location
+    (e.g. "line 3, col 5: ...") so consoles can print it verbatim.
     """
-    tlg_path = tlg_path.resolve()
+    tlg = _tlg_compiler()
+    try:
+        tlg.compile_file(
+            str(tlg_path.resolve()), str(out_bc),
+            proc_id_base=3000, helper_base=6000,
+        )
+    except tlg.TlgError as e:
+        raise RuntimeError(f"tlg compilation failed: {e}") from None
+
+
+def _compile_tlg_to_bc(tlg_path: Path) -> bytes:
+    """Compile a .tlg job module to .bc, return the bytecode bytes."""
     with tempfile.TemporaryDirectory() as td:
         out_bc = Path(td) / (tlg_path.stem + ".bc")
-        cmdline = [
-            "python3",
-            str(REPO_ROOT / "tools" / "taramis_lang.py"),
-            str(tlg_path),
-            "-o",
-            str(out_bc),
-            "--proc-id-base", "3000",
-            "--helper-base", "6000",
-        ]
-        r = subprocess.run(cmdline, cwd=str(REPO_ROOT), capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(
-                "tlg compilation failed:\n" + r.stdout + ("\n" if r.stdout else "") + r.stderr
-            )
+        compile_tlg_source(tlg_path, out_bc)
         return out_bc.read_bytes()
 
 
@@ -434,6 +449,7 @@ def _resolve_module(name: str) -> Optional[Path]:
     1. literal path as given (.bc/.tlg)
     2. local file with an implied extension (sysinfo -> ./sysinfo.bc)
     3. wrappers/ by stem (sysinfo -> wrappers/sysinfo.bc or .tlg)
+    4. the control-socket push dir (files uploaded by remote clients)
     """
     p = Path(name)
     if p.exists():
@@ -447,6 +463,11 @@ def _resolve_module(name: str) -> Optional[Path]:
         cand = wdir / (p.stem + ext)
         if cand.exists():
             return cand
+    if _PUSH_DIR is not None:
+        for cand_name in (name, p.stem + ".bc", p.stem + ".tlg"):
+            cand = _PUSH_DIR / Path(cand_name).name
+            if cand.exists():
+                return cand
     return None
 
 
@@ -484,14 +505,27 @@ class TaramisCLI(cmd.Cmd):
     _NAV = {"exit", "quit", "eof", "last", "use", "back", "agents", "jobs",
             "fg", "?", "help", ""}
 
-    def __init__(self, st: ServerState):
+    def __init__(self, st: ServerState, interactive: bool = True,
+                 writer: Optional["_ConnWriter"] = None):
         super().__init__()
         self.st = st
+        self.interactive = interactive
+        # Output routing for remote (control-socket) consoles:
+        # when set, _THREAD_OUT installs this writer for our tail thread so
+        # streamed agent output goes to the right client connection.
+        self._writer = writer
         self.cur_agent: Optional[int] = None
         self._last_cmd: Optional[str] = None
+        self._tail_stop = threading.Event()
         self._tail_thread = threading.Thread(target=self._tail_loop, daemon=True)
         self._tail_thread.start()
-        self._load_history()
+        if self.interactive:
+            self._load_history()
+
+    def _stop_tail(self) -> None:
+        self._tail_stop.set()
+        if self._tail_thread.is_alive() and self._tail_thread is not threading.current_thread():
+            self._tail_thread.join(timeout=1.0)
 
     # ---- terminal / readline plumbing --------------------------------
 
@@ -504,7 +538,7 @@ class TaramisCLI(cmd.Cmd):
             pass
 
     def _save_history(self) -> None:
-        if readline is None:
+        if readline is None or not self.interactive:
             return
         try:
             readline.set_history_length(1000)
@@ -541,7 +575,9 @@ class TaramisCLI(cmd.Cmd):
 
     def _tail_loop(self) -> None:
         # Prints agent outputs opportunistically without blocking the CLI.
-        while True:
+        if self._writer is not None:
+            _THREAD_OUT.install(self._writer)
+        while not self._tail_stop.is_set():
             time.sleep(0.05)
             a = self.st.get(self.cur_agent) if self.cur_agent else None
             if not a:
@@ -1308,6 +1344,249 @@ Download a remote file from the agent."""
         return []
 
 
+# ===========================================================================
+# Control socket: remote operator consoles (server/client split)
+# ===========================================================================
+#
+# The server can be run headless (--headless) and driven remotely over a TCP
+# control socket (--ctl PORT). The protocol is line-oriented with the same
+# commands as the interactive console, plus a few client-facing verbs:
+#
+#   <any console command>          run it on a per-connection CLI instance,
+#                                  response framed (see below)
+#   _pushmod <name> <nbytes>       followed by <nbytes> raw bytes: store them
+#                                  in the server's push dir; reply line
+#                                  "pushed <server-side path>"
+#   _fetchmod <path>                reply "_BIN <nbytes>" + <nbytes> raw bytes;
+#                                  <path> must live inside the push dir
+#   _pinfo                         reply with the push dir path
+#
+# Response framing (SMTP DATA style): every response line starting with "."
+# is escaped as "..", and the last line of every response is a lone ".".
+# so clients can detect the end of a command's output.
+
+_PUSH_DIR: Optional[Path] = None  # set by serve(); files pushed by clients
+
+
+class _ThreadOut:
+    """Per-thread stdout router.
+
+    Installed as sys.stdout so prints from a control-connection thread (and
+    its tail thread) go to the right socket, while the local console and
+    server messages keep going to the real stdout.
+    """
+
+    def __init__(self, default_out):
+        self.default = default_out
+        self.local = threading.local()
+
+    def install(self, writer) -> None:
+        self.local.writer = writer
+
+    def uninstall(self) -> None:
+        self.local.writer = None
+
+    def _w(self):
+        return getattr(self.local, "writer", None) or self.default
+
+    def write(self, s: str) -> int:
+        return self._w().write(s)
+
+    def flush(self) -> None:
+        self._w().flush()
+
+    def isatty(self) -> bool:
+        try:
+            return self._w().isatty()
+        except Exception:
+            return False
+
+    def fileno(self) -> int:
+        return self.default.fileno()
+
+
+# The global per-thread stdout router (installed as sys.stdout by serve()).
+_THREAD_OUT = _ThreadOut(sys.stdout)
+
+
+class _ConnWriter:
+    """File-like object that frames console output onto a control socket."""
+
+    def __init__(self, sock: socket.socket):
+        self.sock = sock
+        self.buf = ""
+
+    def write(self, s: str) -> int:
+        self.buf += s
+        while "\n" in self.buf:
+            line, self.buf = self.buf.split("\n", 1)
+            self.send_line(line)
+        return len(s)
+
+    def flush(self) -> None:
+        if self.buf:
+            line, self.buf = self.buf, ""
+            self.send_line(line)
+
+    def send_line(self, line: str) -> None:
+        if line.startswith("."):
+            line = "." + line
+        _sendall(self.sock, (line + "\n").encode("utf-8", "replace"))
+
+    def send_raw(self, data: bytes) -> None:
+        _sendall(self.sock, data)
+
+    def terminator(self) -> None:
+        _sendall(self.sock, b".\n")
+
+
+class _SockBuf:
+    """Buffered socket reader: lines or exact byte counts."""
+
+    def __init__(self, sock: socket.socket):
+        self.sock = sock
+        self.buf = b""
+
+    def readline(self) -> Optional[bytes]:
+        while b"\n" not in self.buf:
+            try:
+                chunk = self.sock.recv(65536)
+            except OSError:
+                return None
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line
+
+    def read(self, n: int) -> bytes:
+        while len(self.buf) < n:
+            try:
+                chunk = self.sock.recv(65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            self.buf += chunk
+        data, self.buf = self.buf[:n], self.buf[n:]
+        return data
+
+
+def _push_dir() -> Path:
+    if _PUSH_DIR is None:
+        raise RuntimeError("push dir not initialized (server not started)")
+    return _PUSH_DIR
+
+
+def _ctl_push(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None:
+    """Control verb _pushmod: store client-pushed bytes in the push dir."""
+    try:
+        name, nbytes = arg.split()
+        nbytes = int(nbytes)
+    except ValueError:
+        w.send_line("error: usage: _pushmod <name> <nbytes>")
+        w.terminator()
+        return
+    if nbytes < 0 or nbytes > 64 * 1024 * 1024:
+        w.send_line(f"error: bad size {nbytes}")
+        w.terminator()
+        return
+    data = rdr.read(nbytes)
+    if len(data) != nbytes:
+        w.send_line("error: short read on pushed payload")
+        w.terminator()
+        return
+    safe = Path(name).name  # flattened: no path components accepted
+    if not safe or safe in (".", ".."):
+        w.send_line(f"error: bad name {name!r}")
+        w.terminator()
+        return
+    dest = _push_dir() / safe
+    dest.write_bytes(data)
+    w.send_line(f"pushed {dest}")
+    w.terminator()
+
+
+def _ctl_fetch(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None:
+    """Control verb _fetchmod: return a push-dir file as raw bytes."""
+    p = Path(arg.strip()).resolve()
+    try:
+        p.relative_to(_push_dir().resolve())
+    except ValueError:
+        w.send_line("error: _fetchmod is limited to the server push dir")
+        w.terminator()
+        return
+    if not p.is_file():
+        w.send_line(f"error: no such file {arg.strip()}")
+        w.terminator()
+        return
+    data = p.read_bytes()
+    w.send_line(f"_BIN {len(data)}")
+    w.send_raw(data)
+    w.terminator()
+
+
+def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
+    """One operator connection on the control socket."""
+    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    print(f"[server] operator console connection from {addr[0]}:{addr[1]}")
+    rdr = _SockBuf(sock)
+    w = _ConnWriter(sock)
+    cli = TaramisCLI(st, interactive=False, writer=w)
+    try:
+        while True:
+            raw = rdr.readline()
+            if raw is None:
+                break
+            line = raw.decode("utf-8", "replace").rstrip("\r")
+            verb = line.split()
+            if verb and verb[0] == "_pushmod":
+                _ctl_push(st, rdr, w, line[len("_pushmod"):].strip())
+                continue
+            if verb and verb[0] == "_fetchmod":
+                _ctl_fetch(st, rdr, w, line[len("_fetchmod"):].strip())
+                continue
+            if verb and verb[0] == "_pinfo":
+                w.send_line(f"pushdir {_push_dir()}")
+                w.terminator()
+                continue
+            try:
+                _THREAD_OUT.install(w)
+                stop = cli.onecmd(line)
+            except Exception as e:  # operator sees it; the server lives on
+                print(f"[ctl] internal error: {e!r}")
+            finally:
+                w.flush()
+                _THREAD_OUT.uninstall()
+            w.terminator()
+            if stop:
+                break
+    finally:
+        cli._stop_tail()
+        try:
+            sock.close()
+        except OSError:
+            pass
+        print(f"[server] operator console disconnected ({addr[0]}:{addr[1]})")
+
+
+def start_control_listener(st: ServerState, host: str, port: int) -> None:
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((host, port))
+    srv.listen(16)
+
+    def accept_loop() -> None:
+        while True:
+            c, addr = srv.accept()
+            threading.Thread(target=_ctl_client, args=(st, c, addr),
+                             daemon=True).start()
+
+    threading.Thread(target=accept_loop, daemon=True).start()
+    print(f"[server] control socket on {host}:{port} "
+          f"(connect with: python3 server/taramis_client.py --port {port})")
+
+
 class BeaconHandler(BaseHTTPRequestHandler):
     """POST /beacon: one HTTP exchange = one agent poll cycle.
 
@@ -1455,7 +1734,16 @@ def start_beacon_listener_tls(st: "ServerState", host: str, port: int,
 def serve(host: str, port: int, http_port: Optional[int] = None,
           tls_port: Optional[int] = None,
           tls_cert: Optional[str] = None, tls_key: Optional[str] = None,
-          commands: Optional[List[str]] = None, wait_agent: bool = False) -> None:
+          commands: Optional[List[str]] = None, wait_agent: bool = False,
+          ctl_port: Optional[int] = None, headless: bool = False) -> None:
+    global _PUSH_DIR
+    # From here on, sys.stdout is a per-thread router: control-socket threads
+    # print to their own connection, everything else to the real stdout.
+    if not isinstance(sys.stdout, _ThreadOut):
+        _THREAD_OUT.default = sys.stdout
+        sys.stdout = _THREAD_OUT
+    _PUSH_DIR = Path(tempfile.mkdtemp(prefix="taramis-push-"))
+
     st = ServerState()
 
     if http_port:
@@ -1500,6 +1788,19 @@ def serve(host: str, port: int, http_port: Optional[int] = None,
             cli.onecmd(cmdline)
         return
 
+    if ctl_port:
+        start_control_listener(st, host, ctl_port)
+
+    if headless:
+        print("[server] headless mode: no local console "
+              f"(control socket: {' :' + str(ctl_port) if ctl_port else 'off'})")
+        try:
+            while True:
+                time.sleep(3600.0)
+        except KeyboardInterrupt:
+            print("[server] shutting down")
+        return
+
     TaramisCLI(st).cmdloop()
 
 
@@ -1521,6 +1822,12 @@ if __name__ == "__main__":
                     help="run this command line after startup (repeatable); no interactive console")
     ap.add_argument("--wait-agent", action="store_true",
                     help="with -c: wait for the first agent to connect before running the commands")
+    ap.add_argument("--ctl", type=int, default=None, metavar="PORT",
+                    help="also listen for remote operator consoles on this TCP port "
+                         "(see server/taramis_client.py)")
+    ap.add_argument("--headless", action="store_true",
+                    help="do not start the local interactive console (use --ctl to drive the server)")
     args = ap.parse_args()
     serve(args.host, args.port, args.http_port, args.tls_port,
-          args.tls_cert, args.tls_key, args.command, args.wait_agent)
+          args.tls_cert, args.tls_key, args.command, args.wait_agent,
+          ctl_port=args.ctl, headless=args.headless)
