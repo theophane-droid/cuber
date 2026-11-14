@@ -183,6 +183,7 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "errstr": ("ERRSTR", (1,)),  # (code) -> human-readable error name
     },
     "vm": {
+        "introspect": ("VM_INTROSPECT", (1,)),
         "ckpt_push": ("VM_CKPT_PUSH", (0, 1)),
         "ckpt_commit": ("VM_CKPT_COMMIT", (0, 1)),
         "ckpt_rollback": ("VM_CKPT_ROLLBACK", (0, 1)),

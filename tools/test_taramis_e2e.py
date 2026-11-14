@@ -307,6 +307,24 @@ def main() -> int:
             else:
                 print("[e2e] ldap skipped (no test LDAP on 127.0.0.1:3890)")
 
+            # VM introspection: stat line exposes live VM counters, and the
+            # proc table lists the agent's compiled procs.
+            out = run_job("vm stat", 6.0)
+            if "job failed" in out:
+                failures.append(f"vm stat: {out[:120]!r}")
+            elif "sp=" not in out or "procs=" not in out:
+                failures.append(f"vm stat: unexpected output: {out[:120]!r}")
+            else:
+                print("[e2e] vm stat ok")
+
+            out = run_job("vm procs", 8.0)
+            if "job failed" in out:
+                failures.append(f"vm procs: {out[:120]!r}")
+            elif "proc " not in out or "argc=" not in out:
+                failures.append(f"vm procs: unexpected output: {out[:120]!r}")
+            else:
+                print("[e2e] vm procs ok")
+
         if not failures:
             # A crashing job must not kill the agent nor block the console:
             # the agent reports the error line and still sends DONE.

@@ -302,3 +302,29 @@ Closes a loaded library by name and invalidates all cached symbols for it.
 Returns:
 - `1` if the library was found and closed
 - `0` otherwise
+
+## VM introspection
+
+### VM_INTROSPECT (143)
+
+`(what: int) -> string`
+
+Returns a human-readable live snapshot of the VM's own state (one string,
+capped at 64 KB - sections simple enough to parse or just eyeball from the
+console). No system command is spawned; the engine reads its own tables.
+Used by the `vm` builtin and the `vm` console command.
+
+| `what` | Category    | Report contents |
+|--------|-------------|-----------------|
+| `0`    | stat        | one line: `sp=.. fp=.. procs=used/max tomb=.. mem=handles bytes=.. scope=.. socks=used/max ffisyms=used/max cfg=n err=code` |
+| `1`    | procs       | one line per proc: `proc <id> argc=<n> addr=<code offset> mod`/`own` |
+| `2`    | memory      | one line per MEM handle: `mem <id> len=<n> scope=<n>` (+ ` persistent`) |
+| `3`    | sockets     | one line per open socket: `sock <id> <fd>` |
+| `4`    | config      | one line per config key: `<fourcc>.<cat>.<fourcc>.<key>` + type / len / int value |
+| `5`    | globals     | one line per non-nil global: `global <slot> <type> preview` (24-char preview) |
+| `6`    | ffi         | one line per resolved symbol: `<lib>:<symbol>` |
+
+Any other value returns `nil`. An empty category reports an empty string.
+Purple-team use: check a beacon that has been up for days for leaked handles
+or stranded globals after an exercise, verify a C2 profile actually applied,
+or see which FFI symbols a job resolved - all without a second payload.

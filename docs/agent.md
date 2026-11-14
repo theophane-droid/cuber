@@ -105,7 +105,7 @@ loop forever:
 
 The console's convenience commands (`pwd`, `cd`, `ls`, `upload`, `download`,
 `fs on|off`, `cat`, `grep`, `id`, `uptime`, `netstat`, `modules`, `dns`,
-`ad`, `ldap`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
+`ad`, `ldap`, `vm`) are templates under `agents/builtins/<platform>/*.tlg`, compiled
 on the fly into jobs with the same job namespace (proc ids 3000+). They use the
 plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
 `config.set`) and, for the recon builtins, the FFI layer (`netapi32`,

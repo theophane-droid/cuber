@@ -168,6 +168,8 @@
     /* VM checkpoints (stack/globals/config rollback) */ \
     X(HOST_VM_CKPT_PUSH, 140) \
     X(HOST_VM_CKPT_COMMIT, 141) \
-    X(HOST_VM_CKPT_ROLLBACK, 142)
+    X(HOST_VM_CKPT_ROLLBACK, 142) \
+    /* VM introspection (dynamic audit view of the live VM) */ \
+    X(HOST_VM_INTROSPECT, 143)
 
 #endif /* BCVM_REF_H */

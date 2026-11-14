@@ -103,6 +103,7 @@ reads APIs/config files, so EDR process-tree telemetry sees nothing.
 | `dns <name> [a\|srv] [server]` | raw UDP DNS query via FFI (A or SRV). The nameserver comes from the OS config unless given. |
 | `ad [what] [arg]` | Active Directory recon: `dc` (DsGetDcName), `users`/`groups`/`localgroups`/`shares`/`sessions` (NetApi32), `user <name>`. On Linux: the host's own join inventory (kerberos realm, KDCs, sssd, samba) from plain files. |
 | `ldap <base> [<filter>] [host=<h:port>] [bind=<dn>] [pass=<pw>]` | free LDAP search via raw libldap FFI. Anonymous when no bind is given. |
+| `vm [stat\|procs\|globals\|mem\|socks\|cfg\|ffi\|all]` | live introspection of the agent's own VM (`VM_INTROSPECT` hostcall, zero fork): stack/frame depth, loaded procs, non-nil globals, MEM handles, open sockets, the live config store, resolved FFI symbols. Default: `stat`. Debug a beacon that has been up for days, leak-check handles after an exercise. |
 
 Typical purple exercise against a domain:
 

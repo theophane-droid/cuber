@@ -1055,6 +1055,27 @@ On Linux the command reports the host's own domain-join configuration
         print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
         self.do_fg(str(jid))
 
+    def complete_vm(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
+        return [t for t in ("stat", "procs", "globals", "mem", "socks",
+                            "cfg", "ffi", "all") if t.startswith(text)]
+
+    def do_vm(self, arg: str) -> None:
+        """vm [stat|procs|globals|mem|socks|cfg|ffi|all]
+
+Live introspection of the AGENT'S OWN VM (VM_INTROSPECT hostcall, zero
+fork): stack/frames depth, loaded procedures, non-nil globals, managed
+memory handles, open sockets, the live config store (C2 profile, policy
+flags), and resolved FFI symbols. Default section: stat.
+Debug a beacon that has been running for days straight from the console."""
+        a = self._require_agent()
+        if not a:
+            return
+        what = arg.strip() or "stat"
+        bc = _compile_template(self._tpl(a, "vm"), __WHAT__=what)
+        jid = a.enqueue_bc(bc, f"vm {what}")
+        print(f"{C.DIM}[job {jid}] vm {what}{C.RESET}")
+        self.do_fg(str(jid))
+
     def do_ldap(self, arg: str) -> None:
         """ldap <base> [<filter>] [host=<host:port>] [bind=<dn>] [pass=<pw>]
 

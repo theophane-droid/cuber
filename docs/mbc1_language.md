@@ -233,6 +233,15 @@ Checkpoints snapshot VM state so you can **rollback** after running untrusted co
 
 Passing `id` is optional; `0` means "top of checkpoint stack".
 
+### `vm.introspect` — live introspection
+
+- `vm.introspect(what)` -> returns a string snapshot of the VM's own state
+  (detailed table in the host API doc, `VM_INTROSPECT (143)`)
+
+`what`: `0` stat line, `1` procs, `2` MEM handles, `3` sockets, `4` config
+store, `5` non-nil globals, `6` resolved FFI symbols. Other values return
+`nil`. Used by the `vm` builtin - handy to leak-check a long-running beacon.
+
 Example: `examples/lang_v1_ckpt_rollback.mbc1`.
 
 ### `http.*` — normalized HTTP helpers

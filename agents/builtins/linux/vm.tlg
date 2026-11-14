@@ -1,0 +1,61 @@
+# Builtin: vm [stat|procs|globals|mem|socks|cfg|ffi|all] - live VM
+# introspection, WITHOUT spawning a single system command: this reads the
+# engine's own state via the VM_INTROSPECT hostcall.
+#   stat     one-line state: stack depth, frames, procs/mem/socks/cfg counts
+#   procs    loaded procedures (id, argc, code address, module binding)
+#   globals  non-nil global slots with type and a short preview
+#   mem      managed memory handles (len, scope, persistent)
+#   socks    open socket handles
+#   cfg      the live configuration store (C2 profile, policies...)
+#   ffi      resolved FFI symbols (lib:symbol)
+#   all      every section in one dump
+# Purple use: debug a live beacon from the operator console - check for
+# leaked handles after an exercise, inspect what a stranded job left in
+# globals/config, verify a c2 profile applied correctly.
+# Placeholders: __WHAT__
+
+WHAT = "__WHAT__"
+
+
+def _vm_one(name, idx):
+    print("== " + name)
+    print(vm.introspect(idx))
+    return 0
+
+
+def main():
+    if WHAT == "all":
+        _vm_one("stat", 0)
+        _vm_one("procs", 1)
+        _vm_one("mem", 2)
+        _vm_one("socks", 3)
+        _vm_one("cfg", 4)
+        _vm_one("globals", 5)
+        _vm_one("ffi", 6)
+        return 0
+    if WHAT == "stat":
+        print(vm.introspect(0))
+        return 0
+    if WHAT == "procs":
+        print(vm.introspect(1))
+        return 0
+    if WHAT == "mem":
+        print(vm.introspect(2))
+        return 0
+    if WHAT == "socks":
+        print(vm.introspect(3))
+        return 0
+    if WHAT == "cfg":
+        print(vm.introspect(4))
+        return 0
+    if WHAT == "globals":
+        print(vm.introspect(5))
+        return 0
+    if WHAT == "ffi":
+        print(vm.introspect(6))
+        return 0
+    print("vm: unknown section '" + WHAT + "' (stat|procs|globals|mem|socks|cfg|ffi|all)")
+    return 0
+
+
+main()
