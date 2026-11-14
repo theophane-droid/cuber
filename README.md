@@ -26,17 +26,17 @@ fault-guarded VM. Side by side:
 | changing behavior | recompile, rebuild, re-deliver a new artifact | `runbc` another job; the binary on the box never moves |
 | calling the OS | direct C calls baked in at build time | symbols resolved **by name** at runtime (FFI), buffers as typed MEM handles |
 | a bad pointer / crash | can take the beacon down with it | fault guard returns an error value; the job dies, the beacon keeps looping |
-| mid-exercise instrumentation | needs a new build | dispatch hooks redefine API behavior live (sleep-obfuscation demo: ~20 lines of TLG) |
+| mid-engagement instrumentation | needs a new build | dispatch hooks redefine API behavior live (sleep-obfuscation demo: ~20 lines of TLG) |
 | introspection | a debugger, if you are lucky | `vm stat / procs / ffi / hooks` from the console, on the live agent |
 | replay & audit | rerun approximate source, trust the build | replay the exact bytecode bytes that ran on the wire |
 
 That last row is the purple bargain: the bytecode *is* the evidence.
 Detection engineers build rules against what actually executed, byte for
-byte, on both camps' captures; the exercise ends with measurable,
+byte, on both camps' captures; the engagement ends with measurable,
 explainable detections instead of anecdotes.
 
 No exploits, no credential theft, no built-in evasion, a programmable
-exercise runtime. What you run on it is yours to justify.
+engagement runtime. What you run on it is yours to justify.
 
 ## Demonstrations
 
@@ -53,7 +53,7 @@ removable bytecode modules, never compiled in.
 
 ![](demos/demo-console.gif)
 
-The console is where an exercise happens: agents register, you pick one,
+The console is where an engagement happens: agents register, you pick one,
 and from there every interaction is a job, stream output, repeat the
 last job with an empty line. The `modules` command shows what the beacon
 process actually has loaded; directory listing, file reads and the recon
@@ -107,13 +107,13 @@ cross-build is warning-clean and part of the regression suite.
 
 ![](demos/demo-c2ops.gif)
 
-The point is never losing an agent when the exercise moves. Transports
+The point is never losing an agent when the engagement moves. Transports
 and C2 endpoints are **runtime config**, and each agent carries several
 ways to reach you: persistent **TCP**, **HTTP** beacons, **HTTPS**
 (beacons POST through the VM's libcurl layer), and **link** mode where
 an agent relays downstream agents through its own socket. `c2 set
 transport ...`, `c2 set host ...`, `c2 set port ...` apply on the next
-beacon cycle and flip the connection mid-exercise, no re-drop, no
+beacon cycle and flip the connection mid-engagement, no re-drop, no
 second binary. `c2 set poll` / `c2 set jitter` shape the rhythm the same
 way.
 
@@ -233,6 +233,6 @@ you fully understand is the entire point of purple work.
 ## A note on scope
 
 MBC ships no exploits, no evasion tricks, no credential theft. It is a
-programmable runtime for authorized exercises, the payload of the
+programmable runtime for authorized engagements, the payload of the
 payload is yours, and the operator shoulders the authorization checks.
 Use it on networks you are paid to be on.
