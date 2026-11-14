@@ -177,7 +177,14 @@ def shell_scenario(name, title, steps):
 
 
 def main():
-    txn = {}
+    import argparse
+    ap = argparse.ArgumentParser()
+    ap.add_argument("only", nargs="*")
+    args = ap.parse_args()
+    only = set(args.only)
+    txpath = OUT / "v2.json"
+    txn = json.loads(txpath.read_text()) if txpath.exists() else {}
+
 
     # ---------- D1: build once, run anywhere ----------
     d = OUT / "d1_deploy"
@@ -202,18 +209,13 @@ def main():
     # ---------- D2: TLG -> bytecode ----------
     pw2 = OUT / "pipeline_work"
     pw2.mkdir(exist_ok=True)
-    (pw2 / "app.log").write_text(
-        "login OK user=alice\nlogin DENIED user=bob reason=badpass\n"
-        "upload OK user=alice\nlogin DENIED user=root reason=locked\n")
-    shutil.copy(REPO / "demos" / "payloads" / "log_scan.tlg", pw2 / "task.tlg")
-    wenv = {"PATH": make_wrappers() + ":" + os.environ["PATH"]}
-    txn["pipeline"] = shell_scenario(
-        "pipeline", "TLG -> bytecode -> VM", [
-            ("cat task.tlg", {"cwd": str(pw2), "maxlines": 24}),
-            ("taramis-lang task.tlg -o task.bc", {"cwd": str(pw2), "env": wenv}),
-            ("bcdis task.bc | head -6", {"cwd": str(pw2), "maxlines": 6, "env": wenv}),
-            ("mbc task.bc", {"cwd": str(pw2), "maxlines": 6, "env": wenv}),
-        ])
+    # ---------- FFI live on a connected agent ----------
+    c = Console()
+    c.cmd("runbc demos/payloads/sysinfo_ffi.tlg", 6.0, maxlines=10)
+    c.cmd("vm ffi", 3.0, maxlines=6)
+    c.cmd("vm stat", 3.0, maxlines=3)
+    txn["ffi"] = {"name": "ffi", "title": "Dynamic FFI from a job, on the agent",
+                  "events": c.done()}
 
     # ---------- D3: operator console ----------
     pw = OUT / "d3_workdir"
@@ -350,8 +352,14 @@ def main():
     txn["chain"] = {"name": "chain", "title": "Chain agents behind one exit",
                     "events": ev}
 
-    (OUT / "v2.json").write_text(json.dumps(txn, indent=1))
-    print("captured", len(txn), "scenarios")
+    drop = set()
+    if only:
+        for k in list(txn):
+            if k not in only:
+                drop.add(k)
+        txn = {k: v for k, v in txn.items() if k in only}
+    txpath.write_text(json.dumps(txn, indent=1))
+    print("captured", len(txn), "scenarios", "(filtered)" if only else "")
     for k, v in txn.items():
         print("  %-10s events=%d" % (k, len(v["events"])))
 

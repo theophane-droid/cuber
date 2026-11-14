@@ -10,7 +10,7 @@ fictitious lab directory); `capture_transcripts.py` applies that mapping.
 |---|---|
 | `demo-deploy.gif` | engine sizes (Linux ~70 KB / Windows ~78 KB), PE cross-build, agent bytecode < 10 KB |
 | `demo-console.gif` | operator console: agents, use, file recon, loaded modules |
-| `demo-pipeline.gif` | TLG source -> compile -> `bcdis` bytecode -> run on the VM |
+| `demo-ffi.gif` | `runbc` of a job that resolves `uname`/`sysconf` by name and decodes `struct utsname` live (`vm ffi`) |
 | `demo-crossplat.gif` | same bytecode on the Linux build and the Windows exe (Wine) |
 | `demo-c2ops.gif` | live C2 reconfiguration (poll/jitter), domain inventory |
 | `demo-hooks.gif` | sleep-obfuscation hook installed from a job, persisting across jobs (`vm hooks`) |
@@ -25,6 +25,6 @@ python3 demos/capture_transcripts.py   # runs the real stack (needs the ldap doc
 python3 demos/render_gifs.py           # PIL + ffmpeg -> demos/demo-*.gif
 ```
 
-The demo payloads live in `demos/payloads/` (`log_scan`, persistent sleep
-hook + trigger job, crash probe). Look and pacing (colors, typing speed,
+The demo payloads live in `demos/payloads/` (FFI sysinfo, persistent
+sleep hook + trigger job, crash probe). Look and pacing (colors, typing speed,
 holds) can be tuned in `render_gifs.py`.

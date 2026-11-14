@@ -1,0 +1,26 @@
+# FFI showcase job — resolve libc symbols BY NAME at runtime, call them,
+# and decode a real C struct (struct utsname: 6 x char[65] = 390 bytes)
+# out of a pinned memory buffer. No system command, no compile step:
+# this runs on the connected agent the moment the console sends it.
+
+def main():
+    f_uname = ffi.import_("libc.so.6", "uname")
+    f_sysconf = ffi.import_("libc.so.6", "sysconf")
+
+    buf = mem.new(390)                 # struct utsname on the VM heap
+    rc = ffi.call(f_uname, mem.ptr(buf))
+    if rc != 0:
+        print("ffi: uname rc =", rc)
+        return 1
+
+    b = mem.read(buf, 0, 390)          # char[65] fields at fixed offsets
+    print("sysname  :", enc.cstrz_to_str(bytes.slice(b, 0, 65)))
+    print("nodename :", enc.cstrz_to_str(bytes.slice(b, 65, 65)))
+    print("release  :", enc.cstrz_to_str(bytes.slice(b, 130, 65)))
+    print("version  :", enc.cstrz_to_str(bytes.slice(b, 195, 65)))
+    print("machine  :", enc.cstrz_to_str(bytes.slice(b, 260, 65)))
+
+    ncpu = ffi.call(f_sysconf, 84)     # _SC_NPROCESSORS_ONLN
+    print("cpus     :", ncpu)
+    print("ffi: 2 symbols resolved by name, one C struct decoded - live")
+    return 0

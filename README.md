@@ -32,14 +32,41 @@ last job with an empty line. The `modules` command shows what the beacon
 process actually has loaded; directory listing, file reads and the recon
 builtins fork nothing.
 
-### TLG, the job language — and the bytecode it becomes <a id="pipeline"></a>
+### Dynamic FFI, from a job, on the connected agent <a id="ffi"></a>
 
-![](demos/demo-pipeline.gif)
+![](demos/demo-ffi.gif)
 
-Jobs are written in TLG, a deliberate Python subset. The same source
-compiles to BCVM bytecode you can disassemble (`bcdis`) and execute
-everywhere the VM runs — the payload of the payload, inspectable before
-you ever send it.
+The payload below is a whole job — sent to the live agent with `runbc`:
+it resolves `uname` and `sysconf` **by name** at runtime, calls them, and
+decodes the real `struct utsname` (6×`char[65]`) out of a pinned memory
+buffer. Two symbols, one C struct, zero compilation on the target:
+
+```python
+def main():
+    f_uname = ffi.import_("libc.so.6", "uname")
+    f_sysconf = ffi.import_("libc.so.6", "sysconf")
+
+    buf = mem.new(390)                 # struct utsname on the VM heap
+    rc = ffi.call(f_uname, mem.ptr(buf))
+    if rc != 0:
+        print("ffi: uname rc =", rc)
+        return 1
+
+    b = mem.read(buf, 0, 390)          # char[65] fields at fixed offsets
+    print("sysname  :", enc.cstrz_to_str(bytes.slice(b, 0, 65)))
+    print("nodename :", enc.cstrz_to_str(bytes.slice(b, 65, 65)))
+    print("release  :", enc.cstrz_to_str(bytes.slice(b, 130, 65)))
+    print("version  :", enc.cstrz_to_str(bytes.slice(b, 195, 65)))
+    print("machine  :", enc.cstrz_to_str(bytes.slice(b, 260, 65)))
+
+    print("cpus     :", ffi.call(f_sysconf, 84))  # _SC_NPROCESSORS_ONLN
+    return 0
+```
+
+That is the whole trick of MBC: any C library on the box is an API the
+agent can decide to call at runtime — `vm ffi` lists what is resolved,
+and every call runs under the fault guard (a bad signature is an error
+value, not a dead beacon).
 
 ### Same bytecode on Linux and Windows <a id="crossplat"></a>
 
