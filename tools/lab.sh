@@ -42,10 +42,10 @@ say "compiling agent for 127.0.0.1:$PORT ..."
 port="$PORT" python3 - <<'PY'
 import os, subprocess, sys
 port = os.environ["port"]
-src = open("agents/taramis_agent.tlg", encoding="utf-8").read()
+src = open("agents/taranis_agent.tlg", encoding="utf-8").read()
 src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{port}")')
 open("/tmp/lab_agent.tlg", "w", encoding="utf-8").write(src)
-r = subprocess.run([sys.executable, "tools/taramis_lang.py",
+r = subprocess.run([sys.executable, "tools/taranis_lang.py",
                     "/tmp/lab_agent.tlg", "-o", "/tmp/lab_agent.bc",
                     "--globals-base", "128"], capture_output=True, text=True)
 if r.returncode != 0:
@@ -75,5 +75,5 @@ say "starting the operator console (type 'exit' to shut the lab down)."
 say "good first commands: agents | use 1 | sysinfo | runbc sysinfo | help"
 say ""
 exec_out=0
-python3 -u server/taramis_server.py --port "$PORT" "${HTTP_ARGS[@]}" || exec_out=$?
+python3 -u server/taranis_server.py --port "$PORT" "${HTTP_ARGS[@]}" || exec_out=$?
 exit $exec_out

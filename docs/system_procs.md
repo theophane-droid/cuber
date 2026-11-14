@@ -50,7 +50,7 @@ the runtime.
 
 ## Management agent convention (100-299)
 
-`agents/taramis_agent.tlg` uses:
+`agents/taranis_agent.tlg` uses:
 
 | proc id | role |
 |---|---|

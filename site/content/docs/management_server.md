@@ -3,14 +3,14 @@ title: "Management server"
 ---
 
 
-The management server (`server/taramis_server.py`) is the operator console:
+The management server (`server/taranis_server.py`) is the operator console:
 it accepts connections from any number of agents and provides an interactive
 CLI to run bytecode on them.
 
 ## Start
 
 ```sh
-python3 server/taramis_server.py --host 0.0.0.0 --port 9001
+python3 server/taranis_server.py --host 0.0.0.0 --port 9001
 ```
 
 Each connecting agent appears with an incremental id and the platform it
@@ -29,14 +29,14 @@ announces (`HELLO linux` / `HELLO windows`).
 
 ### Console conveniences
 
-- **readline** line editing with persistent history (`~/.taramis_history`)
+- **readline** line editing with persistent history (`~/.taranis_history`)
   when stdin is a terminal.
 - **An empty line repeats the last command**, handy for poll-style jobs.
 - **Unknown commands get a "did you mean" hint** instead of a flat error.
 - **Colored output** (agent line, job states, errors), automatically disabled
   when stdout is not a terminal or `NO_COLOR` is set.
 - The prompt shows the selected agent and its platform:
-  `taramis(1·linux)>`.
+  `taranis(1·linux)>`.
 
 ## Running bytecode
 
@@ -167,4 +167,4 @@ is printed opportunistically while you are in that session.
   sends `DONE` (even for failing jobs) so a crashed job never wedges the
   console (see `agent.md`).
 - For quick local testing of the whole stack (including file transfers),
-  run `python3 tools/test_taramis_e2e.py`.
+  run `python3 tools/test_taranis_e2e.py`.

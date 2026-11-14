@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Taramis management server - entry point.
+"""Taranis management server - entry point.
 
 The server pieces live in sibling modules:
-- taramis_core.py     agent protocol, shared state (ServerState/Agent/Job),
+- taranis_core.py     agent protocol, shared state (ServerState/Agent/Job),
                       TLG job compilation, module resolution, thread stdout
-- taramis_console.py  the operator console commands (TaramisCLI, cmd.Cmd)
-- taramis_commands.py listen / bake / db operator commands (TaramisCLI mixin)
-- taramis_ctl.py      control socket for remote operator clients (headless)
-- taramis_listen.py   dynamic listeners (tcp/http/https, open-close runtime)
-- taramis_beacon.py   HTTP/HTTPS beacon transport for the listeners
-- taramis_db.py       the local sqlite state store (listeners, agents, jobs)
+- taranis_console.py  the operator console commands (TaranisCLI, cmd.Cmd)
+- taranis_commands.py listen / bake / db operator commands (TaranisCLI mixin)
+- taranis_ctl.py      control socket for remote operator clients (headless)
+- taranis_listen.py   dynamic listeners (tcp/http/https, open-close runtime)
+- taranis_beacon.py   HTTP/HTTPS beacon transport for the listeners
+- taranis_db.py       the local sqlite state store (listeners, agents, jobs)
 
 This module wires them together: listeners, the serve() lifecycle and the
 command-line interface. Nothing is preconfigured at startup unless asked: the
@@ -31,17 +31,17 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-from taramis_core import (C, ServerState, _ThreadOut, _THREAD_OUT, set_push_dir,
+from taranis_core import (C, ServerState, _ThreadOut, _THREAD_OUT, set_push_dir,
                           AgentThread)
-from taramis_console import TaramisCLI
-from taramis_ctl import start_control_listener
-from taramis_listen import open_listener, restore_listeners
-from taramis_db import StateDB
+from taranis_console import TaranisCLI
+from taranis_ctl import start_control_listener
+from taranis_listen import open_listener, restore_listeners
+from taranis_db import StateDB
 
 # Re-exports for programmatic users importing this module (e.g. tests).
-from taramis_core import (Agent, Job, compile_tlg_source, process_agent_line)  # noqa: F401
+from taranis_core import (Agent, Job, compile_tlg_source, process_agent_line)  # noqa: F401
 
-DEFAULT_DB_PATH = "taramis_state.db"
+DEFAULT_DB_PATH = "taranis_state.db"
 
 
 def serve(host: str, port: Optional[int] = None,
@@ -56,7 +56,7 @@ def serve(host: str, port: Optional[int] = None,
     if not isinstance(sys.stdout, _ThreadOut):
         _THREAD_OUT.default = sys.stdout
         sys.stdout = _THREAD_OUT
-    set_push_dir(Path(tempfile.mkdtemp(prefix="taramis-push-")))
+    set_push_dir(Path(tempfile.mkdtemp(prefix="taranis-push-")))
 
     db = None if db_path in ("off", "none") else StateDB(db_path or "off")
     st = ServerState(db=db)
@@ -81,7 +81,7 @@ def serve(host: str, port: Optional[int] = None,
         print(f"[server] {msg}" if ok else f"[server] {msg}")
 
     if commands:
-        cli = TaramisCLI(st)
+        cli = TaranisCLI(st)
         if wait_agent:
             print(f"[server] waiting for the first agent ({' / '.join(commands)})")
             t0 = time.time()
@@ -108,7 +108,7 @@ def serve(host: str, port: Optional[int] = None,
             print("[server] shutting down")
         return
 
-    TaramisCLI(st).cmdloop()
+    TaranisCLI(st).cmdloop()
 
 
 if __name__ == "__main__":
@@ -134,12 +134,12 @@ if __name__ == "__main__":
                     help="with -c: wait for the first agent to connect before running the commands")
     ap.add_argument("--ctl", type=int, default=None, metavar="PORT",
                     help="also listen for remote operator consoles on this TCP port "
-                         "(see server/taramis_client.py)")
+                         "(see server/taranis_client.py)")
     ap.add_argument("--headless", action="store_true",
                     help="do not start the local interactive console (use --ctl to drive the server)")
     ap.add_argument("--db", default=DEFAULT_DB_PATH, metavar="PATH",
                     help="sqlite state file (listeners, agent sessions, job history); "
-                         "default: taramis_state.db in the working directory; "
+                         "default: taranis_state.db in the working directory; "
                          "'off' disables persistence")
     ap.add_argument("--no-restore", action="store_true",
                     help="do not reopen the listeners remembered in the state db")

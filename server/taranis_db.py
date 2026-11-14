@@ -1,4 +1,4 @@
-"""Local SQLite state store for the Taramis management server.
+"""Local SQLite state store for the Taranis management server.
 
 The server keeps every useful piece of operator state in one local file so a
 restart (or a crash) does not forget the deployment:

@@ -1,7 +1,7 @@
 """Shared tables and error machinery for the TLG compiler.
 
 Everything here is import-side-effect free and used by the compiler modules in
-this package plus the CLI entry point (tools/taramis_lang.py).
+this package plus the CLI entry point (tools/taranis_lang.py).
 """
 
 from __future__ import annotations

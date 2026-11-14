@@ -66,7 +66,7 @@ def compile_job_hex() -> str:
     src_path.write_text(CHURN_JOB_SRC, encoding="utf-8")
     bc_path = DUR / "churn_job.bc"
     r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+        [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
          str(src_path), "-o", str(bc_path),
          "--proc-id-base", "3000", "--helper-base", "6000"],
         capture_output=True, text=True)
@@ -174,13 +174,13 @@ def serve():
 def main():
     global stop
     # agent: fast poll, tcp, pointing at the chaos server
-    src = (REPO / "agents" / "taramis_agent.tlg").read_text()
+    src = (REPO / "agents" / "taranis_agent.tlg").read_text()
     src = src.replace('config.set("C2", "PORT", "9001")', f'config.set("C2", "PORT", "{PORT}")')
     src = src.replace("config.set(\"C2\", \"POLL\", 200)", "config.set(\"C2\", \"POLL\", 25)")
     tlg = DUR / "soak_agent.tlg"
     tlg.write_text(src)
     bc = DUR / "soak_agent.bc"
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
                         str(tlg), "-o", str(bc), "--globals-base", "128"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr

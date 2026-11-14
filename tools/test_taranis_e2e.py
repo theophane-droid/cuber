@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""End-to-end test: Taramis management server + MBC agent.
+"""End-to-end test: Taranis management server + MBC agent.
 
 Spawns the real server CLI and the real agent bytecode, drives the CLI over
 stdin, and checks that job output flows back and file transfer works.
 
-Usage:  python3 tools/test_taramis_e2e.py [--port 9077]
+Usage:  python3 tools/test_taranis_e2e.py [--port 9077]
 
 Exit code 0 = all checks passed.
 """
@@ -55,13 +55,13 @@ def main() -> int:
     port = args.port or free_port()
     http_port = free_port()
 
-    tmp = Path(tempfile.mkdtemp(prefix="taramis_e2e_"))
+    tmp = Path(tempfile.mkdtemp(prefix="taranis_e2e_"))
     failures: list[str] = []
     procs: list[subprocess.Popen] = []
 
     try:
         # Compile a fresh agent bound to this port.
-        agent_src = (REPO / "agents" / "taramis_agent.tlg").read_text(encoding="utf-8")
+        agent_src = (REPO / "agents" / "taranis_agent.tlg").read_text(encoding="utf-8")
         agent_src = agent_src.replace('SERVER_HOST = "127.0.0.1"', 'SERVER_HOST = "127.0.0.1"')
         agent_src = agent_src.replace(
             'config.set("C2", "PORT", "9001")',
@@ -70,7 +70,7 @@ def main() -> int:
         agent_tlg.write_text(agent_src, encoding="utf-8")
         agent_bc = tmp / "agent.bc"
         r = subprocess.run(
-            [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+            [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
              str(agent_tlg), "-o", str(agent_bc),
              "--globals-base", "128"],
             capture_output=True, text=True)
@@ -83,7 +83,7 @@ def main() -> int:
         server_log = tmp / "server.log"
         server_fh = open(server_log, "wb")
         server = subprocess.Popen(
-            [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+            [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
              "--port", str(port), "--http-port", str(http_port),
              "--db", str(tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=server_fh, stderr=subprocess.STDOUT)
@@ -438,14 +438,14 @@ def main() -> int:
             ctl_port = free_port()
             srv2_port = free_port()
             srv2 = subprocess.Popen(
-                [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+                [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
                  "--port", str(srv2_port), "--ctl", str(ctl_port), "--headless",
                 "--db", str(tmp / "state2.db")],
                 stdout=open(tmp / "srv2.log", "wb"), stderr=subprocess.STDOUT)
             procs.append(srv2)
 
             client = [sys.executable, "-u",
-                      str(REPO / "server" / "taramis_client.py"),
+                      str(REPO / "server" / "taranis_client.py"),
                       "-p", str(ctl_port)]
 
             # Wait until a client can see the agent on the second server.
@@ -454,7 +454,7 @@ def main() -> int:
                 tlg.write_text(src, encoding="utf-8")
                 bc = tmp / (name + ".bc")
                 r = subprocess.run(
-                    [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+                    [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
                      str(tlg), "-o", str(bc), "--globals-base", "128"],
                     capture_output=True, text=True)
                 if r.returncode != 0:
@@ -505,7 +505,7 @@ def main() -> int:
                     failures.append(f"headless: pwd via client: {out[:200]!r}")
                 elif "tlg-over-ctl-ok" not in out:
                     failures.append(f"headless: pushed TLG job output missing: {out[:300]!r}")
-                elif "taramis-push-" not in out:
+                elif "taranis-push-" not in out:
                     # The job must reference the server-side push dir copy,
                     # proving the file went through the control-socket push.
                     failures.append(f"headless: TLG not routed through the push dir: {out[:300]!r}")
@@ -544,7 +544,7 @@ def main() -> int:
                 tlg.write_text(src, encoding="utf-8")
                 bc = tmp / (name + ".bc")
                 r = subprocess.run(
-                    [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+                    [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
                      str(tlg), "-o", str(bc), "--globals-base", "128"],
                     capture_output=True, text=True)
                 if r.returncode != 0:

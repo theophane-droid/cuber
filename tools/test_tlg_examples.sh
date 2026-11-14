@@ -7,7 +7,7 @@ cd "$ROOT"
 echo "[tlg] compiling examples/*.tlg"
 for f in examples/*.tlg; do
   out="${f%.tlg}.bc"
-  python3 tools/taramis_lang.py "$f" -o "$out" >/dev/null
+  python3 tools/taranis_lang.py "$f" -o "$out" >/dev/null
 done
 echo "[tlg] compile OK"
 

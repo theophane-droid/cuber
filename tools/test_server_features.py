@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Feature test: dynamic listeners, sqlite state, remote bake, completion.
 
-Covers what test_taramis_e2e.py does not:
+Covers what test_taranis_e2e.py does not:
 - listeners opened/closed at runtime through the operator client
 - the sqlite state db (agent sessions, job history, listener persistence)
 - listener restore across a server restart (no --port given)
@@ -35,14 +35,14 @@ def free_port() -> int:
 
 
 def compile_agent(tmp: Path, port: int, mbc: str) -> Path:
-    src = (REPO / "agents" / "taramis_agent.tlg").read_text(encoding="utf-8")
+    src = (REPO / "agents" / "taranis_agent.tlg").read_text(encoding="utf-8")
     src = src.replace('config.set("C2", "PORT", "9001")',
                       f'config.set("C2", "PORT", "{port}")')
     tlg = tmp / f"agent_{port}.tlg"
     tlg.write_text(src, encoding="utf-8")
     bc = tmp / f"agent_{port}.bc"
     r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+        [sys.executable, str(REPO / "tools" / "taranis_lang.py"),
          str(tlg), "-o", str(bc), "--globals-base", "128"],
         capture_output=True, text=True)
     if r.returncode != 0:
@@ -52,7 +52,7 @@ def compile_agent(tmp: Path, port: int, mbc: str) -> Path:
 
 def client_cmd(ctl_port: int, *cmds: str, cwd: Path) -> str:
     r = subprocess.run(
-        [sys.executable, "-u", str(REPO / "server" / "taramis_client.py"),
+        [sys.executable, "-u", str(REPO / "server" / "taranis_client.py"),
          "-p", str(ctl_port), *sum((["-c", c] for c in cmds), [])],
         capture_output=True, text=True, timeout=60, cwd=str(cwd))
     return r.stdout
@@ -64,7 +64,7 @@ def main() -> int:
     ap.add_argument("--mbc", default=str(REPO / "build" / "mbc"))
     args = ap.parse_args()
 
-    tmp = Path(tempfile.mkdtemp(prefix="taramis_feat_"))
+    tmp = Path(tempfile.mkdtemp(prefix="taranis_feat_"))
     failures: list[str] = []
     db_path = tmp / "state.db"
     ctl_port = free_port()
@@ -72,7 +72,7 @@ def main() -> int:
 
     # Phase 1: headless server, NO listener prechosen, NO --port at all.
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
          "--ctl", str(ctl_port), "--headless", "--db", str(db_path)],
         stdout=open(tmp / "srv1.log", "wb"), stderr=subprocess.STDOUT)
     time.sleep(1.0)
@@ -154,7 +154,7 @@ def main() -> int:
                      "bake linux format=bc host=10.9.8.7 port=4242 "
                      "transport=http poll=1234 jitter=55",
                      cwd=bake_cwd)
-    bc_artifacts = sorted(bake_cwd.glob("taramis-agent-*.bc"))
+    bc_artifacts = sorted(bake_cwd.glob("taranis-agent-*.bc"))
     if not bc_artifacts or not out.count("artifact") >= 1:
         failures.append(f"phase1: bake bc artifact missing: {out[:300]!r}")
     else:
@@ -171,7 +171,7 @@ def main() -> int:
     # Phase 2: restart with the same db, NO --port: the listener must be
     # restored and a fresh agent connects to the same port.
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
          "--ctl", str(ctl_port), "--headless", "--db", str(db_path)],
         stdout=open(tmp / "srv2.log", "wb"), stderr=subprocess.STDOUT)
     time.sleep(1.0)

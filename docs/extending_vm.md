@@ -41,5 +41,5 @@ version and keep the loader strict.
 ## Extending the agent
 
 The management agent is pure bytecode, extending it never requires VM
-changes: edit `agents/taramis_agent.tlg`, recompile with
+changes: edit `agents/taranis_agent.tlg`, recompile with
 `--globals-base 128`, and swap the `.bc` (see `agent.md`).

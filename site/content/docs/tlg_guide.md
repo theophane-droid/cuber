@@ -21,7 +21,7 @@ The `mbc` runner will be located at `./build/mbc` (or `mbc.exe` on Windows).
 The simplest form compiles **and runs** in one command:
 
 ```bash
-python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
+python3 tools/taranis_lang.py examples/lang_v1_hello.tlg --run
 ```
 
 - `--run` compiles to a temporary `.bc` and executes it with the `mbc`
@@ -30,13 +30,13 @@ python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
 - Arguments after `--` are passed to the program as runtime argv.
 
 ```bash
-BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/fs_list.tlg --run -- /etc
+BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py wrappers/fs_list.tlg --run -- /etc
 ```
 
 Compile only (`-o` is optional; the default output is `<src>.bc`):
 
 ```bash
-python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -S
+python3 tools/taranis_lang.py examples/lang_v1_hello.tlg -S
 ```
 
 - `-S` also emits a `.bcasm` file alongside the output for debugging.
@@ -146,10 +146,10 @@ namespaces:
 
 ```bash
 # host / agent: proc ids 300+, helpers 65000+, global slots 128+
-python3 tools/taramis_lang.py host.tlg -o host.bc --globals-base 128
+python3 tools/taranis_lang.py host.tlg -o host.bc --globals-base 128
 
 # dynamically imported jobs: proc ids 3000+, helpers 6000+, global slots 0-127
-python3 tools/taramis_lang.py job.tlg -o job.bc --proc-id-base 3000 --helper-base 6000
+python3 tools/taranis_lang.py job.tlg -o job.bc --proc-id-base 3000 --helper-base 6000
 ```
 
 Unload imported modules with `host("PROC_CLEAR", min_proc_id, max_proc_id)`, the
@@ -188,7 +188,7 @@ File:
 Build:
 
 ```bash
-python3 tools/taramis_lang.py examples/lang_v1_windows_toolhelp.tlg -o examples/lang_v1_windows_toolhelp.bc -S
+python3 tools/taranis_lang.py examples/lang_v1_windows_toolhelp.tlg -o examples/lang_v1_windows_toolhelp.bc -S
 ```
 
 Run (Windows, x64):

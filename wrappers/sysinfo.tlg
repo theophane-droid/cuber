@@ -3,8 +3,8 @@
 # Prints platform, pointer width and current working directory. Requires no
 # policy privileges. Works standalone or as a management-server job:
 #
-#   python3 tools/taramis_lang.py sysinfo.mbc1 --run
-#   taramis> runbc wrappers/sysinfo.bc
+#   python3 tools/taranis_lang.py sysinfo.mbc1 --run
+#   taranis> runbc wrappers/sysinfo.bc
 
 def main():
     # Self-declare required policies (the management agent enables FS).

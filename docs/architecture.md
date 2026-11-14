@@ -133,7 +133,7 @@ One file per domain, and a hard size cap: **every code file (.c/.h/.py/.sh/
 .tlg) stays under 900 lines**, checked on every regression run
 (`tools/check_file_sizes.sh`). A file that outgrows the cap is split by
 domain rather than grown - the same rule that produced `src/host_*.c`,
-`server/taramis_*.py` and `tools/tlglib/tlg_*.py`, all of which are direct
-splits of former monoliths (`src/host.c`, `server/taramis_server.py`,
-`tools/taramis_lang.py`) with unchanged behavior and, for the C side,
+`server/taranis_*.py` and `tools/tlglib/tlg_*.py`, all of which are direct
+splits of former monoliths (`src/host.c`, `server/taranis_server.py`,
+`tools/taranis_lang.py`) with unchanged behavior and, for the C side,
 unchanged binary size.

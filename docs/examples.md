@@ -47,7 +47,7 @@ python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
 Run directly with:
 
 ```sh
-python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
+python3 tools/taranis_lang.py examples/lang_v1_hello.tlg --run
 ```
 
 | example | demonstrates |

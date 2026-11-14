@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Taramis operator client: remote console for a taramis server.
+"""Taranis operator client: remote console for a taranis server.
 
 Connects to the server's control socket (--ctl PORT on the server) and gives
 the exact same console experience as the local interactive server CLI. The
@@ -17,8 +17,8 @@ Two things are genuinely client-side:
   pulls the file back (_fetchmod) and saves it locally.
 
 Run it:
-  python3 server/taramis_client.py --host 127.0.0.1 --port 9000
-  python3 server/taramis_client.py -c "agents" -c "use 1" -c "pwd"  # scripted
+  python3 server/taranis_client.py --host 127.0.0.1 --port 9000
+  python3 server/taranis_client.py -c "agents" -c "use 1" -c "pwd"  # scripted
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 from typing import List, Optional
 
-HISTORY_FILE = Path.home() / ".taramis_history"
+HISTORY_FILE = Path.home() / ".taranis_history"
 ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 PUSHED_EXTS = (".bc", ".tlg", ".mbc1")  # .mbc1 = legacy alias
 
@@ -78,11 +78,11 @@ class _SockBuf:
         return data
 
 
-class TaramisClientCmd(cmd.Cmd):
+class TaranisClientCmd(cmd.Cmd):
     """The operator-side console: passthrough + local file plumbing."""
 
-    prompt = "taramis> "
-    intro = ("Taramis client - same commands as the server console; "
+    prompt = "taranis> "
+    intro = ("Taranis client - same commands as the server console; "
              "type 'help' for the full list, TAB completes.")
 
     def __init__(self, host: str, port: int):
@@ -422,7 +422,7 @@ Disconnect from the server (the server keeps running)."""
 
 def main() -> int:
     import argparse
-    ap = argparse.ArgumentParser(description="Taramis operator client")
+    ap = argparse.ArgumentParser(description="Taranis operator client")
     ap.add_argument("--host", default="127.0.0.1", help="server host (default: 127.0.0.1)")
     ap.add_argument("-p", "--port", type=int, default=9000,
                     help="server control-socket port (--ctl on the server; default: 9000)")
@@ -433,7 +433,7 @@ def main() -> int:
     cli = None
     for attempt in range(10):
         try:
-            cli = TaramisClientCmd(args.host, args.port)
+            cli = TaranisClientCmd(args.host, args.port)
             break
         except OSError as e:
             if attempt == 9:

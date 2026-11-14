@@ -1,4 +1,4 @@
-"""Dynamic listeners for the Taramis server.
+"""Dynamic listeners for the Taranis server.
 
 Listeners are not fixed at startup: the operator opens and closes them at
 runtime from the console (local or through the client control socket):
@@ -10,7 +10,7 @@ runtime from the console (local or through the client control socket):
   listen close <port>
 
 Every open/close is persisted in the state database, so a restarted server
-reopens the listeners its state file remembers (see taramis_db.py).
+reopens the listeners its state file remembers (see taranis_db.py).
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ import threading
 import time
 from typing import Dict, Optional, Tuple
 
-from taramis_beacon import (_ensure_tls_cert, start_beacon_listener,
+from taranis_beacon import (_ensure_tls_cert, start_beacon_listener,
                             start_beacon_listener_tls)
-from taramis_core import ServerState, AgentThread, REPO_ROOT
+from taranis_core import ServerState, AgentThread, REPO_ROOT
 
 _KINDS = ("tcp", "http", "https")
 

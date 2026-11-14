@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Capture real mbc/taramis transcripts for the demo GIFs (v2).
+"""Capture real mbc/taranis transcripts for the demo GIFs (v2).
 
 Operator-grade scenarios showing the VM, cross-platform builds, the TLG
 language, bytecode and remote hooks. Everything recorded here actually
@@ -54,7 +54,7 @@ def free_port():
 
 
 def compile_agent(tmp_dir, port, name="a.tlg", link=""):
-    src = (REPO / "agents" / "taramis_agent.tlg").read_text()
+    src = (REPO / "agents" / "taranis_agent.tlg").read_text()
     src = src.replace('config.set("C2", "PORT", "9001")',
                       'config.set("C2", "PORT", "%d")' % port)
     if link:
@@ -63,7 +63,7 @@ def compile_agent(tmp_dir, port, name="a.tlg", link=""):
     tlg = Path(tmp_dir) / name
     tlg.write_text(src)
     bc = Path(tmp_dir) / (name + ".bc")
-    r = subprocess.run([sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+    r = subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
                         str(tlg), "-o", str(bc), "--globals-base", "128"],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -79,7 +79,7 @@ class Console:
         self.bc = compile_agent(self.tmp, self.port)
         self.logpath = self.tmp / "s.log"
         self.srv = subprocess.Popen(
-            [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+            [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
              "--port", str(self.port),
              "--db", str(self.tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=open(self.logpath, "wb"),
@@ -112,7 +112,7 @@ class Console:
         self.srv.stdin.write((line + "\n").encode())
         self.srv.stdin.flush()
 
-    def cmd(self, line, wait=2.5, maxlines=16, prompt="taramis(1·linux)> "):
+    def cmd(self, line, wait=2.5, maxlines=16, prompt="taranis(1·linux)> "):
         self.mark_pos = len(self._read())
         self._send(line)
         time.sleep(wait)
@@ -122,7 +122,7 @@ class Console:
         for ln in raw.splitlines():
             ln = cam(ANSI.sub("", ln).rstrip())
             s = ln.strip()
-            if not s or re.match(r"^taramis.*>", s) or s == line.strip():
+            if not s or re.match(r"^taranis.*>", s) or s == line.strip():
                 continue
             self.events.append({"e": "out", "t": ln})
             n += 1
@@ -155,8 +155,8 @@ def make_wrappers():
     """Small clean-named wrappers so the on-film commands are the real ones."""
     b = OUT / "bin"
     b.mkdir(exist_ok=True)
-    (b / "taramis-lang").write_text(
-        "#!/bin/sh\nexec python3 %s/tools/taramis_lang.py \"$@\"\n" % REPO)
+    (b / "taranis-lang").write_text(
+        "#!/bin/sh\nexec python3 %s/tools/taranis_lang.py \"$@\"\n" % REPO)
     (b / "bcdis").write_text(
         "#!/bin/sh\nexec python3 %s/tools/bcdis.py \"$@\"\n" % REPO)
     (b / "mbc").write_text(
@@ -202,7 +202,7 @@ def main():
         ("ls -l build_demo/mbc", {"cwd": str(d)}),
         ("file build_demo/mbc build-win64/mbc.exe | cut -c1-72",
          {"cwd": str(d), "maxlines": 2}),
-        ("python3 tools/taramis_lang.py agents/taramis_agent.tlg -o beacon.bc --globals-base 128",
+        ("python3 tools/taranis_lang.py agents/taranis_agent.tlg -o beacon.bc --globals-base 128",
          {"cwd": str(d)}),
         ("ls -l beacon.bc", {"cwd": str(d)}),
     ])
@@ -225,8 +225,8 @@ def main():
         "login OK user=alice\nlogin DENIED user=bob reason=badpass\n"
         "upload OK user=alice\nlogin DENIED user=root reason=locked\n")
     c = Console(workdir=pw)
-    c.cmd("agents", 2.5, prompt="taramis> ")
-    c.cmd("use 1", 1.5, prompt="taramis> ", maxlines=2)
+    c.cmd("agents", 2.5, prompt="taranis> ")
+    c.cmd("use 1", 1.5, prompt="taranis> ", maxlines=2)
     c.cmd("pwd", 2.5)
     c.cmd("ls", 3.0, maxlines=5)
     c.cmd("cat app.log", 3.0, maxlines=6)
@@ -290,17 +290,17 @@ def main():
     port = free_port()
     link_port = free_port()
     srv = subprocess.Popen(
-        [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
+        [sys.executable, "-u", str(REPO / "server" / "taranis_server.py"),
          "--port", str(port), "--db", str(tmp / "state.db")],
         stdin=subprocess.PIPE,
         stdout=open(tmp / "s.log", "wb"), stderr=subprocess.STDOUT)
     relay_bc = compile_agent(tmp, port, "relay.tlg", link=link_port)
-    child_src = (REPO / "agents" / "taramis_agent.tlg").read_text()
+    child_src = (REPO / "agents" / "taranis_agent.tlg").read_text()
     child_src = child_src.replace('config.set("C2", "PORT", "9001")',
                                   'config.set("C2", "PORT", "%d")' % link_port)
     (tmp / "child.tlg").write_text(child_src)
     cbc = tmp / "child.tlg.bc"
-    subprocess.run([sys.executable, str(REPO / "tools" / "taramis_lang.py"),
+    subprocess.run([sys.executable, str(REPO / "tools" / "taranis_lang.py"),
                     str(tmp / "child.tlg"), "-o", str(cbc),
                     "--globals-base", "128"], check=True, capture_output=True)
     envf = dict(os.environ); envf["BCVM_ALLOW_FFI"] = "1"
@@ -339,17 +339,17 @@ def main():
         for ln in lp.read_bytes()[pos:].decode(errors="replace").splitlines():
             ln = cam(ANSI.sub("", ln).rstrip())
             s = ln.strip()
-            if not s or re.match(r"^taramis.*>", s) or s == cmd.strip():
+            if not s or re.match(r"^taranis.*>", s) or s == cmd.strip():
                 continue
             ev.append({"e": "out", "t": ln})
             n += 1
             if n >= maxlines:
                 break
 
-    snap("agents", "taramis> ", 2.5, maxlines=4)
-    snap("use 2", "taramis> ", 1.5, maxlines=2)
-    snap("hostname", "taramis(2·linux)> ", 4.0, maxlines=4)
-    snap("pwd", "taramis(2·linux)> ", 3.0, maxlines=3)
+    snap("agents", "taranis> ", 2.5, maxlines=4)
+    snap("use 2", "taranis> ", 1.5, maxlines=2)
+    snap("hostname", "taranis(2·linux)> ", 4.0, maxlines=4)
+    snap("pwd", "taranis(2·linux)> ", 3.0, maxlines=3)
     child.kill(); relay.kill(); srv.kill()
     txn["chain"] = {"name": "chain", "title": "Chain agents behind one exit",
                     "events": ev}

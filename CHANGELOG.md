@@ -2,8 +2,8 @@
 
 Ce fichier résume les évolutions apportées au projet BCVM + TLG pendant cette itération.
 
-> **Renommage** : le langage `MBC1` s'appelle désormais **TLG** (Taramis Language),
-> extension `.tlg`, compilateur `tools/taramis_lang.py`. Les anciennes entrées de ce
+> **Renommage** : le langage `MBC1` s'appelle désormais **TLG** (Taranis Language),
+> extension `.tlg`, compilateur `tools/taranis_lang.py`. Les anciennes entrées de ce
 > fichier gardent le nom historique `MBC1`/`mbc1` d'avant le renommage.
 
 ## Ajouts majeurs

@@ -10,7 +10,7 @@ bash tools/check_file_sizes.sh
 
 say "compile tlg examples"
 for f in examples/*.tlg; do
-  python3 tools/taramis_lang.py "$f" -o "${f%.tlg}.bc" >/dev/null
+  python3 tools/taranis_lang.py "$f" -o "${f%.tlg}.bc" >/dev/null
 done
 
 say "build Debug (build/)"

@@ -1,4 +1,4 @@
-"""HTTP/HTTPS beacon transport for the Taramis server.
+"""HTTP/HTTPS beacon transport for the Taranis server.
 
 POST /beacon: one HTTP exchange = one agent poll cycle. The request body
 carries the same line protocol as the TCP transport; agents created here
@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from taramis_core import (REPO_ROOT, _hex, _readline, _sendall, _unhex,
+from taranis_core import (REPO_ROOT, _hex, _readline, _sendall, _unhex,
                           C, process_agent_line, ServerState)
 
 class BeaconHandler(BaseHTTPRequestHandler):
@@ -29,7 +29,7 @@ class BeaconHandler(BaseHTTPRequestHandler):
     keyed by their beacon identity, so they appear in `agents` like TCP
     sessions.
     """
-    server_version = "Taramis"
+    server_version = "Taranis"
 
     def log_message(self, fmt: str, *args) -> None:  # silence per-request spam
         pass
@@ -100,7 +100,7 @@ def start_beacon_listener(st: ServerState, host: str, port: int):
                 self.rfile.read(length)
         except Exception:
             pass
-        payload = b"taramis beacon endpoint\nPOST /beacon with agent line protocol\n"
+        payload = b"taranis beacon endpoint\nPOST /beacon with agent line protocol\n"
         self.send_response(200)
         self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(payload)))
@@ -126,7 +126,7 @@ def _ensure_tls_cert(cert: Optional[str], key: Optional[str]
     if cert and key:
         return cert, key
     if not cert and not key:
-        d = Path.home() / ".taramis"
+        d = Path.home() / ".taranis"
         cert, key = str(d / "tls.pem"), str(d / "tls.key")
         if Path(cert).exists() and Path(key).exists():
             return cert, key
@@ -135,7 +135,7 @@ def _ensure_tls_cert(cert: Optional[str], key: Optional[str]
               f"({cert}; agents must run with --insecure-tls or the lab policy)")
         r = subprocess.run(
             ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-             "-days", "3650", "-subj", "/CN=taramis",
+             "-days", "3650", "-subj", "/CN=taranis",
              "-keyout", key, "-out", cert],
             capture_output=True)
         if r.returncode != 0:

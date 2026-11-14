@@ -1,12 +1,12 @@
 # fs_list.mbc1 - directory listing job.
 #
 # Usage:
-#   taramis> runbc wrappers/fs_list.bc <path>
-#   taramis> runbc wrappers/fs_list.bc            (lists ".")
+#   taranis> runbc wrappers/fs_list.bc <path>
+#   taranis> runbc wrappers/fs_list.bc            (lists ".")
 #
 # Standalone:
-#   BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py fs_list.mbc1 --run
-#   BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py fs_list.mbc1 --run -- tokyop
+#   BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py fs_list.mbc1 --run
+#   BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py fs_list.mbc1 --run -- tokyop
 
 def main():
     target = "."

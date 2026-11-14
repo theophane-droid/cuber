@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # embed_build.sh - build a self-contained mbc binary with a baked C2 config
-# and a pre-loaded bytecode payload (e.g. the Taramis agent).
+# and a pre-loaded bytecode payload (e.g. the Taranis agent).
 #
 # The payload runs when the binary is executed with NO arguments. It is
 # stored in a dedicated .bcvm_payload section (BCVM_EMBED_PAYLOAD machinery,
 # see docs/embedded_payload.md).
 #
 # Usage:
-#   tools/embed_build.sh --bc agents/taramis_agent.tlg [options]
-#   tools/embed_build.sh --bc agents/taramis_agent.bc  [options]
+#   tools/embed_build.sh --bc agents/taranis_agent.tlg [options]
+#   tools/embed_build.sh --bc agents/taranis_agent.bc  [options]
 #
 # Options (all optional except --bc):
 #   --bc FILE          payload: .bc bytecode, or a .tlg source that is
@@ -29,15 +29,15 @@
 #
 # The C2 options are baked by rewriting the config.set("C2", ...) defaults in
 # a temp copy of the payload source, so they work for any payload using the
-# same config keys (the shipped Taramis agent does).
+# same config keys (the shipped Taranis agent does).
 #
 # Examples:
 #   # Linux agent pointing at 10.0.0.5:9020 over HTTP:
-#   tools/embed_build.sh --bc agents/taramis_agent.tlg \
+#   tools/embed_build.sh --bc agents/taranis_agent.tlg \
 #       --c2-host 10.0.0.5 --c2-port 9020 --c2-transport http --out mbc-agent
 #
 #   # Windows agent (cross-compile, run under wine or copy to the target):
-#   tools/embed_build.sh --bc agents/taramis_agent.tlg \
+#   tools/embed_build.sh --bc agents/taranis_agent.tlg \
 #       --c2-host 10.0.0.5 --c2-port 9001 \
 #       --toolchain cmake/toolchains/mingw-w64-x86_64.cmake --out mbc-agent.exe
 set -euo pipefail
@@ -105,7 +105,7 @@ case "$BC" in
     bake LNKP "$C2_LINKP"
     bake LNKH "$C2_LINKH"
     PAYLOAD_BC="$BUILD_DIR/payload.bc"
-    python3 "$REPO_ROOT/tools/taramis_lang.py" "$SRC" -o "$PAYLOAD_BC"
+    python3 "$REPO_ROOT/tools/taranis_lang.py" "$SRC" -o "$PAYLOAD_BC"
     echo "[embed_build] compiled payload: $BC (C2 profile baked at build time)"
     ;;
   *) echo "[embed_build] using pre-built bytecode: $BC" ;;

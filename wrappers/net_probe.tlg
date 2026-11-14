@@ -1,10 +1,10 @@
 # net_probe.mbc1 - TCP connect probe.
 #
 # Usage:
-#   taramis> runbc wrappers/net_probe.bc <host> <port>
+#   taranis> runbc wrappers/net_probe.bc <host> <port>
 #
 # Standalone (loopback demo):
-#   BCVM_ALLOW_NETWORK=1 python3 tools/taramis_lang.py net_probe.mbc1 --run -- 127.0.0.1 9001
+#   BCVM_ALLOW_NETWORK=1 python3 tools/taranis_lang.py net_probe.mbc1 --run -- 127.0.0.1 9001
 
 def main():
     n = args.count()

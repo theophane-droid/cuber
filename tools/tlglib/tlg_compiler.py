@@ -1,9 +1,9 @@
-"""The TLG (Taramis Language) compiler core.
+"""The TLG (Taranis Language) compiler core.
 
 Walks a restricted Python AST and emits BCVM assembly (.bcasm text),
 which tools/bcasm.py then assembles into .bc bytecode.
 
-The syntax-level entry point is compile_file() in tools/taramis_lang.py;
+The syntax-level entry point is compile_file() in tools/taranis_lang.py;
 struct and pseudo-module methods live in the sibling mixin modules.
 """
 

@@ -1,14 +1,14 @@
 # Management server
 
-The management server (`server/taramis_server.py`) is the operator console:
+The management server (`server/taranis_server.py`) is the operator console:
 it accepts connections from any number of agents and provides an interactive
 CLI to run bytecode on them. Internally it is split by domain (all under
-`server/`): `taramis_core.py` (agent protocol + shared state),
-`taramis_console.py` (the console commands), `taramis_ctl.py` (the control
-socket for remote clients), `taramis_beacon.py` (HTTP(S) beacon listeners,
-used by `taramis_listen.py`), `taramis_listen.py` (dynamic listeners),
-`taramis_commands.py` (listen/bake/db), `taramis_db.py` (the sqlite state
-store); `taramis_server.py` wires them together and stays the entry point.
+`server/`): `taranis_core.py` (agent protocol + shared state),
+`taranis_console.py` (the console commands), `taranis_ctl.py` (the control
+socket for remote clients), `taranis_beacon.py` (HTTP(S) beacon listeners,
+used by `taranis_listen.py`), `taranis_listen.py` (dynamic listeners),
+`taranis_commands.py` (listen/bake/db), `taranis_db.py` (the sqlite state
+store); `taranis_server.py` wires them together and stays the entry point.
 The same
 900-line file-size cap as the rest of the codebase applies (see
 `docs/architecture.md`).
@@ -19,8 +19,8 @@ Nothing is preconfigured at startup: the server does not require choosing a
 port in advance. The usual way to run it is headless with a control socket:
 
 ```sh
-python3 server/taramis_server.py --ctl 9000 --headless
-python3 server/taramis_client.py -p 9000    # operator attaches from anywhere
+python3 server/taranis_server.py --ctl 9000 --headless
+python3 server/taranis_client.py -p 9000    # operator attaches from anywhere
 ```
 
 then listeners are opened at runtime with `listen open ...` (see below). The
@@ -32,7 +32,7 @@ announces (`HELLO linux` / `HELLO windows`).
 
 ## Local state database (sqlite)
 
-The server keeps its state in a local sqlite file (`taramis_state.db` in the
+The server keeps its state in a local sqlite file (`taranis_state.db` in the
 working directory, or `--db PATH`; `--db off` disables it):
 
 - `agents`: every agent session seen (address, platform, transport, beacon
@@ -93,13 +93,13 @@ interactive console, and `--headless` drops the local console entirely:
 
 ```sh
 # On the server host (or anywhere reachable):
-python3 server/taramis_server.py --port 9001 --ctl 9000 --headless
+python3 server/taranis_server.py --port 9001 --ctl 9000 --headless
 ```
 
 Operators then attach from their workstation with the client:
 
 ```sh
-python3 server/taramis_client.py --host <server> --port 9000
+python3 server/taranis_client.py --host <server> --port 9000
 ```
 
 The client is a thin, dependency-free REPL (readline, history, TAB
@@ -113,7 +113,7 @@ What the client adds on top of plain forwarding:
   so TLG sources compiled server-side and `.bc` files both travel. The same
   applies to `upload` (local source), while `download` stages the file
   server-side, pulls it back (`_fetchmod`) and writes it locally.
-- **Scripted mode**: `taramis_client.py -c "agents" -c "use 1" -c "pwd"`
+- **Scripted mode**: `taranis_client.py -c "agents" -c "use 1" -c "pwd"`
   runs commands and exits, so the whole client is pipeable/scriptable.
 
 Notes:
@@ -143,14 +143,14 @@ Notes:
 
 ### Console conveniences
 
-- **readline** line editing with persistent history (`~/.taramis_history`)
+- **readline** line editing with persistent history (`~/.taranis_history`)
   when stdin is a terminal.
 - **An empty line is a no-op** (`last` re-runs the previous command on demand).
 - **Unknown commands get a "did you mean" hint** instead of a flat error.
 - **Colored output** (agent line, job states, errors), automatically disabled
   when stdout is not a terminal or `NO_COLOR` is set.
 - The prompt shows the selected agent and its platform:
-  `taramis(1·linux)>`.
+  `taranis(1·linux)>`.
 
 ## Running bytecode
 
@@ -294,4 +294,4 @@ is printed opportunistically while you are in that session.
   sends `DONE` (even for failing jobs) so a crashed job never wedges the
   console (see `agent.md`).
 - For quick local testing of the whole stack (including file transfers),
-  run `python3 tools/test_taramis_e2e.py`.
+  run `python3 tools/test_taranis_e2e.py`.

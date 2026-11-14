@@ -1,6 +1,6 @@
-"""Operator infrastructure commands for the Taramis console.
+"""Operator infrastructure commands for the Taranis console.
 
-Mixin for TaramisCLI (server/taramis_console.py): deployment-side commands
+Mixin for TaranisCLI (server/taranis_console.py): deployment-side commands
 that work whether the console is local or a remote control connection.
 
   listen [open tcp|http|https <port> [host] [cert=<p> key=<p>]]
@@ -31,7 +31,7 @@ import time
 from pathlib import Path
 from typing import Dict, Optional
 
-from taramis_core import REPO_ROOT, compile_tlg_source, _push_dir
+from taranis_core import REPO_ROOT, compile_tlg_source, _push_dir
 
 _BAKE_KEYS = {
     "host": "HOST", "port": "PORT", "transport": "TRAN",
@@ -78,7 +78,7 @@ class OperatorCommandsMixin:
 
 Open, close and list listeners at runtime (no port needs to be chosen when
 the server starts). Open listeners are persisted and reopened on restart."""
-        from taramis_listen import open_listener, close_listener, list_listeners
+        from taranis_listen import open_listener, close_listener, list_listeners
         parts = arg.split()
         st = self.st
         if not parts:
@@ -155,7 +155,7 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
         fmt = opts.get("format", "exe")
 
         # C2 profile -> agent source
-        src = (REPO_ROOT / "agents" / "taramis_agent.tlg").read_text(encoding="utf-8")
+        src = (REPO_ROOT / "agents" / "taranis_agent.tlg").read_text(encoding="utf-8")
         try:
             for opt, key in _BAKE_KEYS.items():
                 if opt in opts:
@@ -166,7 +166,7 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
 
         out_dir = _push_dir()
         tag = time.strftime("%Y%m%d-%H%M%S")
-        bc_out = out_dir / f"taramis-agent-{platform}-{tag}.bc"
+        bc_out = out_dir / f"taranis-agent-{platform}-{tag}.bc"
         try:
             compile_tlg_source(_write_bake_source(src, out_dir), bc_out,
                                proc_id_base=300, helper_base=65000,
@@ -186,7 +186,7 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
         # payload); we hand it our already-baked agent source
         exe_name = f"mbc-agent-{platform}-{tag}" + (".exe" if platform == "win" else "")
         exe_out = out_dir / exe_name
-        baked_src = out_dir / "taramis_agent_baked.tlg"
+        baked_src = out_dir / "taranis_agent_baked.tlg"
         cmd = ["bash", str(REPO_ROOT / "tools" / "embed_build.sh"),
                "--bc", str(baked_src),
                "--out", str(exe_out)]
@@ -234,7 +234,7 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
     def do_db(self, arg: str) -> None:
         """db
 
-State database status (path and row counts). See taramis_db.py for the
+State database status (path and row counts). See taranis_db.py for the
 schema; query it with any sqlite3 client."""
         db = getattr(self.st, "db", None)
         if db is None or not db.enabled:
@@ -248,6 +248,6 @@ schema; query it with any sqlite3 client."""
 
 def _write_bake_source(src: str, out_dir: Path) -> Path:
     """Persist a baked agent source next to its artifacts (for the record)."""
-    p = out_dir / "taramis_agent_baked.tlg"
+    p = out_dir / "taranis_agent_baked.tlg"
     p.write_text(src, encoding="utf-8")
     return p

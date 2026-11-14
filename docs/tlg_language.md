@@ -13,7 +13,7 @@ any VM changes.
 Compile:
 
 ```bash
-python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -o examples/lang_v1_hello.bc -S
+python3 tools/taranis_lang.py examples/lang_v1_hello.tlg -o examples/lang_v1_hello.bc -S
 ```
 
 Run:

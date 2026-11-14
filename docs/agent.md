@@ -12,7 +12,7 @@ deployed `mbc` runner into a remotely-controlled shell that:
 Because it is bytecode, the whole behavior (poll interval, protocol,
 endpoint, retry policy, capabilities) is editable without touching C, and
 it can be recompiled per exercise. The reference implementation is
-`agents/taramis_agent.tlg` (TLG source).
+`agents/taranis_agent.tlg` (TLG source).
 
 ## Wire protocol (TCP, line-oriented)
 
@@ -58,8 +58,8 @@ even a job that raises, halts, or fault-keeps running.
 
 ```sh
 # edit SERVER_HOST / SERVER_PORT at the top of the source, then:
-python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc --globals-base 128
-./build/mbc -n agents/taramis_agent.bc
+python3 tools/taranis_lang.py agents/taranis_agent.tlg -o agents/taranis_agent.bc --globals-base 128
+./build/mbc -n agents/taranis_agent.bc
 ```
 
 `--globals-base 128` is NOT optional: server-dispatched job modules are
@@ -71,7 +71,7 @@ The baked host/port can be overridden at launch with trailing arguments -
 no recompilation needed to retarget the agent:
 
 ```sh
-./build/mbc -n agents/taramis_agent.bc 10.0.0.5 9002   # [host] [port]
+./build/mbc -n agents/taranis_agent.bc 10.0.0.5 9002   # [host] [port]
 ```
 
 Flags: `-n` allows networking (required). Add `-p` if you want to run jobs
@@ -111,13 +111,13 @@ plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
 `config.set`) and, for the recon builtins, the FFI layer (`netapi32`,
 `libldap`, libc sockets) - still zero fork. Adding a new operator builtin
 means adding one `.tlg` file per platform and one CLI method in
-`server/taramis_server.py`; nothing changes in the agent or the engine.
+`server/taranis_server.py`; nothing changes in the agent or the engine.
 
 ## TLG execution model (agent keeps its bytecode interpreter only)
 
 Operators dispatch TLG sources (`runbc payload.tlg`) as if the agent
 understood them directly; in reality the **server compiles TLG in-process**
-(its own `tools/taramis_lang.py`) and only bytecode ever crosses the wire to
+(its own `tools/taranis_lang.py`) and only bytecode ever crosses the wire to
 the agent. Consequences:
 
 - the target keeps exactly one language: bytecode - no compiler, no
@@ -126,7 +126,7 @@ the agent. Consequences:
   source location (`line/col`), before anything is sent to the agent,
 - the compile step enforces the job namespace (proc ids 3000+, globals
   base 0) so a job can never collide with the agent's own slots,
-- when attached through the operator client (`taramis_client.py`), the
+- when attached through the operator client (`taranis_client.py`), the
   TLG file only needs to exist on the operator's machine: the client
   pushes it to the server first (see `docs/management_server.md`).
 
@@ -188,7 +188,7 @@ fds_delta 0.
 The full stack (server, agent, console I/O, file transfer) is exercised by:
 
 ```sh
-python3 tools/test_taramis_e2e.py
+python3 tools/test_taranis_e2e.py
 ```
 
 It spawns a real server + agent, drives the console API, and asserts results

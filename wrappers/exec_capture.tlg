@@ -4,10 +4,10 @@
 # on an agent started without -p (and standalone with BCVM_ALLOW_PROCESS=1).
 #
 # Usage:
-#   taramis> runbc wrappers/exec_capture.bc <cmd> [args...]
+#   taranis> runbc wrappers/exec_capture.bc <cmd> [args...]
 #
 # Standalone:
-#   python3 tools/taramis_lang.py exec_capture.tlg --run -- hostname
+#   python3 tools/taranis_lang.py exec_capture.tlg --run -- hostname
 
 def main():
     config.set("POLY", "PROC", 1)

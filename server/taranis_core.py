@@ -1,4 +1,4 @@
-"""Taramis server core: agent protocol, shared state, console colors.
+"""Taranis server core: agent protocol, shared state, console colors.
 
 This module owns everything the server parts share:
 - the agent wire protocol (HELLO/POLL/OUT/DONE, JOB dispatch)
@@ -92,7 +92,7 @@ def _unhex(hex_s: str) -> bytes:
 
 
 def _tlg_compiler():
-    """Import the TLG compiler in-process (tools/taramis_lang.py).
+    """Import the TLG compiler in-process (tools/taranis_lang.py).
 
     In-process instead of a subprocess: job compilation is a frequent path
     and structured errors (TlgError with line/col) propagate to the caller.
@@ -100,8 +100,8 @@ def _tlg_compiler():
     tools_dir = str(REPO_ROOT / "tools")
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
-    import taramis_lang  # type: ignore
-    return taramis_lang
+    import taranis_lang  # type: ignore
+    return taranis_lang
 
 
 def compile_tlg_source(tlg_path: Path, out_bc: Path,
@@ -113,7 +113,7 @@ def compile_tlg_source(tlg_path: Path, out_bc: Path,
     (3000/6000, globals base 0) so they can never collide with the procedures
     of the host program (the agent) that imports them; that host program is
     itself a TLG module, compiled here with globals base 128 (see `bake`,
-    server/taramis_commands.py). The agent unloads the job range with
+    server/taranis_commands.py). The agent unloads the job range with
     PROC_CLEAR after each job.
 
     Raises RuntimeError whose message already contains the source location
@@ -202,7 +202,7 @@ class Agent:
     next_jid: int = 1
     link_parent: Optional[int] = None   # aid of the relaying agent (transport "link")
     link_tag: str = ""                  # "L <tag> " routing tag inside the relay
-    # SQLite history capture (server/taramis_db.py); managed by process_agent_line
+    # SQLite history capture (server/taranis_db.py); managed by process_agent_line
     run_desc: Optional[str] = None
     run_out: List[str] = field(default_factory=list)
 
@@ -239,8 +239,8 @@ class ServerState:
         self.agents: Dict[int, Agent] = {}
         self._aid = 1
         self.lock = threading.Lock()
-        # optional SQLite state store (server/taramis_db.py) and the open
-        # listeners registry (server/taramis_listen.py)
+        # optional SQLite state store (server/taranis_db.py) and the open
+        # listeners registry (server/taranis_listen.py)
         self.db = db
         self.listeners: Dict[int, object] = {}
 

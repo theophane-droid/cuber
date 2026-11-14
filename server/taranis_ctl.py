@@ -26,8 +26,8 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from taramis_core import (_push_dir, _sendall, _THREAD_OUT, ServerState)
-from taramis_console import TaramisCLI
+from taranis_core import (_push_dir, _sendall, _THREAD_OUT, ServerState)
+from taranis_console import TaranisCLI
 
 
 class _ConnWriter:
@@ -140,7 +140,7 @@ def _ctl_fetch(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None
     w.terminator()
 
 
-def _ctl_complete(cli: TaramisCLI, w: _ConnWriter, arg: str) -> None:
+def _ctl_complete(cli: TaranisCLI, w: _ConnWriter, arg: str) -> None:
     """Control verb _comp: remote TAB completion.
 
     Request: `_comp <begidx> <endidx> <raw current console line>`.
@@ -185,7 +185,7 @@ def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
     print(f"[server] operator console connection from {addr[0]}:{addr[1]}")
     rdr = _SockBuf(sock)
     w = _ConnWriter(sock)
-    cli = TaramisCLI(st, interactive=False, writer=w)
+    cli = TaranisCLI(st, interactive=False, writer=w)
     try:
         while True:
             raw = rdr.readline()
@@ -240,4 +240,4 @@ def start_control_listener(st: ServerState, host: str, port: int) -> None:
 
     threading.Thread(target=accept_loop, daemon=True).start()
     print(f"[server] control socket on {host}:{port} "
-          f"(connect with: python3 server/taramis_client.py --port {port})")
+          f"(connect with: python3 server/taranis_client.py --port {port})")

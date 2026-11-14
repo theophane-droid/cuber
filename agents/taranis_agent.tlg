@@ -1,4 +1,4 @@
-# Taramis agent (.tlg)
+# Taranis agent (.tlg)
 #
 # Long-running bytecode host executed by `mbc`. It connects to the management
 # server, polls for bytecode jobs, imports each job as procedure 250 and runs
@@ -64,7 +64,7 @@ config.set("C2", "LNKP", "")      # link listen port ("" = chaining off)
 config.set("C2", "LNKH", "127.0.0.1")  # link listen host
 # Launch override - trailing command-line arguments retarget the C2 without
 # recompiling:   ./mbc agent.bc [host] [port]
-#   ./mbc agents/taramis_agent.bc 10.0.0.5 9002
+#   ./mbc agents/taranis_agent.bc 10.0.0.5 9002
 if args.count() >= 2:
     config.set("C2", "HOST", args.get(0))
     config.set("C2", "PORT", args.get(1))

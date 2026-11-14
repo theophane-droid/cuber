@@ -1,0 +1,11 @@
+- [x] Renommer Taramis en Taranis car on parle du Dieu du tonnerre gaulois
+- [x] Réorganiser le projet pour le rendre plus lisible, l'idée c'est que malgré sa complexité croissante il soit toujours simple à aborder (une limite de taille par fichier est imposée par tools/check_file_sizes.sh, branchée dans la batterie de tests)
+- [ ] Ajouter un requirements pour la partie python
+- [ ] Modifier également la vm introspection et la commande qui s'y rapporte pour être plus claire (plutôt que d'avoir sp, tomb, etc... on ne sait pas ce que c'est) + savoir quel est le nom du proc qui est enregistré où, on veut donc que les proc aient un nom et plus seulement un ID. Si ce n'est pas nécessaire on peut carrément virer la notion d'ID. Attention à ce que ça ne casse rien
+- [ ] Faire que tous les string stockées en mémoire que ce soient 
+    le nom des proc ou les string statiques traitées en bytecode soient chiffrées selon une clef
+    choisie au démarrage du beacon. De cette manière on peut pas les lire en mémoire
+- [ ] S'assurer que quand on fait string sur le process y'ai rien qui puissent être
+    flaggué et utilisé pour écrire une yara
+- [ ] Faire en sorte que le bytecode soit chiffré en mémoire selon une clef échangée 
+    avec le serveur en PFS de manière à ce qu'on puisse pas les lire en mémoire

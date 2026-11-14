@@ -1,4 +1,4 @@
-"""The Taramis operator console (cmd.Cmd).
+"""The Taranis operator console (cmd.Cmd).
 
 One instance per console: the local interactive loop, or one per
 control-socket connection (headless mode). Shares ServerState with the
@@ -21,26 +21,26 @@ try:
 except ImportError:  # pragma: no cover - Windows without readline builds
     readline = None  # type: ignore
 
-from taramis_core import REPO_ROOT, ServerState, Agent
-from taramis_core import (C, _compile_tlg_to_bc, _compile_template,
+from taranis_core import REPO_ROOT, ServerState, Agent
+from taranis_core import (C, _compile_tlg_to_bc, _compile_template,
                           _complete_module, _complete_path, _resolve_module,
                           _THREAD_OUT)
-from taramis_commands import OperatorCommandsMixin
+from taranis_commands import OperatorCommandsMixin
 
-class TaramisCLI(OperatorCommandsMixin, cmd.Cmd):
+class TaranisCLI(OperatorCommandsMixin, cmd.Cmd):
     """The operator console.
 
     Conveniences:
-    - readline line editing + persistent history (~/.taramis_history)
+    - readline line editing + persistent history (~/.taranis_history)
     - bare module names resolve against wrappers/ (runbc sysinfo)
     - `last` re-runs the previous dispatching command (empty line is a no-op)
     - unknown commands get a "did you mean" hint
     """
 
-    intro = ("Taramis operator console - type 'help' (or '?') for commands;\n"
+    intro = ("Taranis operator console - type 'help' (or '?') for commands;\n"
              "TAB completes, history persists, 'last' re-runs the last command.")
 
-    HISTORY_FILE = Path.home() / ".taramis_history"
+    HISTORY_FILE = Path.home() / ".taranis_history"
     # Commands that never count as "last dispatch" nor repeat on empty line.
     # Pure navigation/status commands never become the "last" dispatch.
     _NAV = {"exit", "quit", "eof", "last", "use", "back", "agents", "jobs",
@@ -90,10 +90,10 @@ class TaramisCLI(OperatorCommandsMixin, cmd.Cmd):
     @property
     def prompt(self) -> str:
         if self.cur_agent is None:
-            return f"{C.CYAN}taramis{C.RESET}> "
+            return f"{C.CYAN}taranis{C.RESET}> "
         a = self.st.get(self.cur_agent)
         plat = a.platform if a else "?"
-        return (f"{C.CYAN}taramis{C.RESET}"
+        return (f"{C.CYAN}taranis{C.RESET}"
                 f"({C.GREEN}{self.cur_agent}·{plat}{C.RESET})> ")
 
     def precmd(self, line: str) -> str:

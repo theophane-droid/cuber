@@ -12,7 +12,7 @@ block for the others.
 Each file here is a small, self-contained job module written in the TLG
 language (`tlg` source, compiled `.bc` bytecode). They run in two modes:
 
-- under the Taramis management server (as remote jobs), and
+- under the Taranis management server (as remote jobs), and
 - standalone on any machine via the `mbc` runner.
 
 Wrappers declare the policies they need themselves (via `config.set`), so
@@ -52,7 +52,7 @@ with the host program that runs them (see `docs/agent.md`).
 Standalone (compile + run + arguments in one command):
 
 ```sh
-BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/fs_list.tlg --run -- /etc
+BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py wrappers/fs_list.tlg --run -- /etc
 ```
 
 Note: arguments after `--` (or the input path) are passed to the bytecode as
@@ -61,9 +61,9 @@ runtime argv (`args.count()` / `args.get()` / `args.get_int()`).
 Under the management server (agent session started with `use <id>`):
 
 ```
-taramis(agent:1)> runbc wrappers/fs_list.bc /etc
-taramis(agent:1)> runbc wrappers/exec_capture.bc hostname
-taramis(agent:1)> runbc wrappers/file_peek.bc /etc/hostname 16
+taranis(agent:1)> runbc wrappers/fs_list.bc /etc
+taranis(agent:1)> runbc wrappers/exec_capture.bc hostname
+taranis(agent:1)> runbc wrappers/file_peek.bc /etc/hostname 16
 ```
 
 Job arguments after the module path are forwarded to the bytecode the same
@@ -78,7 +78,7 @@ way. Output printed by jobs is streamed back to the operator console.
 4. Compile into the job namespace:
 
    ```sh
-   python3 tools/taramis_lang.py wrappers/mywrapper.tlg \
+   python3 tools/taranis_lang.py wrappers/mywrapper.tlg \
        -o wrappers/mywrapper.bc --pid-base 3000 --helper-base 6000
    ```
 

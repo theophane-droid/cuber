@@ -33,21 +33,21 @@ compatibility with restricted hosts.
 TLG is a Python subset compiled to `.bc`. One command compiles *and runs*:
 
 ```sh
-python3 tools/taramis_lang.py wrappers/sysinfo.tlg --run
+python3 tools/taranis_lang.py wrappers/sysinfo.tlg --run
 ```
 
 Compile only (place `<name>.bc` next to the source):
 
 ```sh
-python3 tools/taramis_lang.py wrappers/fs_list.tlg
+python3 tools/taranis_lang.py wrappers/fs_list.tlg
 ```
 
 Arguments after the path (or after `--`) are passed to the program:
 
 ```sh
-BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/file_peek.tlg --run -- /etc/hostname 16
+BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py wrappers/file_peek.tlg --run -- /etc/hostname 16
 # equivalent low-level form:
-BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/file_peek.tlg -o /tmp/peek.bc
+BCVM_ALLOW_FS=1 python3 tools/taranis_lang.py wrappers/file_peek.tlg -o /tmp/peek.bc
 BCVM_ALLOW_FS=1 ./build/mbc /tmp/peek.bc /etc/hostname 16
 ```
 
@@ -64,7 +64,7 @@ main()
 Run it (the compiler auto-calls `main` if you did not):
 
 ```sh
-python3 tools/taramis_lang.py hello.tlg --run
+python3 tools/taranis_lang.py hello.tlg --run
 ```
 
 ## 4. Deploy a remotely-controlled runner (agent + server)
@@ -72,26 +72,26 @@ python3 tools/taramis_lang.py hello.tlg --run
 Terminal 1, the operator console:
 
 ```sh
-python3 server/taramis_server.py --port 9001
+python3 server/taranis_server.py --port 9001
 ```
 
 Terminal 2, an agent (edit `SERVER_HOST`/`SERVER_PORT` at the top of
-`agents/taramis_agent.tlg`, then compile it):
+`agents/taranis_agent.tlg`, then compile it):
 
 ```sh
-python3 tools/taramis_lang.py agents/taramis_agent.tlg -o agents/taramis_agent.bc --globals-base 128
-./build/mbc -n agents/taramis_agent.bc
+python3 tools/taranis_lang.py agents/taranis_agent.tlg -o agents/taranis_agent.bc --globals-base 128
+./build/mbc -n agents/taranis_agent.bc
 ```
 
 Back in the console:
 
 ```
-taramis> agents
+taranis> agents
 1: 127.0.0.1:54321  platform=linux  jobs=0
-taramis> use 1
-taramis(agent:1)> runbc wrappers/native_os_pid.bc
-taramis(agent:1)> runbc wrappers/fs_list.bc /etc
-taramis(agent:1)> download /etc/hostname ./hostname.txt
+taranis> use 1
+taranis(agent:1)> runbc wrappers/native_os_pid.bc
+taranis(agent:1)> runbc wrappers/fs_list.bc /etc
+taranis(agent:1)> download /etc/hostname ./hostname.txt
 ```
 
 The agent is a bytecode program: poll the server, import the next job as a
@@ -103,8 +103,8 @@ another machine)? Start it headless with a control socket and attach the
 operator client:
 
 ```sh
-python3 server/taramis_server.py --port 9001 --ctl 9000 --headless
-python3 server/taramis_client.py --port 9000   # anywhere that reaches it
+python3 server/taranis_server.py --port 9001 --ctl 9000 --headless
+python3 server/taranis_client.py --port 9000   # anywhere that reaches it
 ```
 
 ## 5. Run the test suites
@@ -113,7 +113,7 @@ python3 server/taramis_client.py --port 9000   # anywhere that reaches it
 bash tools/test_tlg_examples.sh
 BCVM_ALLOW_FFI=1 bash tools/test_nativeffi_pack.sh
 bash wrappers/build.sh
-python3 tools/test_taramis_e2e.py
+python3 tools/test_taranis_e2e.py
 ```
 
 ## Where to go next

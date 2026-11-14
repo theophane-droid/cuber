@@ -12,7 +12,7 @@ NAMES=(sysinfo fs_list file_peek file_write net_probe exec_capture native_os_pid
 
 say "compile wrappers -> <name>.bc"
 for n in "${NAMES[@]}"; do
-  python3 tools/taramis_lang.py "wrappers/$n.tlg" -o "wrappers/$n.bc" \
+  python3 tools/taranis_lang.py "wrappers/$n.tlg" -o "wrappers/$n.bc" \
       --pid-base 3000 --helper-base 6000
 done
 say "compile OK"

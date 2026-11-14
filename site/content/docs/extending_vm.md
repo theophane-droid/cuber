@@ -15,7 +15,7 @@ The hostcall registry is generated from a single X-macro list:
 2. Implement the handler as `static int host_my_call(struct VM*, int argc, struct Value* args)` in `src/host.c`.
 3. Wire it in the dispatch switch inside `host_call()`.
 4. If it maps to a TLG pseudo-module, add it to the `_MOD_HOSTCALLS`
-   table in `tools/taramis_lang.py`.
+   table in `tools/taranis_lang.py`.
 5. Document it in `docs/host_api.md`.
 
 ### Conventions
@@ -44,5 +44,5 @@ version and keep the loader strict.
 ## Extending the agent
 
 The management agent is pure bytecode, extending it never requires VM
-changes: edit `agents/taramis_agent.tlg`, recompile with
+changes: edit `agents/taranis_agent.tlg`, recompile with
 `--globals-base 128`, and swap the `.bc` (see `agent.md`).

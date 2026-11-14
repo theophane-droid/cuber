@@ -106,8 +106,8 @@ class Term:
 
 def build_frames(sc):
     first_prompt = sc["events"][0].get("prompt", "$ ")
-    title = ("mbc - taramis operator console"
-             if "taramis" in first_prompt else "bash - mbc bytecode vm")
+    title = ("mbc - taranis operator console"
+             if "taranis" in first_prompt else "bash - mbc bytecode vm")
     term = Term(title)
     frames = []
 

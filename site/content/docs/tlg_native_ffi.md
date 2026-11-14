@@ -6,7 +6,7 @@ title: "Native-FFI: calling system APIs from TLG"
 Goal: call Windows/Linux system APIs simply, from C signatures (Microsoft
 docs / man pages), **without modifying the VM**.
 
-Implementation: `tools/taramis_lang.py` runs a source-to-source **preprocessor**
+Implementation: `tools/taranis_lang.py` runs a source-to-source **preprocessor**
 before `ast.parse`. The core lives in `tools/tlglib/nativeffi.py` (a
 rule-driven design), and directives expand into ordinary TLG functions
 that use only:
