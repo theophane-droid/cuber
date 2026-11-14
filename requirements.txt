@@ -1,0 +1,8 @@
+# Python side of Taranis (server/, tools/, demos/): the server, the operator
+# client, the TLG compiler, the assembler, the debugger runtime and the test
+# battery all run on the Python standard library only - install nothing to
+# run the project.
+#
+# The one exception is demo tooling (not needed for any test or deployment):
+
+pillow>=10          # demos/render_gifs.py: render the demo GIFs
