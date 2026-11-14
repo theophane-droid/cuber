@@ -38,4 +38,11 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   BCVM_ALLOW_FFI=1 ./build/mbc examples/lang_v1_linux_getcwd.bc
 fi
 
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  echo "[run] hook getpid (FFI dispatch hook)"
+  BCVM_ALLOW_FFI=1 ./build/mbc examples/lang_v1_hook_getpid.bc
+  echo "[run] hook sleep self-encrypt (sleep obfuscation)"
+  BCVM_ALLOW_FFI=1 ./build/mbc examples/lang_v1_hook_sleep_encrypt.bc
+fi
+
 echo "[done]"

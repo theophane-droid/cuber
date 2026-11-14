@@ -84,6 +84,12 @@ struct CallFrame {
     int      base_sp;   /* sp at entry (after args removed) */
     const Bytecode* caller_bc;
     uint8_t  discard_ret; /* if set, RET does not push (status,result) */
+    uint8_t  hook_ret;    /* FFI dispatch-hook frame: RET pushes the result
+                             only (no status word), matching the hostcall
+                             push convention of ffi.call */
+    uint8_t  hook_slot;   /* hook table slot + 1 while this frame runs
+                             (0 = not a hook frame); used to drop the hook
+                             reentrancy depth on return */
 };
 
 /* ====== VM checkpoints ======

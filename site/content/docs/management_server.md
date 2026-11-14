@@ -106,7 +106,7 @@ reads APIs/config files, so EDR process-tree telemetry sees nothing.
 | `dns <name> [a\|srv] [server]` | raw UDP DNS query via FFI (A or SRV). The nameserver comes from the OS config unless given. |
 | `ad [what] [arg]` | Active Directory recon: `dc` (DsGetDcName), `users`/`groups`/`localgroups`/`shares`/`sessions` (NetApi32), `user <name>`. On Linux: the host's own join inventory (kerberos realm, KDCs, sssd, samba) from plain files. |
 | `ldap <base> [<filter>] [host=<h:port>] [bind=<dn>] [pass=<pw>]` | free LDAP search via raw libldap FFI. Anonymous when no bind is given. |
-| `vm [stat\|procs\|globals\|mem\|socks\|cfg\|ffi\|all]` | live introspection of the agent's own VM (`VM_INTROSPECT` hostcall, zero fork): stack/frame depth, loaded procs, non-nil globals, MEM handles, open sockets, the live config store, resolved FFI symbols. Default: `stat`. Debug a beacon that has been up for days, leak-check handles after an exercise. |
+| `vm [stat\|procs\|globals\|mem\|socks\|cfg\|ffi\|hooks\|all]` | live introspection of the agent's own VM (`VM_INTROSPECT` hostcall, zero fork): stack/frame depth, loaded procs, non-nil globals, MEM handles, open sockets, the live config store, resolved FFI symbols, and installed FFI dispatch hooks. Default: `stat`. Debug a beacon that has been up for days, leak-check handles after an exercise. |
 
 Typical purple exercise against a domain:
 
@@ -131,6 +131,24 @@ docker run -d --name mbc-ldap -p 3890:389 \
 `ldap dc=corp,dc=purple host=127.0.0.1:3890 bind=cn=admin,dc=corp,dc=purple pass=admin123`
 then lists the seeded tree. The e2e test suite detects this server and
 checks the builtin against it.
+
+## Userland hooking from the console (purple)
+
+The engine can redirect its own `ffi.call` targets to bytecode procs at
+runtime (`HOOK_INSTALL` hostcall) - the sleep-obfuscation and API-rewrite
+patterns, straight from jobs. Ship the hook logic as a payload:
+
+```
+runbc hook_sleep_encrypt.mbc1   # payload hooks Sleep, self-encrypts during waits
+vm hooks                        # confirm it is installed (symbol -> proc, depth)
+```
+
+Ready-made payloads live in `examples/lang_v1_hook_*.mbc1` (getpid rewrite,
+Sleep self-encryption, CreateRemoteThread deny-and-log). The hook only
+affects calls issued from the agent's own VM through the FFI layer - no
+LD_PRELOAD, no binary patching, nothing touched on disk. `vm hooks` lists
+what is live; the `__orig.<symbol>` alias lets the hook proc chain to the
+untouched native function whenever it wants.
 
 ## Autocomplete
 

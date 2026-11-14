@@ -1057,15 +1057,16 @@ On Linux the command reports the host's own domain-join configuration
 
     def complete_vm(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
         return [t for t in ("stat", "procs", "globals", "mem", "socks",
-                            "cfg", "ffi", "all") if t.startswith(text)]
+                            "cfg", "ffi", "hooks", "all") if t.startswith(text)]
 
     def do_vm(self, arg: str) -> None:
-        """vm [stat|procs|globals|mem|socks|cfg|ffi|all]
+        """vm [stat|procs|globals|mem|socks|cfg|ffi|hooks|all]
 
 Live introspection of the AGENT'S OWN VM (VM_INTROSPECT hostcall, zero
 fork): stack/frames depth, loaded procedures, non-nil globals, managed
 memory handles, open sockets, the live config store (C2 profile, policy
-flags), and resolved FFI symbols. Default section: stat.
+flags), resolved FFI symbols, and installed FFI dispatch hooks.
+Default section: stat.
 Debug a beacon that has been running for days straight from the console."""
         a = self._require_agent()
         if not a:

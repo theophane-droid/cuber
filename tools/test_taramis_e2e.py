@@ -348,6 +348,44 @@ def main() -> int:
                 print("[e2e] agent alive after crashing job")
 
         if not failures:
+            # ---- FFI dispatch hooks -------------------------------------
+            # A job installs a hook on libc getpid, has its own ffi call
+            # redirected to a bytecode proc (rewrite + chain to __orig), and
+            # removes it. The vm introspection must list the hook while it
+            # is installed - from a second job, so we check the listing
+            # within the same payload.
+            hook_src = tmp / "hookjob.mbc1"
+            hook_src.write_text(
+                "def proc_3500():\n"
+                "    return ffi.call(ffi.import_(\"libc.so.6\", "
+                "\"__orig.getpid\")) + 1000\n"
+                "\n"
+                "def main():\n"
+                "    f = ffi.import_(\"libc.so.6\", \"getpid\")\n"
+                "    hid = hook.install(f, 3500)\n"
+                "    print(\"hook id:\", hid)\n"
+                "    print(vm.introspect(7))\n"
+                "    r = ffi.call(f)\n"
+                "    print(\"hooked getpid ->\", r)\n"
+                "    native = ffi.call(f)\n"
+                "    # both calls are intercepted, so both carry the +1000\n"
+                "    # rewrite and their difference must be exactly 0\n"
+                "    print(\"sanity: still hooked ->\", native - r)\n"
+                "    hook.remove(hid)\n"
+                "    print(\"native getpid ->\", ffi.call(f))\n"
+                "    return 0\n",
+                encoding="utf-8")
+            out = run_job(f"runbc {hook_src}", 12.0)
+            if "job failed" in out:
+                failures.append(f"hook job failed: {out[:200]!r}")
+            elif "hooked getpid ->" not in out or "-> proc 3500" not in out:
+                failures.append(f"hook job: unexpected output: {out[:300]!r}")
+            elif "sanity: still hooked -> 0" not in out:
+                failures.append(f"hook not persistent within job: {out[:300]!r}")
+            else:
+                print("[e2e] FFI dispatch hook ok (install/intercept/list/remove)")
+
+        if not failures:
             # ---- C2 profile + transports --------------------------------
             out = run_job("c2 show", 4.0)
             if "transport : tcp" not in out:

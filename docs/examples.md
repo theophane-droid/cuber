@@ -64,6 +64,9 @@ python3 tools/taramis_lang.py examples/lang_v1_hello.mbc1 --run
 | `lang_v1_linux_getcwd_auto.mbc1` — in nativeffi pack | auto-mode FFI |
 | `lang_v1_windows_getcomputername.mbc1` | FFI with UTF-16 OUT buffer (Windows) |
 | `lang_v1_windows_toolhelp.mbc1` | Toolhelp32 process walk via FFI + MEM (Windows, 64-bit) |
+| `lang_v1_hook_getpid.mbc1` | FFI dispatch hook: intercept getpid, rewrite result, chain to `__orig` (Linux) |
+| `lang_v1_hook_sleep_encrypt.mbc1` | sleep obfuscation: hook Sleep/usleep, XOR-encrypt own payload in memory during the wait, restore on wake (Linux + Windows) |
+| `lang_v1_hook_createremotethread.mbc1` | redefine CreateRemoteThread from bytecode: deny-and-log, native path untouched (Windows) |
 
 The full test suite for this directory is `tools/test_mbc1_examples.sh`.
 

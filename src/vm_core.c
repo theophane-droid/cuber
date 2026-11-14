@@ -197,8 +197,16 @@ static int vm_ret_frame(struct VM* vm, Value retv){
         vm->print_hook_depth--;
     }
 
+    /* FFI dispatch-hook frames bookkeeping: drop the reentrancy depth so the
+       hook fires again on the next (non-nested) call. */
+    if (fr->hook_slot > 0 && vm->host) {
+        host_hook_depth_leave(vm->host, fr->hook_slot - 1);
+    }
+
     if (!fr->discard_ret) {
-        if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); return -1; }
+        if (!fr->hook_ret) {
+            if (!vm_push(vm, _bc_make_int(0))){ value_free(&retv); return -1; }
+        }
         if (!vm_push(vm, retv)){ value_free(&retv); return -1; }
     } else {
         /* Fire-and-forget call (used by PROC 2 print hook). */

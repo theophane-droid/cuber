@@ -160,6 +160,20 @@ typedef struct {
   void* addr;
 } FfiSymEnt;
 
+/* FFI dispatch hooks: when a hooked symbol is called via ffi.call, the
+   bytecode proc runs instead with the original arguments; the proc's return
+   value (int) becomes the ffi.call result. The original native function stays
+   reachable through a "<lib>!__orig.<sym>" symbol alias so the proc can chain
+   to it (sleep-obfuscation, argument rewrite, deny-and-log...). */
+#define BCVM_MAX_HOOKS 16
+typedef struct {
+  int in_use;
+  int depth;         /* reentrancy guard: >0 = proc running, bypass native */
+  int sidx;          /* hooked ffi symbol index */
+  int proc_id;       /* bytecode proc redirected to */
+  char* name;        /* display name of the hooked symbol */
+} HookEnt;
+
 struct Host {
   SocketEntry sockets[BCVM_MAX_SOCKETS];
   uint64_t rng_state;
@@ -173,6 +187,9 @@ struct Host {
   uint64_t ffi_last_err;
   FfiLibEnt ffi_libs[64];
   FfiSymEnt ffi_syms[256];
+
+  /* FFI dispatch hooks */
+  HookEnt hooks[BCVM_MAX_HOOKS];
 
   /* Runtime argv support (set by agent for runbc) */
   int rt_argc;
@@ -329,6 +346,138 @@ static int host_ffi_import(struct VM* vm, int argc, Value* args){
   return push_val(vm, _bc_make_int((int64_t)(sidx+1)));
 }
 
+/* === FFI dispatch hooks === */
+
+static struct ProcEnt* find_proc(struct VM* vm, uint16_t proc_id);
+
+/* Called from vm_ret_frame when a hook frame returns. Deliberately tolerant:
+   an ignored slot id (removed hook) must never break the frame return. */
+void host_hook_depth_leave(Host* h, int slot){
+  if (!h || slot < 0 || slot >= BCVM_MAX_HOOKS) return;
+  if (h->hooks[slot].depth > 0) h->hooks[slot].depth--;
+}
+
+static HookEnt* hook_find_by_sidx(Host* h, int sidx){
+  for (int i = 0; i < BCVM_MAX_HOOKS; i++){
+    if (h->hooks[i].in_use && h->hooks[i].sidx == sidx) return &h->hooks[i];
+  }
+  return NULL;
+}
+
+static int host_hook_install(struct VM* vm, int argc, Value* args){
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+  Host* h = vm->host;
+  if (!h) return -1;
+  int64_t sym_h = 0, proc_id = 0;
+  if (argc != 2 || expect_int(&args[0], &sym_h) != 0 || expect_int(&args[1], &proc_id) != 0)
+    return -1;
+  if (proc_id < 0 || proc_id > 65535) return -1;
+  int sidx = (int)sym_h - 1;
+  if (sidx < 0 || sidx >= 256 || !h->ffi_syms[sidx].in_use || !h->ffi_syms[sidx].addr) return -1;
+  if (!find_proc(vm, (uint16_t)proc_id)) return -1;
+  if (hook_find_by_sidx(h, sidx)) return -1; /* already hooked */
+
+  HookEnt* hk = NULL;
+  for (int i = 0; i < BCVM_MAX_HOOKS; i++){
+    if (!h->hooks[i].in_use){ hk = &h->hooks[i]; break; }
+  }
+  if (!hk) return -1; /* table full */
+
+  /* Register a __orig.<name> alias so the hook proc can call the real
+     function through plain ffi.call. ffi_resolve_sym finds table entries
+     before dlsym, so the alias resolves to the ORIGINAL address even while
+     the symbol is hooked. */
+  char orig_name[256];
+  int n = snprintf(orig_name, sizeof(orig_name), "__orig.%s", h->ffi_syms[sidx].name ? h->ffi_syms[sidx].name : "?");
+  orig_name[sizeof(orig_name)-1] = '\0';
+  (void)n;
+  int osidx = ffi_find_sym(h, h->ffi_syms[sidx].lib_idx, orig_name);
+  if (osidx < 0){
+    /* not yet aliased: create the table entry now (before hooking) */
+    FfiSymEnt* os = NULL;
+    for (int i = 0; i < 256; i++){
+      if (!h->ffi_syms[i].in_use){ os = &h->ffi_syms[i]; break; }
+    }
+    if (!os) return -1;
+    os->in_use = 1;
+    os->lib_idx = h->ffi_syms[sidx].lib_idx;
+    os->name = strdup(orig_name);
+    os->addr = h->ffi_syms[sidx].addr;
+    if (!os->name){ os->in_use = 0; return -1; }
+  }
+
+  hk->in_use = 1;
+  hk->depth = 0;
+  hk->sidx = sidx;
+  hk->proc_id = (int)proc_id;
+  hk->name = h->ffi_syms[sidx].name; /* borrowed display name (ffi table owns it) */
+  return push_val(vm, _bc_make_int((int64_t)((int)(hk - h->hooks) + 1)));
+}
+
+static int host_hook_remove(struct VM* vm, int argc, Value* args){
+  Host* h = vm->host;
+  if (!h) return -1;
+  if (argc != 1 || args[0].type != VAL_INT) return -1;
+  int64_t hid = 0;
+  if (expect_int(&args[0], &hid) != 0) return -1;
+  int slot = (int)hid - 1;
+  if (slot < 0 || slot >= BCVM_MAX_HOOKS) return push_val(vm, _bc_make_int(0));
+  HookEnt* hk = &h->hooks[slot];
+  if (!hk->in_use) return push_val(vm, _bc_make_int(0));
+  hk->in_use = 0;
+  hk->depth = 0;
+  hk->sidx = -1;
+  hk->proc_id = -1;
+  hk->name = NULL; /* borrowed, ffi table owns it */
+  return push_val(vm, _bc_make_int(1));
+}
+
+/* If this ffi.call target is hooked, redirect the call to the hook proc:
+   push copies of the call args, open a hook frame and jump to the proc.
+   The proc's return value is delivered by the frame-return path (one value,
+   hostcall convention). Fails soft: any precondition miss falls through to
+   the native call (depth guard, missing proc, arity mismatch, no frame). */
+static int hook_try_dispatch(struct VM* vm, Host* h, int sidx, int n, Value* ffi_args){
+  HookEnt* hk = hook_find_by_sidx(h, sidx);
+  if (!hk || hk->depth > 0) return 0;
+  struct ProcEnt* pe = find_proc(vm, (uint16_t)hk->proc_id);
+  if (!pe || pe->argc != n) return 0;
+  if (vm->fp >= BCVM_MAX_FRAMES) return 0;
+
+  /* need n stack slots below the cap */
+  if (n > 0 && vm->sp + n > BCVM_MAX_STACK) return 0;
+
+  int pushed = 0;
+  for (int i = 0; i < n; i++){
+    Value c;
+    if (!value_copy(&c, &ffi_args[i + 1])){
+      for (int j = 0; j < pushed; j++) value_free(&vm->stack[--vm->sp]);
+      return 0;
+    }
+    if (!vm_push(vm, c)){
+      value_free(&c);
+      for (int j = 0; j < pushed; j++) value_free(&vm->stack[--vm->sp]);
+      return 0;
+    }
+    pushed++;
+  }
+
+  struct CallFrame* fr = &vm->frames[vm->fp++];
+  fr->proc_id = (uint16_t)hk->proc_id;
+  fr->argc = (uint8_t)n;
+  fr->ret_off = (uint32_t)(vm->ip - vm->bc->code);
+  fr->base_sp = vm->sp - n;
+  fr->caller_bc = vm->bc;
+  fr->discard_ret = 0;
+  fr->hook_ret = 1;
+  fr->hook_slot = (uint8_t)(hk - h->hooks) + 1;
+
+  hk->depth++;
+  if (pe->bc) { vm->bc = pe->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+  vm->ip = vm->bc->code + pe->addr;
+  return 1;
+}
+
 static int host_ffi_call(struct VM* vm, int argc, Value* args){
   if (!vm->policy || !vm->policy->allow_ffi) return -1;
 #if UINTPTR_MAX != 0xFFFFFFFFFFFFFFFFull
@@ -342,6 +491,10 @@ static int host_ffi_call(struct VM* vm, int argc, Value* args){
   if(!h || sidx < 0 || sidx >= 256 || !h->ffi_syms[sidx].in_use || !h->ffi_syms[sidx].addr) return -1;
   int n = argc - 1;
   if(n > 10) return -1;
+  /* Dispatch hook: if this symbol is hooked, jump to the bytecode proc and
+     let its return value become the ffi.call result (1 value, hostcall
+     convention). Falls through to the native call on any precondition. */
+  if (hook_try_dispatch(vm, h, sidx, n, args) != 0) return 0;
   uint64_t argv[10] = {0};
   for(int i=0;i<n;i++){
     Value* v = &args[i+1];
@@ -389,6 +542,15 @@ static int host_ffi_close_lib(struct VM* vm, int argc, Value* args){
   if(!h) return -1;
   int idx = ffi_find_lib(h, lib);
   if(idx < 0) return push_val(vm, _bc_make_int(0));
+  /* drop dispatch hooks that target symbols of this library first: their
+     display names are borrowed from the ffi symbol table */
+  for (int i = 0; i < BCVM_MAX_HOOKS; i++){
+    if (h->hooks[i].in_use &&
+        h->ffi_syms[h->hooks[i].sidx].lib_idx == (uint8_t)idx){
+      h->hooks[i].in_use = 0; h->hooks[i].depth = 0; h->hooks[i].sidx = -1;
+      h->hooks[i].proc_id = -1; h->hooks[i].name = NULL;
+    }
+  }
   /* invalidate symbols */
   for(int i=0;i<256;i++){
     if(h->ffi_syms[i].in_use && h->ffi_syms[i].lib_idx == (uint8_t)idx){
@@ -1336,6 +1498,7 @@ void host_destroy(Host *h) {
       memset(&h->ffi_libs[i], 0, sizeof(h->ffi_libs[i]));
     }
   }
+  memset(h->hooks, 0, sizeof(h->hooks)); /* names borrowed from ffi table */
 
   /* managed memory cleanup */
   for (int i = 0; i < BCVM_MAX_MEM_HANDLES; i++) {
@@ -3434,11 +3597,13 @@ static int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
     for (int i = 0; i < 256; i++) if (h->ffi_syms[i].in_use) fsyms++;
     int cfgn = 0;
     for (struct CfgEnt* e = vm->cfg_head; e; e = e->next) cfgn++;
+    int hkn = 0;
+    for (int i = 0; i < BCVM_MAX_HOOKS; i++) if (h->hooks[i].in_use) hkn++;
     ib_line(&b, "sp=%d fp=%d procs=%d/%d tomb=%d", vm->sp, vm->fp, pu,
             BCVM_MAX_PROCS, pt);
     ib_line(&b, " mem=%d bytes=%zu scope=%d", mu, mb, h->mem_scope);
-    ib_line(&b, " socks=%d/%d ffisyms=%d/%d cfg=%d err=%d\n", (int)ib_count_socks(h),
-            BCVM_MAX_SOCKETS, fsyms, 256, cfgn, vm->last_error);
+    ib_line(&b, " socks=%d/%d ffisyms=%d/%d hooks=%d cfg=%d err=%d\n", (int)ib_count_socks(h),
+            BCVM_MAX_SOCKETS, fsyms, 256, hkn, cfgn, vm->last_error);
     ib_finish(vm, &b);
     return 0;
   }
@@ -3523,6 +3688,21 @@ static int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
       const char* lib = (s->lib_idx < 64 && h->ffi_libs[s->lib_idx].in_use)
                             ? h->ffi_libs[s->lib_idx].name : "?";
       ib_line(&b, "ffi %d %s:%s\n", i, lib, s->name ? s->name : "?");
+    }
+    ib_finish(vm, &b);
+    return 0;
+  }
+  if (what == 7) { /* installed FFI dispatch hooks */
+    for (int i = 0; i < BCVM_MAX_HOOKS; i++) {
+      HookEnt* k = &h->hooks[i];
+      if (!k->in_use) continue;
+      const char* lib = (k->sidx >= 0 && k->sidx < 256 &&
+                         h->ffi_syms[k->sidx].in_use &&
+                         h->ffi_syms[k->sidx].lib_idx < 64 &&
+                         h->ffi_libs[h->ffi_syms[k->sidx].lib_idx].in_use)
+                            ? h->ffi_libs[h->ffi_syms[k->sidx].lib_idx].name : "?";
+      ib_line(&b, "hook %d %s:%s -> proc %u depth=%d\n", i + 1, lib,
+              k->name ? k->name : "?", (unsigned)k->proc_id, k->depth);
     }
     ib_finish(vm, &b);
     return 0;
@@ -3891,6 +4071,12 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     break;
   case HOST_FFI_IMPORT:
     rc = host_ffi_import(vm, argc, args);
+    break;
+  case HOST_HOOK_INSTALL:
+    rc = host_hook_install(vm, argc, args);
+    break;
+  case HOST_HOOK_REMOVE:
+    rc = host_hook_remove(vm, argc, args);
     break;
   case HOST_FFI_CALL:
     rc = host_ffi_call(vm, argc, args);

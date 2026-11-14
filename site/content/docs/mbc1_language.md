@@ -242,8 +242,40 @@ Passing `id` is optional; `0` means "top of checkpoint stack".
   (detailed table in the host API doc, `VM_INTROSPECT (143)`)
 
 `what`: `0` stat line, `1` procs, `2` MEM handles, `3` sockets, `4` config
-store, `5` non-nil globals, `6` resolved FFI symbols. Other values return
-`nil`. Used by the `vm` builtin - handy to leak-check a long-running beacon.
+store, `5` non-nil globals, `6` resolved FFI symbols, `7` installed dispatch
+hooks. Other values return `nil`. Used by the `vm` builtin - handy to
+leak-check a long-running beacon.
+
+### `hook.*` — FFI dispatch hooks (policy: allow_ffi)
+
+Redirect any `ffi.call` to a resolved symbol into a bytecode proc at
+runtime. The proc receives the original arguments and its integer return
+value becomes the `ffi.call` result:
+
+```python
+def proc_3100():
+    # runs instead of the native getpid(); chain to the real one via
+    # its __orig.getpid alias
+    real = ffi.call(ffi.import_("libc.so.6", "__orig.getpid"))
+    return real + 1000
+
+def main():
+    f = ffi.import_("libc.so.6", "getpid")
+    hid = hook.install(f, 3100)     # -> hook id (nil on error)
+    r = ffi.call(f)                 # -> proc_3100
+    hook.remove(hid)                # native path restored
+```
+
+- `hook.install(ffi_handle, proc_id)` -> hook id (`int`) or `nil`
+- `hook.remove(hook_id)` -> `1` if a hook was removed, else `0`
+- arity mismatch or missing proc falls through to the native call (soft-fail)
+- reentrancy safe: `ffi.call` on the hooked symbol from inside the hook proc
+  reaches the native original directly
+
+Typical purple uses (see `examples/lang_v1_hook_*.mbc1`): hook `Sleep` and
+self-encrypt memory during the wait (sleep obfuscation), rewrite
+`CreateRemoteThread`, or instrument any API without touching process or
+program on disk.
 
 Example: `examples/lang_v1_ckpt_rollback.mbc1`.
 

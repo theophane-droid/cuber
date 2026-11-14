@@ -170,6 +170,8 @@
     X(HOST_VM_CKPT_COMMIT, 141) \
     X(HOST_VM_CKPT_ROLLBACK, 142) \
     /* VM introspection (dynamic audit view of the live VM) */ \
-    X(HOST_VM_INTROSPECT, 143)
+    X(HOST_VM_INTROSPECT, 143) \
+    X(HOST_HOOK_INSTALL, 144) \
+    X(HOST_HOOK_REMOVE, 145)
 
 #endif /* BCVM_REF_H */

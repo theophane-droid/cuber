@@ -1,0 +1,34 @@
+# FFI dispatch hook demo (Linux): intercept the VM's own dynamically-resolved
+# getpid() call and rewrite its result from bytecode - no LD_PRELOAD, no
+# binary patching, no system command. The hook only affects calls issued from
+# THIS process through ffi.call, which is exactly what purple-team scenarios
+# need (self-modifying payload behavior, logging or denying dangerous APIs).
+# Requires: FFI enabled (BCVM_ALLOW_FFI=1 or config policy).
+
+def proc_3100():
+    # Runs INSTEAD of the native getpid() while the hook is installed.
+    print("hook: getpid() intercepted")
+    f_orig = ffi.import_("libc.so.6", "__orig.getpid")
+    real = ffi.call(f_orig)
+    print("hook: original getpid returned", real)
+    return real + 1000
+
+def main():
+    if sys.os_name() != "linux":
+        print("linux-only (win twin: hook Sleep in kernel32)")
+        return 0
+
+    f = ffi.import_("libc.so.6", "getpid")
+    hid = hook.install(f, 3100)
+    print("hook installed, id =", hid)
+    print("hook table (vm.introspect(7)):")
+    print(vm.introspect(7))
+
+    r1 = ffi.call(f)   # intercepted -> proc_3100 -> original + 1000
+    print("hooked getpid ->", r1)
+
+    rc = hook.remove(hid)
+    print("hook.remove ->", rc)
+    r2 = ffi.call(f)   # native again
+    print("native getpid ->", r2)
+    return 0

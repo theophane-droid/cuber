@@ -22,4 +22,8 @@ void  host_destroy(Host* h);
 
 int host_call(Host* h, struct VM* vm, uint16_t id, uint8_t argc);
 
+/* Internal (vm_core.c frame-return path): drop the reentrancy depth of a
+   dispatch hook once its frame returned. */
+void host_hook_depth_leave(Host* h, int slot);
+
 #endif

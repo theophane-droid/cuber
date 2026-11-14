@@ -188,6 +188,12 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "ckpt_commit": ("VM_CKPT_COMMIT", (0, 1)),
         "ckpt_rollback": ("VM_CKPT_ROLLBACK", (0, 1)),
     },
+    "hook": {
+        # install(ffi_symbol_handle, proc_id) -> hook_id (int) or nil
+        "install": ("HOOK_INSTALL", (2,)),
+        # remove(hook_id) -> 1 if a hook was removed, else 0
+        "remove": ("HOOK_REMOVE", (1,)),
+    },
 }
 
 

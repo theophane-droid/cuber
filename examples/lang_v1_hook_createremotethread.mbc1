@@ -1,0 +1,34 @@
+# Windows FFI dispatch hook demo: redefine CreateRemoteThread from bytecode.
+# While the hook is installed, any ffi.call to CreateRemoteThread from this
+# payload lands in proc_3103 instead: the call is logged and denied (returns 0)
+# without ever touching the real API - a purple-team friendly way to test how
+# tooling and operators behave when injection primitives silently fail.
+# Run under Wine or Windows. Requires: FFI enabled (BCVM_ALLOW_FFI=1).
+
+def proc_3103(h_process, attr, stack, start_addr, param, flags, thread_id):
+    print("hook: CreateRemoteThread DENIED by bytecode")
+    print("hook:   target process handle:", h_process)
+    print("hook:   start address        :", start_addr)
+    print("hook:   parameter            :", param)
+    return 0
+    # ^ returning 0 mimics a failed injection. To *chain* to the real API
+    # instead of denying, call it through the alias:
+    #   ffi.call(ffi.import_("kernel32.dll", "__orig.CreateRemoteThread"),
+    #             h_process, attr, stack, start_addr, param, flags, thread_id)
+
+def main():
+    if sys.os_name() != "windows":
+        print("windows-only (linux twin: hook_getpid)")
+        return 0
+
+    f = ffi.import_("kernel32.dll", "CreateRemoteThread")
+    hid = hook.install(f, 3103)
+    print("hook installed, id =", hid)
+
+    # Simulate a beacon injecting into a foreign process (handle 1234).
+    r = ffi.call(f, 1234, 0, 0, 4711, 0, 0, 0)
+    print("CreateRemoteThread ->", r, "(denied)")
+
+    hook.remove(hid)
+    print("hook removed; native path restored")
+    return 0

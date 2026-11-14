@@ -1,0 +1,55 @@
+# Sleep-obfuscation demo (the classic Ekko-style pattern, done from
+# bytecode): hook the VM's own Sleep call so that a "payload" buffer kept in
+# managed memory is XOR-encrypted in place for the whole duration of the
+# sleep, then restored on wake. A memory scanner sweeping the process during
+# the sleep window sees only ciphertext; anything reading it before or after
+# sees plaintext. The original function still runs - the hook chains to it
+# via the __orig.<symbol> alias.
+# Platform: Linux usleep(libc) / Windows Sleep(kernel32) - auto-detected.
+# Requires: FFI enabled (BCVM_ALLOW_FFI=1 or config policy).
+
+def proc_3102(ms):
+    # Runs instead of the native sleep call. The managed-memory payload
+    # buffer lives in a global (SECRET_H); XOR is symmetric, so encrypting
+    # and restoring share one key.
+    b = mem.to_bytes(SECRET_H)
+    e = bytes.xor(b, KEY)
+    mem.write(SECRET_H, 0, e)              # encrypt in place, in memory
+    print("hook: sleep(", ms, ") entered; payload in memory is now ciphertext")
+    print("hook:   scanner view: ", bytes.to_hex(mem.to_bytes(SECRET_H)))
+
+    r = ffi.call(ffi.import_(H_LIB, "__orig." + H_SYM), ms)   # real sleep
+
+    b2 = mem.to_bytes(SECRET_H)
+    mem.write(SECRET_H, 0, bytes.xor(b2, KEY))               # restore plaintext
+    print("hook: wake; payload restored:   ", bytes.to_hex(mem.to_bytes(SECRET_H)))
+    return r
+
+def main():
+    # 27-byte payload + 27-byte XOR key (bytes.len keeps the pair in sync)
+    payload = bytes.from_hex("7061796c6f61643a206c61756e636820707572706c652032303234")
+    KEY = bytes.from_hex("e8bab0cac5e2e82743ada3dae81ae05493e82c076a69ff141b2152")
+
+    if sys.os_name() == "windows":
+        H_LIB = "kernel32.dll"
+        H_SYM = "Sleep"
+    else:
+        H_LIB = "libc.so.6"
+        H_SYM = "usleep"
+
+    # pin the payload so it survives for the whole run (managed memory)
+    SECRET_H = mem.pin_persist(payload)
+
+    f = ffi.import_(H_LIB, H_SYM)
+    hid = hook.install(f, 3102)
+    print("payload before sleep:      ", bytes.to_hex(mem.to_bytes(SECRET_H)))
+
+    if sys.os_name() == "windows":
+        r = ffi.call(f, 300)     # 300 ms
+    else:
+        r = ffi.call(f, 400000)  # 0.4 s (usec)
+
+    print("sleep returned", r)
+    print("payload after sleep:      ", bytes.to_hex(mem.to_bytes(SECRET_H)))
+    hook.remove(hid)
+    return 0

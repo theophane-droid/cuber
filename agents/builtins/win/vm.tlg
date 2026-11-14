@@ -8,6 +8,7 @@
 #   socks    open socket handles
 #   cfg      the live configuration store (C2 profile, policies...)
 #   ffi      resolved FFI symbols (lib:symbol)
+#   hooks    installed FFI dispatch hooks (symbol -> proc, depth)
 #   all      every section in one dump
 # Purple use: debug a live beacon from the operator console - check for
 # leaked handles after an exercise, inspect what a stranded job left in
@@ -32,6 +33,7 @@ def main():
         _vm_one("cfg", 4)
         _vm_one("globals", 5)
         _vm_one("ffi", 6)
+        _vm_one("hooks", 7)
         return 0
     if WHAT == "stat":
         print(vm.introspect(0))
@@ -54,7 +56,10 @@ def main():
     if WHAT == "ffi":
         print(vm.introspect(6))
         return 0
-    print("vm: unknown section '" + WHAT + "' (stat|procs|globals|mem|socks|cfg|ffi|all)")
+    if WHAT == "hooks":
+        print(vm.introspect(7))
+        return 0
+    print("vm: unknown section '" + WHAT + "' (stat|procs|globals|mem|socks|cfg|ffi|hooks|all)")
     return 0
 
 

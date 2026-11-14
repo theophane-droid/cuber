@@ -303,6 +303,45 @@ Returns:
 - `1` if the library was found and closed
 - `0` otherwise
 
+## FFI dispatch hooks
+
+### HOOK_INSTALL (144)
+
+`(ffi_symbol_handle: int, proc_id: int) -> hook_id: int` (or nil on error)
+
+Redirects all `ffi.call`s to that symbol from this VM into a bytecode proc,
+at runtime, from any payload - no LD_PRELOAD, no binary patching. The hook
+proc receives the original call arguments and its integer return value
+becomes the `ffi.call` result, so the payload can rewrite results, deny,
+log, or chain to the real function.
+
+The original native symbol stays reachable through a `__orig.<name>`
+alias registered in the same library (resolved through the normal
+ffi.import path). Calling it from the hook proc chains to the untouched
+native function - the classic patterns:
+
+- hook `Sleep`/`usleep` \(>\) proc encrypts own memory, chains to the
+  original, restores on wake (sleep obfuscation, Ekko-style)
+- hook `CreateRemoteThread` \(>\) proc logs and returns 0 (deny-and-log)
+- hook anything \(>\) rewrite arguments or results, pure bytecode
+
+Rules:
+- a symbol can hold only one hook; installing twice fails (nil)
+- the proc id must exist at install time; its arity must match the number of
+  `ffi.call` arguments, otherwise the call falls through to the native
+  function (soft-fail, never a VM error)
+- reentrancy is guarded: a ffi.call to the hooked symbol issued from inside
+  the hook proc itself goes straight to the native original
+- hooks installed on a library are dropped when that library is closed
+
+### HOOK_REMOVE (145)
+
+`(hook_id: int) -> 1|0`
+
+Removes a dispatch hook. Returns 1 if a hook was removed, else 0. The
+`__orig.<name>` alias stays (it still points at the real function and is
+harmless).
+
 ## VM introspection
 
 ### VM_INTROSPECT (143)
@@ -316,13 +355,14 @@ Used by the `vm` builtin and the `vm` console command.
 
 | `what` | Category    | Report contents |
 |--------|-------------|-----------------|
-| `0`    | stat        | one line: `sp=.. fp=.. procs=used/max tomb=.. mem=handles bytes=.. scope=.. socks=used/max ffisyms=used/max cfg=n err=code` |
+| `0`    | stat        | one line: `sp=.. fp=.. procs=used/max tomb=.. mem=handles bytes=.. scope=.. socks=used/max ffisyms=used/max hooks=n cfg=n err=code` |
 | `1`    | procs       | one line per proc: `proc <id> argc=<n> addr=<code offset> mod`/`own` |
 | `2`    | memory      | one line per MEM handle: `mem <id> len=<n> scope=<n>` (+ ` persistent`) |
 | `3`    | sockets     | one line per open socket: `sock <id> <fd>` |
 | `4`    | config      | one line per config key: `<fourcc>.<cat>.<fourcc>.<key>` + type / len / int value |
 | `5`    | globals     | one line per non-nil global: `global <slot> <type> preview` (24-char preview) |
 | `6`    | ffi         | one line per resolved symbol: `<lib>:<symbol>` |
+| `7`    | hooks       | one line per installed dispatch hook: `hook <id> <lib>:<sym> -> proc <id> depth=<n>` |
 
 Any other value returns `nil`. An empty category reports an empty string.
 Purple-team use: check a beacon that has been up for days for leaked handles

@@ -116,6 +116,18 @@ plain hostcalls (`CWD`, `CHDIR`, `DIR_LIST`, `FILE_WRITE`, `FILE_READ`,
 means adding one `.tlg` file per platform and one CLI method in
 `server/taramis_server.py`; nothing changes in the agent or the engine.
 
+## Runtime userland hooks
+
+Any job can redirect the agent's own `ffi.call` targets to a bytecode proc
+at runtime (`hook.install(handle, proc_id)`), rewire arguments or results,
+chain to the real function via its `__orig.<name>` alias, and remove the
+hook later (`hook.remove`). Classic uses: Sleep self-encryption during the
+wait (sleep obfuscation), deny-and-log `CreateRemoteThread`, or silent
+instrumentation of any API the payload calls - no LD_PRELOAD and nothing
+modified on disk. The console's `vm hooks` lists what is
+installed on a live beacon. See `docs/host_api.md` (HOOK_INSTALL) and
+`examples/lang_v1_hook_*.mbc1`.
+
 ## Download framing
 
 File contents are transferred over the OUT channel with a sentinel prefix:
