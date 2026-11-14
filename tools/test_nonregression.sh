@@ -75,6 +75,13 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   ./build_rel/mbc examples/nativeffi_pack/pointers_demo.bc >/dev/null
 fi
 
+# Memory-seal audit: sealed pool strings and the bytecode itself must not
+# appear in plaintext in an idle beacon's memory image.
+say "run memory seal audit (Release)"
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  python3 tools/check_mem_seal.py
+fi
+
 # Server feature battery (needs a working python3 and the sqlite3 module):
 # dynamic listeners, state db persistence/restore, client bake, completion.
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]] \

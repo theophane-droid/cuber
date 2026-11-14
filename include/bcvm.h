@@ -40,6 +40,8 @@ typedef struct BcString {
    rotating scratch ring; plaintext only exists while a value is in use. */
 void _bc_strings_init_key(void); /* seed the per-run key (idempotent) */
 void _bc_str_seal(BcString* s); /* encrypt data[] at rest */
+void _bc_strings_ring_wipe(void); /* zero the decrypt scratch ring (idle) */
+void _bc_wipe_free(void* p, size_t n); /* overwrite then free (anti-dump) */
 
 typedef struct BcBytes {
     size_t len;
@@ -81,11 +83,18 @@ typedef struct Bytecode {
     uint16_t n_proc_names;
     uint16_t *pn_proc;
     uint16_t *pn_str;
+    uint8_t code_sealed; /* 1 => code section is XOR-sealed with the per-run key */
 } Bytecode;
 
 /* Look up the string-pool index of a proc's name in a module's name map.
    Returns 1 and stores the index in *out_str when found, 0 otherwise. */
 int bc_proc_name_idx(const Bytecode* bc, uint16_t proc_id, uint16_t* out_str);
+
+/* Same at-rest policy for module code: sealed whenever the module is not
+   the one currently executing (imported jobs, suspended callers, beacon
+   idle). Sealing is symmetric XOR, so unseal restores the exact image. */
+void _bc_code_seal(Bytecode* bc);
+void _bc_code_unseal(Bytecode* bc);
 
 typedef enum BcErr {
     BCERR_OK = 0,

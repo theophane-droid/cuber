@@ -102,6 +102,7 @@ int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_b
         set_error(vm, BCERR_PROC_TABLE_FULL);
         return -1;
     }
+    _bc_code_seal(mod); /* at rest until the first CALLP enters it */
     return 0;
 }
 
@@ -125,6 +126,20 @@ int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id){
     return removed;
 }
 
+
+/* Switch the executing module. The outgoing module is re-sealed (it is at
+   rest while another module runs), the incoming one unsealed. Never changes
+   code_end bookkeeping semantics. target == current module => no-op. */
+void vm_set_module(struct VM* vm, const Bytecode* target){
+    if (!vm || !target) return;
+    if (vm->bc != target){
+        if (vm->bc) _bc_code_seal((Bytecode*)vm->bc);
+        _bc_code_unseal((Bytecode*)target);
+        vm->bc = target;
+    }
+    vm->code_end = vm->bc->code + vm->bc->code_size;
+}
+
 static int unwind_proc(struct VM* vm, int code){
     if (!vm || vm->fp <= 0) return -1;
     struct CallFrame* fr = &vm->frames[vm->fp-1];
@@ -135,7 +150,7 @@ static int unwind_proc(struct VM* vm, int code){
     }
     vm->sp = fr->base_sp;
     vm->fp--;
-        if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+        if (fr->caller_bc) vm_set_module(vm, fr->caller_bc);
 
     /* Print hook recursion guard: PROC 2 is invoked as discard_ret. */
     if (fr->proc_id == 2 && fr->discard_ret && vm->print_hook_depth > 0) {
@@ -193,7 +208,7 @@ static int vm_ret_frame(struct VM* vm, Value retv){
     }
     vm->sp = fr->base_sp;
     vm->fp--;
-    if (fr->caller_bc) { vm->bc = fr->caller_bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+    if (fr->caller_bc) vm_set_module(vm, fr->caller_bc);
 
     if (fr->ret_off > vm->bc->code_size){ value_free(&retv); return -1; }
     vm->ip = vm->bc->code + fr->ret_off;
@@ -606,7 +621,7 @@ case OP_CALLP: {
     fr->ret_off = (uint32_t)(vm->ip - vm->bc->code);
         fr->caller_bc = vm->bc; /* resume after CALLP operands */
     fr->discard_ret = 0;
-    if (pe->bc) { vm->bc = pe->bc; vm->code_end = vm->bc->code + vm->bc->code_size; }
+    if (pe->bc) vm_set_module(vm, pe->bc);
         vm->ip = vm->bc->code + pe->addr;
 } break;
 

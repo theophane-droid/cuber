@@ -46,15 +46,31 @@ Each string carries a refcount for the pool itself: pushes from `PUSHS`
 increment it, and module unload (`bc_free`) releases it. Strings referenced
 by globals/stack stay valid after module unload.
 
-### At-rest string sealing
+### At-rest sealing (strings and code)
 
-Pool strings (so also proc names) never rest as plaintext in process
-memory: the loader XOR-seals them with a key rolled once per run
-(`_bc_str_seal`). Reads go through `_bc_str_cstr`, which decrypts on the
-fly into a small rotating scratch ring wiped on reuse, so a memory dump of
-an idle beacon shows no static strings. Runtime-composed strings
-(hashes, concatenation results) are short-lived heap values and stay
-plaintext while in use.
+Pool strings (so also proc names) and module code sections never rest as
+plaintext in process memory:
+
+- The loader XOR-seals pool strings with a key rolled once per run
+  (`_bc_str_seal`). Reads go through `_bc_str_cstr`, which decrypts on the
+  fly into a small rotating scratch ring, wiped on reuse and at every
+  beacon quiescent point (`SLEEP_MS`): a memory dump of an idle beacon
+  shows no static strings.
+- Module code carries the same policy (`_bc_code_seal`): a module is
+  unsealed only while it is the one executing. Imported jobs rest sealed
+  until their first `CALLP`, a caller module is resealed while a callee
+  runs, and the running module is sealed across `SLEEP_MS` between two
+  polls. Sealing is a symmetric XOR keystream keyed on the byte offset,
+  so unsealing restores the exact image.
+- Buffers that transiently held plaintext (loader staging, print render,
+  freed strings/bytes) are wiped before being released (`_bc_wipe_free`),
+  so nothing readable lingers in freed heap chunks.
+
+Runtime-composed strings (concatenation results, hostcall outputs) are
+short-lived heap values and stay plaintext only while in use.
+`tools/check_mem_seal.py` (in the test battery) dumps a live idle
+interpreter and asserts that both the string pool and the code section are
+unreadable in the memory image.
 
 ## Instruction set
 

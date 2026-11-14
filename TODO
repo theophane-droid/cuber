@@ -5,8 +5,8 @@
 - [x] Faire que tous les string stockées en mémoire que ce soient 
     le nom des proc ou les string statiques traitées en bytecode soient chiffrées selon une clef
     choisie au démarrage du beacon. De cette manière on peut pas les lire en mémoire
-- [ ] S'assurer que quand on fait string sur le process y'ai rien qui puissent être
+- [x] S'assurer que quand on fait string sur le process y'ai rien qui puissent être
     flaggué et utilisé pour écrire une yara
-- [ ] Faire en sorte que le bytecode soit chiffré en mémoire selon une clef échangée 
-    avec le serveur en PFS de manière à ce qu'on puisse pas les lire en mémoire
+- [x] Faire en sorte que le bytecode soit chiffré en mémoire de la même manière que pour les string
+- [ ] Fais une passe avec les repos de yara open source notamment ceux de elastic pour voir ce qui pourrait sonner dans les binaires puis corrige
 - [ ] Change le nom du projet mbc en cuber ainsi que le nom du langage taramis en .cube fais tous les changements nécessaires dans le code
