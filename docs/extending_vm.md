@@ -9,10 +9,10 @@ The hostcall registry is generated from a single X-macro list:
 1. Add the entry in `include/bcvm_ref.h` (`BCVM_HOSTCALL_LIST`): `X(HOST_MY_CALL, <id>)`.
    - Python tools pick it up automatically via `tools/refparse.py`
      (assembler names, TLG `host(...)` names, disassembler).
-2. Implement the handler as `static int host_my_call(struct VM*, int argc, struct Value* args)` in `src/host.c`.
+2. Implement the handler as `int host_my_call(struct VM*, int argc, struct Value* args)` in the `src/host_*.c` file matching its domain (mem/net/fs/proc/text/ffi/introspection; declare it in `src/host_internal.h`).
 3. Wire it in the dispatch switch inside `host_call()`.
 4. If it maps to a TLG pseudo-module, add it to the `_MOD_HOSTCALLS`
-   table in `tools/taramis_lang.py`.
+   table in `tools/tlglib/tlg_common.py`.
 5. Document it in `docs/host_api.md`.
 
 ### Conventions

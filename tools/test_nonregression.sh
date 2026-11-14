@@ -5,6 +5,9 @@ cd "$ROOT"
 
 say(){ echo "[nr] $*"; }
 
+say "file size policy (max 900 lines per code file)"
+bash tools/check_file_sizes.sh
+
 say "compile tlg examples"
 for f in examples/*.tlg; do
   python3 tools/taramis_lang.py "$f" -o "${f%.tlg}.bc" >/dev/null

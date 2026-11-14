@@ -85,6 +85,13 @@ set(BCVM_SOURCES
   src/value.c
   src/bytecode.c
   src/host.c
+  src/host_ffi.c
+  src/host_fs.c
+  src/host_introspect.c
+  src/host_mem.c
+  src/host_net.c
+  src/host_proc.c
+  src/host_text.c
   src/policy.c
   src/util.c
   src/vm_cfg.c

@@ -2,7 +2,13 @@
 
 The management server (`server/taramis_server.py`) is the operator console:
 it accepts connections from any number of agents and provides an interactive
-CLI to run bytecode on them.
+CLI to run bytecode on them. Internally it is split by domain (all under
+`server/`): `taramis_core.py` (agent protocol + shared state),
+`taramis_console.py` (the console commands), `taramis_ctl.py` (the control
+socket for remote clients), `taramis_beacon.py` (HTTP(S) beacon listeners);
+`taramis_server.py` wires them together and stays the entry point. The same
+900-line file-size cap as the rest of the codebase applies (see
+`docs/architecture.md`).
 
 ## Start
 

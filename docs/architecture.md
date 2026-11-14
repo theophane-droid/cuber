@@ -13,9 +13,17 @@ survive hostile bytecode.**
   reference-safe (see "Module isolation" below).
 - **Values** (`value.c`, `bcvm.h`): tagged `Value`
   (NIL/BOOL/INT/FLOAT/STRING/BYTES) with refcounted strings and byte buffers.
-- **Host layer** (`host.c`): the syscall-like hostcall surface (print, strings,
-  files, processes, networking, HTTP/WebSocket, runtime argv, dynamic FFI)
-  plus the BYTES/MEM managed memory layer.
+- **Host layer** (`src/host*.c`, by domain): the syscall-like hostcall surface
+  (print, strings, files, processes, networking, HTTP/WebSocket, runtime argv,
+  dynamic FFI). Split for auditability:
+  - `host.c`: shared plumbing (argument push/pop, policy checks, socket
+    tables, process-stream table, host lifecycle) and the `host_call`
+    dispatcher
+  - `host_ffi.c`, `host_mem.c`, `host_net.c`, `host_proc.c`, `host_text.c`,
+    `host_fs.c`, `host_introspect.c`: the translators, one domain each
+  - `host_internal.h` (src/): the private seam between them (`struct Host`,
+    internal tables, shared helper declarations)
+  Plus the BYTES/MEM managed memory layer.
 - **Platform layer** (`platform_posix.c` / `platform_win.c`): OS-specific
   implementations, including the **guarded native call** primitive used by
   the FFI hostcalls.
@@ -118,3 +126,14 @@ The interpreter is built for small footprints: `-Os`, function/data section
 GC, no required third-party libraries (libcurl is optional and off by
 default). A stripped static-linked Release build is tens of KB; dedicated
 sections in `build_and_linking.md` track the flags.
+
+## Code layout policy
+
+One file per domain, and a hard size cap: **every code file (.c/.h/.py/.sh/
+.tlg) stays under 900 lines**, checked on every regression run
+(`tools/check_file_sizes.sh`). A file that outgrows the cap is split by
+domain rather than grown - the same rule that produced `src/host_*.c`,
+`server/taramis_*.py` and `tools/tlglib/tlg_*.py`, all of which are direct
+splits of former monoliths (`src/host.c`, `server/taramis_server.py`,
+`tools/taramis_lang.py`) with unchanged behavior and, for the C side,
+unchanged binary size.
