@@ -28,6 +28,20 @@ All integers are **little-endian**.
 
 Then the raw code section (`code_size` bytes).
 
+### Proc-name map (version 2)
+
+Modules written with format **version 2** end with an optional proc-name map:
+
+| Field | Type | Description |
+|---|---:|---|
+| n_proc_names | u16 | Map entry count |
+| entries | n × (`u16 proc_id` + `u16 str_idx`) | Proc name = `str_pool[str_idx]` |
+
+Names live in the string pool (not a separate blob) so pool-wide policies
+apply to them too. `PROCSET` attaches the mapped name to the proc table
+entry; the `vm procs` introspection shows it next to the id. Version 1
+modules load fine and simply report `(unnamed)`.
+
 Each string carries a refcount for the pool itself: pushes from `PUSHS`
 increment it, and module unload (`bc_free`) releases it. Strings referenced
 by globals/stack stay valid after module unload.

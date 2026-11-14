@@ -16,11 +16,12 @@ HOST = dict(_ref.host_name_to_id)
 
 
 MAGIC = 0x4243564D  # 'BCVM'
-VERSION = 1
+VERSION = 2  # v2 appends the proc-name map after the code section
 
 # --- Pools ---
 int_pool, float_pool, str_pool = [], [], []
 int_idx, float_idx, str_idx = {}, {}, {}
+proc_names = []  # [(proc_id, str_pool index)] — names live in the string pool
 
 def add_int(v:int) -> int:
     if v in int_idx: return int_idx[v]
@@ -110,6 +111,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
     # reset pools
     int_pool.clear(); float_pool.clear(); str_pool.clear()
     int_idx.clear(); float_idx.clear(); str_idx.clear()
+    proc_names.clear()
 
     items = []  # (lineno, kind, data)
     with open(src_path, 'r', encoding='utf-8') as f:
@@ -172,7 +174,7 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
                 emit_u16(g)
 
         elif op == "PROCSET":
-            if len(toks) < 4: need_arg("PROCSET <id> <argc> <label>")
+            if len(toks) < 4: need_arg("PROCSET <id> <argc> <label> [<name>]")
             proc_id = int(toks[1], 0)
             argc = int(toks[2], 0)
             lbl = toks[3]
@@ -181,6 +183,9 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
             emit_u16(proc_id); emit_u8(argc)
             fixups.append((len(code), "ABS32", lbl))
             emit_u32(0)
+            # explicit name, else derived from the label (strip the fn_ prefix)
+            name = toks[4] if len(toks) >= 5 else (lbl[3:] if lbl.startswith("fn_") else lbl)
+            proc_names.append((proc_id, add_str(name)))
 
         elif op == "PROCDEL":
             if len(toks) < 2: need_arg("PROCDEL <id>")
@@ -260,6 +265,10 @@ def assemble(src_path:str, out_path:str, n_globals:int=4, verbose:bool=False):
         b = s.encode("utf-8")
         out += struct.pack("<I", len(b)) + b
     out += code
+    # v2 proc-name map: u16 count, then (u16 proc id, u16 string index)
+    out += struct.pack("<H", len(proc_names))
+    for pid, sidx in proc_names:
+        out += struct.pack("<HH", pid, sidx)
 
     out_dir = os.path.dirname(out_path)
     if out_dir: os.makedirs(out_dir, exist_ok=True)

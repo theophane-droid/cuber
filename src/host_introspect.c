@@ -92,11 +92,13 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
     for (struct CfgEnt* e = vm->cfg_head; e; e = e->next) cfgn++;
     int hkn = 0;
     for (int i = 0; i < BCVM_MAX_HOOKS; i++) if (h->hooks[i].in_use) hkn++;
-    ib_line(&b, "sp=%d fp=%d procs=%d/%d tomb=%d", vm->sp, vm->fp, pu,
+    ib_line(&b, "vm: stack=%d/%d frames=%d/%d procs=%d/%d tombstones=%d\n",
+            vm->sp, BCVM_MAX_STACK, vm->fp, BCVM_MAX_FRAMES, pu,
             BCVM_MAX_PROCS, pt);
-    ib_line(&b, " mem=%d bytes=%zu scope=%d", mu, mb, h->mem_scope);
-    ib_line(&b, " socks=%d/%d ffisyms=%d/%d hooks=%d cfg=%d err=%d\n", (int)ib_count_socks(h),
-            BCVM_MAX_SOCKETS, fsyms, 256, hkn, cfgn, vm->last_error);
+    ib_line(&b, "vm: mem_handles=%d mem_bytes=%zu mem_scope=%d sockets=%d/%d\n",
+            mu, mb, h->mem_scope, (int)ib_count_socks(h), BCVM_MAX_SOCKETS);
+    ib_line(&b, "vm: ffi_symbols=%d/256 hooks=%d config_entries=%d last_error=%d\n",
+            fsyms, hkn, cfgn, vm->last_error);
     ib_finish(vm, &b);
     return 0;
   }
@@ -104,9 +106,23 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
     for (int i = 0; i < BCVM_MAX_PROCS; i++) {
       struct ProcEnt* e = &vm->procs[i];
       if (e->used != 1) continue;
-      ib_line(&b, "proc %u argc=%u addr=%u", e->id, e->argc, e->addr);
-      ib_str(&b, e->bc && e->bc != vm->bc ? " mod" : "");
-      ib_str(&b, e->owned_bc ? " own" : "");
+      const Bytecode* mb_bc = e->bc ? e->bc : vm->bc;
+      const char* nm = "(unnamed)";
+      char nbuf[64];
+      if (mb_bc && e->name_str != 0xFFFF && e->name_str < mb_bc->n_strings &&
+          mb_bc->str_pool && mb_bc->str_pool[e->name_str]) {
+        BcString* ns = mb_bc->str_pool[e->name_str];
+        size_t l = _bc_str_len(ns);
+        if (l >= sizeof(nbuf)) l = sizeof(nbuf) - 1;
+        memcpy(nbuf, _bc_str_cstr(ns), l);
+        nbuf[l] = '\0';
+        nm = nbuf;
+      }
+      ib_line(&b, "proc %u argc=%u", e->id, e->argc);
+      ib_line(&b, " name=%s", nm);
+      ib_line(&b, " addr=%u", e->addr);
+      ib_str(&b, e->bc && e->bc != vm->bc ? " module" : "");
+      ib_str(&b, e->owned_bc ? " imported" : "");
       ib_str(&b, "\n");
     }
     ib_finish(vm, &b);

@@ -69,7 +69,9 @@ source of truth for all tools.
 
 ## Procedures
 
-- `PROCSET <proc id> <argc> <label>`: register a procedure
+- `PROCSET <proc id> <argc> <label> [<name>]`: register a procedure; the
+  optional `<name>` is stored in the module's proc-name map (default: the
+  label without its `fn_` prefix) and shows up in `vm procs` and `bcdis`
 - `CALLP <proc id> <argc>`: call it
 - `ARG <index>`: read an argument of the current frame
 - `RET`: return (the value under the argument area is the result)

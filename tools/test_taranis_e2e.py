@@ -313,7 +313,7 @@ def main() -> int:
             out = run_job("vm stat", 6.0)
             if "job failed" in out:
                 failures.append(f"vm stat: {out[:120]!r}")
-            elif "sp=" not in out or "procs=" not in out:
+            elif "stack=" not in out or "procs=" not in out:
                 failures.append(f"vm stat: unexpected output: {out[:120]!r}")
             else:
                 print("[e2e] vm stat ok")
@@ -321,10 +321,12 @@ def main() -> int:
             out = run_job("vm procs", 8.0)
             if "job failed" in out:
                 failures.append(f"vm procs: {out[:120]!r}")
-            elif "proc " not in out or "argc=" not in out:
+            elif "proc " not in out or "argc=" not in out or "name=" not in out:
                 failures.append(f"vm procs: unexpected output: {out[:120]!r}")
+            elif "name=main" not in out:
+                failures.append(f"vm procs: proc names missing: {out[:120]!r}")
             else:
-                print("[e2e] vm procs ok")
+                print("[e2e] vm procs ok (with names)")
 
         if not failures:
             # A crashing job must not kill the agent nor block the console:

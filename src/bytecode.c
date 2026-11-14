@@ -22,6 +22,39 @@ static BcString* str_from_file(const uint8_t** p, const uint8_t* end) {
     return s;
 }
 
+/* Format v2: optional proc-name map after the code section
+   (u16 count, then u16 proc_id + u16 str_idx per entry). Tolerates absence:
+   modules written by older tooling load with no names. */
+static bool load_name_section(const uint8_t** p, const uint8_t* end, Bytecode* out) {
+    if (*p + 2 > end) return true; /* no section: no names */
+    uint16_t n;
+    if (!rd_u16(p, end, &n)) return false;
+    if (n == 0) return true;
+    out->pn_proc = (uint16_t*)calloc(n, sizeof(uint16_t));
+    out->pn_str = (uint16_t*)calloc(n, sizeof(uint16_t));
+    if (!out->pn_proc || !out->pn_str) return false;
+    for (uint16_t i = 0; i < n; i++) {
+        uint16_t pid, sidx;
+        if (!rd_u16(p, end, &pid) || !rd_u16(p, end, &sidx)) return false;
+        if (sidx >= out->n_strings) continue; /* bogus entry: skip, keep count */
+        out->pn_proc[i] = pid;
+        out->pn_str[i] = sidx;
+    }
+    out->n_proc_names = n;
+    return true;
+}
+
+int bc_proc_name_idx(const Bytecode* bc, uint16_t proc_id, uint16_t* out_str) {
+    if (!bc || !bc->pn_proc || bc->n_proc_names == 0) return 0;
+    for (uint16_t i = bc->n_proc_names; i > 0; i--) {
+        if (bc->pn_proc[i - 1] == proc_id) {
+            if (out_str) *out_str = bc->pn_str[i - 1];
+            return 1;
+        }
+    }
+    return 0;
+}
+
 bool bc_load_file(const char* path, Bytecode* out) {
     memset(out, 0, sizeof(*out));
     FILE* f = fopen(path, "rb");
@@ -85,6 +118,9 @@ bool bc_load_file(const char* path, Bytecode* out) {
         memcpy(out->code, p, out->code_size);
         p += out->code_size;
     }
+    if (out->version >= 2) {
+        if (!load_name_section(&p, end, out)) { free(buf); return false; }
+    }
 
     free(buf);
     return true;
@@ -137,6 +173,9 @@ bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out){
         memcpy(out->code, p, out->code_size);
         p += out->code_size;
     }
+    if (out->version >= 2) {
+        if (!load_name_section(&p, end, out)) goto fail;
+    }
     return true;
 
 fail:
@@ -161,5 +200,7 @@ void bc_free(Bytecode* bc) {
         free(bc->str_pool);
     }
     free(bc->code);
+    free(bc->pn_proc);
+    free(bc->pn_str);
     memset(bc, 0, sizeof(*bc));
 }

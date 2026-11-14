@@ -8,7 +8,7 @@
 
 /* general configuration */
 #define BCVM_MAGIC 0x4243564Du /* 'BCVM' */
-#define BCVM_VERSION 1
+#define BCVM_VERSION 2 /* v2 adds the proc-name map section after the code */
 #define BCVM_MAX_STACK 1024
 #define BCVM_MAX_GLOBALS 256
 #define BCVM_MAX_HOSTCALL_ARGS 16
@@ -66,7 +66,17 @@ typedef struct Bytecode {
     double  *float_pool;
     BcString **str_pool;
     uint8_t *code;
+    /* Format v2: proc-name map, parallel arrays proc_id -> string-pool index.
+       Empty (NULL) for v1 modules. Names live in the string pool so they
+       follow the same lifetime (and any pool-wide protection policy). */
+    uint16_t n_proc_names;
+    uint16_t *pn_proc;
+    uint16_t *pn_str;
 } Bytecode;
+
+/* Look up the string-pool index of a proc's name in a module's name map.
+   Returns 1 and stores the index in *out_str when found, 0 otherwise. */
+int bc_proc_name_idx(const Bytecode* bc, uint16_t proc_id, uint16_t* out_str);
 
 typedef enum BcErr {
     BCERR_OK = 0,

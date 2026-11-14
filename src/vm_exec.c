@@ -25,6 +25,8 @@ VM* vm_create(const Bytecode* bc, Host* host, Policy* policy){
     vm->procs[0].addr = 0;
     vm->procs[0].bc = bc;
     vm->procs[0].owned_bc = NULL;
+    vm->procs[0].name_str = 0xFFFF;
+    bc_proc_name_idx(bc, 0, &vm->procs[0].name_str); /* in case the module names it */
     vm->cfg_head = NULL;
     vm->ckpt_head = NULL;
     vm->ckpt_next_id = 1;

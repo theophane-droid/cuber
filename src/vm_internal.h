@@ -74,6 +74,7 @@ struct ProcEnt {
     uint32_t addr;   /* absolute offset in code */
     const Bytecode* bc; /* module bytecode (NULL => vm->bc) */
     Bytecode* owned_bc; /* owned module to free on overwrite/del */
+    uint16_t name_str; /* string-pool index of the proc name in bc (0xFFFF = unnamed) */
     uint8_t  used;   /* 0 empty, 1 used, 2 tombstone */
 };
 

@@ -77,6 +77,18 @@ def load_bc(path: str):
     if len(code) != code_size:
         raise SystemExit("Truncated code section")
 
+    # v2 proc-name map after the code section: u16 count, then (u16 id, u16 str)
+    proc_names = {}
+    off2 = off + code_size
+    if ver >= 2 and off2 + 2 <= len(data):
+        n_names, _ = rd_u16(data, off2)
+        off2 += 2
+        for _ in range(n_names):
+            pid, off2 = rd_u16(data, off2)
+            sidx, off2 = rd_u16(data, off2)
+            if sidx < len(strings):
+                proc_names[pid] = strings[sidx]
+
     return {
         'version': ver,
         'flags': flags,
@@ -85,10 +97,13 @@ def load_bc(path: str):
         'floats': floats,
         'strings': strings,
         'code': code,
+        'proc_names': proc_names,
     }
 
 
-def disassemble(code: bytes, strings: List[str], ref, start: int = 0, count: int | None = None):
+def disassemble(code: bytes, strings: List[str], ref, start: int = 0, count: int | None = None,
+                proc_names: dict | None = None):
+    proc_names = proc_names or {}
     i = start
     out = []
     n = 0
@@ -129,11 +144,15 @@ def disassemble(code: bytes, strings: List[str], ref, start: int = 0, count: int
             addr = struct.unpack_from('<I', code, i+3)[0]
             i += 7
             args = f"proc id={proc_id} argc={pargc} addr={addr}"
+            if proc_id in proc_names:
+                args += f" name={proc_names[proc_id]}"
         elif name == "CALLP":
             proc_id = struct.unpack_from('<H', code, i)[0]
             pargc = code[i+2]
             i += 3
             args = f"proc id={proc_id} argc={pargc}"
+            if proc_id in proc_names:
+                args += f" name={proc_names[proc_id]}"
         elif name == "ARG":
             idx = code[i]
             i += 1
@@ -170,7 +189,8 @@ def main():
         print(f"strings({len(bc['strings'])})={bc['strings']}")
         print("-")
 
-    for ip, name, a in disassemble(bc['code'], bc['strings'], ref, args.start, args.count):
+    for ip, name, a in disassemble(bc['code'], bc['strings'], ref, args.start, args.count,
+                                  bc.get('proc_names', {})):
         if a:
             print(f"{ip:04d}: {name:<8} {a}")
         else:

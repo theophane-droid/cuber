@@ -33,7 +33,7 @@ static int proc_find_slot(struct VM* vm, uint16_t id, int* out_free){
     return -1;
 }
 
-static int proc_set(struct VM* vm, uint16_t id, uint8_t argc, uint32_t addr, const Bytecode* bc, Bytecode* owned){
+static int proc_set(struct VM* vm, uint16_t id, uint8_t argc, uint32_t addr, const Bytecode* bc, Bytecode* owned, uint16_t name_str){
     int free_idx = -1;
     int idx = proc_find_slot(vm, id, &free_idx);
     if (idx >= 0){
@@ -45,6 +45,7 @@ static int proc_set(struct VM* vm, uint16_t id, uint8_t argc, uint32_t addr, con
         vm->procs[idx].addr = addr;
         vm->procs[idx].bc = bc;
         vm->procs[idx].owned_bc = owned;
+        vm->procs[idx].name_str = name_str;
         return 0;
     }
     if (free_idx < 0) return -1;
@@ -53,6 +54,7 @@ static int proc_set(struct VM* vm, uint16_t id, uint8_t argc, uint32_t addr, con
     vm->procs[free_idx].addr = addr;
     vm->procs[free_idx].bc = bc;
     vm->procs[free_idx].owned_bc = owned;
+    vm->procs[free_idx].name_str = name_str;
     vm->procs[free_idx].used = 1;
     return 0;
 }
@@ -74,6 +76,7 @@ static int proc_del(struct VM* vm, uint16_t id){
     vm->procs[idx].used = 2;
     vm->procs[idx].bc = NULL;
     vm->procs[idx].owned_bc = NULL;
+    vm->procs[idx].name_str = 0xFFFF;
     return 0;
 }
 
@@ -91,7 +94,9 @@ int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_b
         set_error(vm, BCERR_BC_FORMAT);
         return -1;
     }
-    if (proc_set(vm, id, argc, 0, mod, mod) != 0){
+    uint16_t name_str = 0xFFFF;
+    bc_proc_name_idx(mod, id, &name_str);
+    if (proc_set(vm, id, argc, 0, mod, mod, name_str) != 0){
         bc_free(mod);
         free(mod);
         set_error(vm, BCERR_PROC_TABLE_FULL);
@@ -113,6 +118,7 @@ int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id){
             e->used = 2;
             e->bc = NULL;
             e->owned_bc = NULL;
+            e->name_str = 0xFFFF;
             removed++;
         }
     }
@@ -528,8 +534,11 @@ case OP_PROCSET: {
         fprintf(stderr, "[proc] warning: PROCSET reserved proc id %u\n", (unsigned)proc_id);
     }
     /* Bind the proc to the current module (vm->bc) so calls remain stable even
-       if invoked from another imported module later. */
-    if (proc_set(vm, proc_id, argc, addr, vm->bc, NULL) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
+       if invoked from another imported module later. Attach the proc name
+       declared in this module (format v2 name map) when present. */
+    uint16_t name_str = 0xFFFF;
+    bc_proc_name_idx(vm->bc, proc_id, &name_str);
+    if (proc_set(vm, proc_id, argc, addr, vm->bc, NULL, name_str) != 0){ RETURN_ERROR(BCERR_PROC_TABLE_FULL); }
 } break;
 
 case OP_PROCDEL: {
