@@ -13,49 +13,28 @@ binaries, real timings). Only the identity of the demo machine is staged
 
 ## Why bother with a bytecode implant
 
-**Dynamic EDR testing.** The point of testing an EDR is not to watch it
-catch defaults — it is to feed it the exact conditions you want to
-measure. Here, every capability is a bytecode module you compose:
-run the silent variant of a tactic, then the loud one, swap one FFI
-call, reorder two jobs, and diff the telemetry. Because the engine is
-one small, boring binary and the interesting behavior is all
-bytecode you send at runtime, you can regression-test a fleet of
-EDR versions against byte-identical exercise suites — vendor updates
-included.
+Because the classic pattern is expensive. A BOF is compiled C: one build
+per platform and arch, flat memory access, a bad pointer that kills the
+process, and any behavior change means recompile, re-deliver, pray. MBC
+inverts that — capability lives in bytecode on a small, fault-guarded VM:
 
-**Red-team exercises on authorized ground.** Beacons, jitter, C2
-repointing mid-exercise, transports (TCP/HTTP), agent chaining behind a
-single exit, upload/download — the whole daily workflow of an
-engagement, without pulling commercial C2 infrastructure into scope.
-The exercise is about tradecraft, not about which license you bought.
+- **Dynamic by construction.** Jobs resolve OS functions *by name* at
+  runtime through the FFI layer, and hooks can redefine the agent's own
+  calls mid-flight (the sleep-encryption demo does it in ~20 lines of
+  TLG). Changing what the implant does is *sending a payload*, not
+  shipping a binary.
+- **One bytecode, every host.** A TLG job compiles once and runs
+  unchanged on the Linux and Windows VMs — arch is a runtime detail,
+  not a build matrix.
+- **Faults are job reports, not crashes.** Native calls run under the
+  guard; per-job memory scoping; a payload that divides by zero costs
+  you a job report. The beacon keeps looping.
+- **Both sides can see it.** `vm` introspection shows what is live, and
+  defenders can replay the exact bytes that ran — the whole purple
+  bargain: measurable, explainable, auditable exercises.
 
-**Purple-team work that actually closes loops.** Both sides see the same
-ground truth: the exact bytecode that ran, the jobs that failed, the
-flags that were flipped at runtime. Detection engineers can replay
-captured job bytes through their stack, defenders read the source of
-every technique they are supposed to catch — no obscurity, no
-"trust the vendor" gaps, and training value that survives the exercise.
-
-**Instrumenting the OS without recompiling anything.** Dynamic FFI turns
-every library on the box into an API you call by name from a job;
-dispatch hooks redefine the agent's own API behavior at runtime (the
-sleep-obfuscation demo does it in ~20 lines of TLG). Testing "what
-would the tool do if this call failed / slept / was denied" becomes a
-payload you send, not a patch you write.
-
-**A runtime that survives abuse.** Fault-guarded native calls, deny-by-
-default policies, per-job memory scoping, self-introspection (`vm`)
-— and a hard rule that a custom payload that divides by zero costs
-you one job report, never the beacon. Good tooling for good exercises.
-
-**Small on purpose.** ~70 KB engine, <10 KB agent, one C11 codebase
-for Linux and Windows. Small auditable surface for defenders, tiny
-delivery footprint for operators, and the cross-build is a fixed
-regression, not a hope.
-
-All of that ships without weaponization: no exploits, no credential
-theft, no built-in evasion — MBC is a programmable exercise runtime;
-what you choose to run on it is yours to justify.
+No exploits, no credential theft, no built-in evasion — a programmable
+exercise runtime. What you run on it is yours to justify.
 
 ## Demonstrations
 
@@ -122,13 +101,19 @@ One bytecode file, two runtimes: the Linux build and the cross-compiled
 Windows `mbc.exe` (here under Wine) produce the same result. The
 cross-build is warning-clean and part of the regression suite.
 
-### Reconfigure the beacon at runtime <a id="c2ops"></a>
+### Repoint the beacon at runtime <a id="c2ops"></a>
 
 ![](demos/demo-c2ops.gif)
 
-`c2 show` reads the live C2 profile from the agent's config store;
-`c2 set poll`, `c2 set jitter` (and transport switches) apply on the next
-beacon cycle — no re-dropping, no second binary.
+The point is never losing an agent when the exercise moves. Transports
+and C2 endpoints are **runtime config**, and each agent carries several
+ways to reach you: persistent **TCP**, **HTTP** beacons, **HTTPS**
+(beacons POST through the VM's libcurl layer), and **link** mode where
+an agent relays downstream agents through its own socket. `c2 set
+transport ...`, `c2 set host ...`, `c2 set port ...` apply on the next
+beacon cycle and flip the connection mid-exercise — no re-drop, no
+second binary. `c2 set poll` / `c2 set jitter` shape the rhythm the same
+way.
 
 ### Hook the beacon's Sleep, from a job <a id="hooks"></a>
 
