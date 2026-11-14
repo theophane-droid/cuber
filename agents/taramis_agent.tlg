@@ -115,7 +115,10 @@ def proc_2(hook_line):
     hook_framed = "OUT " + bytes.to_hex(host("STR_TO_UTF8_BYTES", hook_line)) + "\n"
     if _httplike(last_tran) == 1:
         # Beacon mode: buffer the line, uploaded with the next beacon.
-        outbox = outbox + hook_framed
+        # Beyond 1 MiB the line is dropped: the agent must stay small even
+        # if the server is unreachable for a very long time.
+        if host("STRLEN", outbox) < 1048576:
+            outbox = outbox + hook_framed
         return 0
     if sock < 0:
         return 0
@@ -126,7 +129,8 @@ def proc_2(hook_line):
 def _send_framed(sf_text):
     # Send a protocol line on the current connection; in beacon mode buffer it.
     if _httplike(last_tran) == 1:
-        outbox = outbox + sf_text
+        if host("STRLEN", outbox) < 1048576:
+            outbox = outbox + sf_text
         return 0
     if sock < 0:
         return 0
@@ -135,6 +139,12 @@ def _send_framed(sf_text):
 
 
 def _reset_conn():
+    # Close the socket BEFORE dropping the handle: the engine socket table
+    # is fixed (64 slots) - a handle dropped without NET_CLOSE leaks a
+    # slot AND a file descriptor, and the agent would permanently lose
+    # connectivity after 64 reconnects.
+    if sock >= 0:
+        host("NET_CLOSE", sock)
     sock = -1
     hello_sent = 0
     return 0
@@ -174,6 +184,10 @@ def _set_args_from_job_line(aj_line):
 def _run_job(rj_blob):
     # Import the module as proc 250 and run it. `calltry` never raises on a
     # nonzero status, so DONE is always sent even for failing jobs.
+    # A fresh MEM scope per job: MEM_SCOPE_POP frees every memory handle the
+    # job allocated (64 blocks x 64 KiB would otherwise leak per job and
+    # kill a long-running beacon in hours).
+    rj_freed = host("MEM_SCOPE_PUSH")
     rj_err = host("PROC_IMPORT", 250, 0, rj_blob)
     if rj_err == 0:
         calltry(250)
@@ -187,6 +201,8 @@ def _run_job(rj_blob):
         proc_2("[agent] job failed: code " + str(rj_jerr) + " (" + sys.errstr(rj_jerr) + ")")
     # Clear args after each job to avoid leaking them across runs.
     host("ARGS_SET_HEX", 0, "")
+    # Release all mem handles the job allocated in this scope.
+    rj_freed = host("MEM_SCOPE_POP")
     # Report completion whatever happened inside the job.
     _send_framed("DONE\n")
     return 0
@@ -195,6 +211,12 @@ def _run_job(rj_blob):
 def _process_lines():
     # Consume complete lines from rx_buf and act on them.
     pl_nl = host("STR_FIND", rx_buf, "\n", 0)
+    if pl_nl < 0:
+        if host("STRLEN", rx_buf) > 262144:
+            # 256 KiB without a newline: protocol violation (or a hostile
+            # peer) - drop the buffer rather than growing forever.
+            rx_buf = ""
+        return 0
     while pl_nl >= 0:
         # include the newline in the consumed line
         pl_line = _str_slice(rx_buf, 0, pl_nl + 1)
@@ -239,13 +261,35 @@ def _cycle_tcp(tc_h, tc_p):
         _reset_conn()
         return 0
 
-    tc_chunk = host("NET_RECV_TRY", sock, 1048576)
-    if tc_chunk == "":
+    # Bounded wait: the engine recv is BLOCKING, so a hung server or a
+    # blackholed path must be caught here (the timeout lives in the agent,
+    # not in the engine). No reply within 5 s = dead path -> reconnect.
+    if host("NET_POLL", sock, 5000) == 0:
         _reset_conn()
         return 0
 
-    rx_buf = rx_buf + tc_chunk
+    # Drain everything readable now; readable + empty read = EOF. Bounded
+    # to 64 chunks per cycle so a flooding peer cannot starve the loop,
+    # leftover data is picked up by the next cycle.
+    tc_guard = 0
+    tc_stop = 0
+    tc_eof = 0
+    while tc_stop == 0:
+        if host("NET_POLL", sock, 0) == 0:
+            tc_stop = 1
+        else:
+            tc_chunk = host("NET_RECV_TRY", sock, 65536)
+            if tc_chunk == "":
+                tc_stop = 1
+                tc_eof = 1
+            else:
+                rx_buf = rx_buf + tc_chunk
+                tc_guard = tc_guard + 1
+                if tc_guard >= 64:
+                    tc_stop = 1
     _process_lines()
+    if tc_eof == 1:
+        _reset_conn()
     return 0
 
 
@@ -272,16 +316,24 @@ def _beacon_http(bb_h, bb_p):
         return 0
 
     # Read the whole response; the server closes the connection after it.
+    # Every read is gated by a poll with timeout: a stalled server must
+    # not hang the agent (the engine recv is blocking). Response capped at
+    # 16 MiB (256 x 64 KiB) as a hard bound.
     bb_resp = ""
-    bb_chunk = host("NET_RECV_TRY", bb_s, 1048576)
     bb_guard = 0
-    while bb_chunk != "":
-        bb_resp = bb_resp + bb_chunk
-        bb_guard = bb_guard + 1
-        if bb_guard >= 64:
-            bb_chunk = ""
+    bb_stop = 0
+    while bb_stop == 0:
+        if host("NET_POLL", bb_s, 5000) == 0:
+            bb_stop = 1
         else:
-            bb_chunk = host("NET_RECV_TRY", bb_s, 1048576)
+            bb_chunk = host("NET_RECV_TRY", bb_s, 65536)
+            if bb_chunk == "":
+                bb_stop = 1
+            else:
+                bb_resp = bb_resp + bb_chunk
+                bb_guard = bb_guard + 1
+                if bb_guard >= 256:
+                    bb_stop = 1
     host("NET_CLOSE", bb_s)
 
     # Strip HTTP headers: everything before the first \r\n\r\n.
@@ -340,6 +392,12 @@ def _lk_one(lo_sock, lo_rec):
         _send_framed("L " + _lk_rtag(lo_rec) + " " + lo_line)
         lo_rem = _str_slice(lo_rem, lo_nl + 1, host("STRLEN", lo_rem))
         lo_nl = host("STR_FIND", lo_rem, "\n", 0)
+    if host("STRLEN", lo_rem) > 2097152:
+        # 2 MiB without a newline: the child violates the line protocol -
+        # drop it instead of growing the relay record forever.
+        host("NET_CLOSE", lo_sock)
+        lk_ret = ""
+        return -1
     lk_ret = _lk_rmk(_lk_rtag(lo_rec), lo_rem)
     return lo_sock
 

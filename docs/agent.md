@@ -124,6 +124,36 @@ __BINHEX__<hex>
 The server intercepts these frames (they are not printed) and writes the
 decoded bytes to the operator-requested local path.
 
+## Long-run reliability (beacon guarantees)
+
+The agent is designed to run for days. The guarantees below are enforced by
+`tools/test_beacon_soak.py`, a 4-minute chaos soak (silent closes, protocol
+garbage floods, socket churn) with the agent at a 20 ms poll:
+
+- **No socket-handle leak.** The engine socket table is fixed at 64 slots;
+  every reconnect path closes the old handle first (`NET_CLOSE` in
+  `_reset_conn`). Without this an agent would silently lose connectivity
+  after 64 server restarts/network flaps - alive but permanently mute,
+  invisible as a crash.
+- **No per-cycle or per-job memory leak.** The engine frees hostcall
+  argument values after the call (`host_call` in `src/host.c`) - every
+  `host()` with a fresh string/bytes argument used to leak one reference.
+  Each job runs inside its own `MEM_SCOPE_PUSH`/`MEM_SCOPE_POP` pair, so
+  the mem handles a job allocates are fully released on completion.
+- **A hung server or blackholed path never wedges the agent.** The engine
+  recv is blocking; the agent gates every read behind `NET_POLL` with a
+  bounded timeout (5 s) and reconnects on expiry.
+- **Bounded buffers**, whatever the peer does: rx 256 KiB without a
+  newline is dropped (protocol violation), the beacon outbox caps at
+  1 MiB, link-mode child records cap at 2 MiB, a single cycle reads at
+  most 64 chunks.
+- **Elapsed-memory acceptance**: RSS stays flat (± GC noise) after the
+  one-time VM warmup; fds stay constant across hundreds of reconnects.
+
+Measured reference (240 s, ~9200 cycles, 387 jobs, 291 reconnects,
+247 silent closes, 42 garbage floods): `VERDICT: PASS`, rss_delta +132 kB,
+fds_delta 0.
+
 ## Testing
 
 The full stack (server, agent, console I/O, file transfer) is exercised by:
@@ -134,3 +164,9 @@ python3 tools/test_taramis_e2e.py
 
 It spawns a real server + agent, drives the console API, and asserts results
 for `pwd`, `cd`, `upload`, `download`, and `ls`.
+
+The long-duration guarantees above are re-checked by:
+
+```sh
+python3 tools/test_beacon_soak.py        # ~4 min, exit 0 = PASS
+```

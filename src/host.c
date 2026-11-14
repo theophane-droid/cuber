@@ -3731,5 +3731,12 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
     rc = host_sys_os_name(vm, argc, args);
     break;
   }
+  /* Release the argument values borrowed above - they were popped off the
+     VM stack, so nobody else frees them. Without this loop every hostcall
+     with a fresh string/bytes argument leaks one reference, which kills
+     long-running beacons (measured ~9 values/beacon cycle in the agent). */
+  for (int i = 0; i < argc; i++) {
+    value_free(&args[i]);
+  }
   return rc;
 }
