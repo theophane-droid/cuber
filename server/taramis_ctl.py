@@ -11,6 +11,8 @@ commands as the interactive console, plus a few client-facing verbs:
   _fetchmod <path>               reply "_BIN <nbytes>" + raw bytes; <path>
                                 must live inside the push dir
   _pinfo                        reply with the push dir path
+  _comp <beg> <end> <line>      remote TAB completion: reply with the
+                                candidate list for the console line
 
 Response framing (SMTP DATA style): every response line starting with "."
 is escaped as ".." and every response ends with a lone "." line, so clients
@@ -138,6 +140,45 @@ def _ctl_fetch(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None
     w.terminator()
 
 
+def _ctl_complete(cli: TaramisCLI, w: _ConnWriter, arg: str) -> None:
+    """Control verb _comp: remote TAB completion.
+
+    Request: `_comp <begidx> <endidx> <raw current console line>`.
+    Reply: one candidate per line (server-quoted already; the client may add
+    its own local candidates).
+    """
+    try:
+        beg_s, end_s, rawline = arg.split(" ", 2)
+        beg, end = int(beg_s), int(end_s)
+        rawline = rawline.rstrip("\n")
+        if end > len(rawline):
+            end = len(rawline)
+            beg = min(beg, end)
+    except ValueError:
+        w.send_line("error: usage: _comp <begidx> <endidx> <line>")
+        w.terminator()
+        return
+    text = rawline[beg:end]
+    try:
+        head = rawline[:beg]
+        if head.strip():
+            cmdname = head.split()[0]
+            fn = getattr(cli, f"complete_{cmdname}", None)
+            if fn is not None:
+                candidates = fn(text, rawline, beg, end) or []
+            else:
+                candidates = cli.completenames(text)
+        else:
+            candidates = cli.completenames(text)
+    except Exception as e:  # completion must never kill the connection
+        w.send_line(f"error: completion failed: {e!r}")
+        w.terminator()
+        return
+    for c in candidates[:256]:
+        w.send_line(str(c))
+    w.terminator()
+
+
 def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
     """One operator connection on the control socket."""
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -161,6 +202,9 @@ def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
             if verb and verb[0] == "_pinfo":
                 w.send_line(f"pushdir {_push_dir()}")
                 w.terminator()
+                continue
+            if verb and verb[0] == "_comp":
+                _ctl_complete(cli, w, line[len("_comp"):].strip())
                 continue
             try:
                 _THREAD_OUT.install(w)

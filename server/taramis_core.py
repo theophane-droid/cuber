@@ -104,13 +104,17 @@ def _tlg_compiler():
     return taramis_lang
 
 
-def compile_tlg_source(tlg_path: Path, out_bc: Path) -> None:
-    """Compile a .tlg job module to .bc in-process.
+def compile_tlg_source(tlg_path: Path, out_bc: Path,
+                       proc_id_base: int = 3000, helper_base: int = 6000,
+                       globals_base: int = 0) -> None:
+    """Compile a .tlg module to .bc in-process.
 
     Job modules are compiled with a dedicated procedure-ID namespace
-    (--proc-id-base 3000, --helper-base 6000) so they can never collide with the
-    procedures of the host program (the agent) that imports them. The agent
-    unloads this range with PROC_CLEAR after each job.
+    (3000/6000, globals base 0) so they can never collide with the procedures
+    of the host program (the agent) that imports them; that host program is
+    itself a TLG module, compiled here with globals base 128 (see `bake`,
+    server/taramis_commands.py). The agent unloads the job range with
+    PROC_CLEAR after each job.
 
     Raises RuntimeError whose message already contains the source location
     (e.g. "line 3, col 5: ...") so consoles can print it verbatim.
@@ -119,7 +123,8 @@ def compile_tlg_source(tlg_path: Path, out_bc: Path) -> None:
     try:
         tlg.compile_file(
             str(tlg_path.resolve()), str(out_bc),
-            proc_id_base=3000, helper_base=6000,
+            proc_id_base=proc_id_base, helper_base=helper_base,
+            globals_base=globals_base,
         )
     except tlg.TlgError as e:
         raise RuntimeError(f"tlg compilation failed: {e}") from None
@@ -197,6 +202,9 @@ class Agent:
     next_jid: int = 1
     link_parent: Optional[int] = None   # aid of the relaying agent (transport "link")
     link_tag: str = ""                  # "L <tag> " routing tag inside the relay
+    # SQLite history capture (server/taramis_db.py); managed by process_agent_line
+    run_desc: Optional[str] = None
+    run_out: List[str] = field(default_factory=list)
 
     def enqueue_bc(self, bc_blob: bytes, desc: str, args: Optional[List[str]] = None) -> int:
         with self.lock:
@@ -227,10 +235,14 @@ class Agent:
 
 
 class ServerState:
-    def __init__(self) -> None:
+    def __init__(self, db=None) -> None:
         self.agents: Dict[int, Agent] = {}
         self._aid = 1
         self.lock = threading.Lock()
+        # optional SQLite state store (server/taramis_db.py) and the open
+        # listeners registry (server/taramis_listen.py)
+        self.db = db
+        self.listeners: Dict[int, object] = {}
 
     def add_agent(self, sock: Optional[socket.socket], addr: Tuple[str, int]) -> Agent:
         with self.lock:
@@ -359,12 +371,21 @@ def process_agent_line(st: "ServerState", agent: Agent, line: str,
 
     if line.startswith("HELLO "):
         agent.platform = line[6:].strip() or "unknown"
+        db = getattr(st, "db", None)
+        if db is not None:
+            db.agent_seen(agent.platform, f"{agent.addr[0]}:{agent.addr[1]}",
+                          agent.transport, agent.bid)
         return
 
     if line.startswith("ID "):
         bid = line[3:].strip()
         st.rebind_by_bid(agent, bid)
         agent.bid = bid
+        db = getattr(st, "db", None)
+        if db is not None:
+            db.agent_seen(agent.platform or "unknown",
+                          f"{agent.addr[0]}:{agent.addr[1]}",
+                          agent.transport, agent.bid)
         return
 
     if line == "POLL\n":
@@ -372,6 +393,9 @@ def process_agent_line(st: "ServerState", agent: Agent, line: str,
         if j is None:
             emit("NOOP\n")
         else:
+            # job history capture restarts with each dispatched job
+            agent.run_desc = j.desc
+            agent.run_out = []
             if j.args:
                 # JOB header: args are UTF-8 hex-encoded tokens.
                 parts = ["JOB"] + [_hex(a.encode("utf-8")) for a in j.args]
@@ -391,10 +415,18 @@ def process_agent_line(st: "ServerState", agent: Agent, line: str,
             agent.bin_q.put(msg[len("__BINHEX__") :].strip())
         else:
             agent.out_q.put(msg)
+            # cap the captured job output at 64 KiB per job
+            if sum(len(x) for x in agent.run_out) < 65536:
+                agent.run_out.append(msg)
         return
 
     if line == "DONE\n":
         agent.mark_done()
+        db = getattr(st, "db", None)
+        if db is not None and agent.run_desc is not None:
+            db.job_record(agent.aid, agent.next_jid - 1, agent.run_desc,
+                          "done", "".join(agent.run_out))
+            agent.run_desc = None
         return
 
     # unknown lines: ignore

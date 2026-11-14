@@ -5,19 +5,85 @@ it accepts connections from any number of agents and provides an interactive
 CLI to run bytecode on them. Internally it is split by domain (all under
 `server/`): `taramis_core.py` (agent protocol + shared state),
 `taramis_console.py` (the console commands), `taramis_ctl.py` (the control
-socket for remote clients), `taramis_beacon.py` (HTTP(S) beacon listeners);
-`taramis_server.py` wires them together and stays the entry point. The same
+socket for remote clients), `taramis_beacon.py` (HTTP(S) beacon listeners,
+used by `taramis_listen.py`), `taramis_listen.py` (dynamic listeners),
+`taramis_commands.py` (listen/bake/db), `taramis_db.py` (the sqlite state
+store); `taramis_server.py` wires them together and stays the entry point.
+The same
 900-line file-size cap as the rest of the codebase applies (see
 `docs/architecture.md`).
 
 ## Start
 
+Nothing is preconfigured at startup: the server does not require choosing a
+port in advance. The usual way to run it is headless with a control socket:
+
 ```sh
-python3 server/taramis_server.py --host 0.0.0.0 --port 9001
+python3 server/taramis_server.py --ctl 9000 --headless
+python3 server/taramis_client.py -p 9000    # operator attaches from anywhere
 ```
+
+then listeners are opened at runtime with `listen open ...` (see below). The
+legacy one-shot form still works (`--port 9001` opens a TCP listener
+immediately, same for `--http-port` / `--tls-port`).
 
 Each connecting agent appears with an incremental id and the platform it
 announces (`HELLO linux` / `HELLO windows`).
+
+## Local state database (sqlite)
+
+The server keeps its state in a local sqlite file (`taramis_state.db` in the
+working directory, or `--db PATH`; `--db off` disables it):
+
+- `agents`: every agent session seen (address, platform, transport, beacon
+  identity, first/last seen)
+- `jobs`: per-session job history with the captured output (capped per job)
+- `listeners`: the open listeners, so a restarted server reopens them
+  automatically (`--no-restore` opts out)
+- `events`: notable server events
+
+`db` shows the counts; any sqlite3 client reads the file while the server
+runs (WAL mode).
+
+## Dynamic listeners
+
+```sh
+listen                              # list what is open
+listen open tcp 9001                # agents connect over raw TCP
+listen open http 8080               # HTTP beacon transport
+listen open https 8443              # HTTPS beacons (self-signed cert unless
+                                    # cert=<pem> key=<pem> is given)
+listen close 9001                   # close and forget from the state db
+```
+
+The same listener can be closed and reopened on the fly (the close/rebind
+window of a few hundred ms is retried automatically). Open listeners are
+remembered in the state database and reopened on the next server start, so
+the deployment survives a crash or a restart.
+
+## Deploy a preconfigured agent: bake
+
+`bake` generates an agent for a target with a baked C2 profile, from the
+client or the local console (the artifacts land on the machine that asked):
+
+```sh
+bake linux host=10.0.0.5 port=9001 transport=http poll=900 jitter=200
+bake win    host=10.0.0.5 port=9001 transport=https
+bake linux format=bc host=10.0.0.5 port=9001     # bytecode only, instant
+```
+
+- `format=bc` (with `format=exe`, the default): the configured agent
+  bytecode, ready to run under any existing `mbc` runner.
+- `format=exe`: a full self-contained `mbc` binary with the agent embedded
+  (BCVM_EMBED_PAYLOAD): run it with no arguments and the baked agent starts
+  itself. `win`/`win64` cross-compiles through the mingw toolchain.
+- options: `host`, `port`, `transport`, `poll`, `jitter`, `link_port`,
+  `link_host` - all baked into the agent source defaults at compile time
+  (same mechanism as `tools/embed_build.sh`).
+
+The command compiles the agent, launches the release build and reports the
+artifacts; through the operator client every artifact is fetched back
+automatically (the exe lands in the client's working directory).
 
 ## Headless operation and the remote operator client
 
@@ -210,7 +276,11 @@ untouched native function whenever it wants.
 ## Autocomplete
 
 The CLI provides tab completion for `.bc`/`.tlg` paths in `runbc`/`bgbc` and
-for local paths in `upload`/`download`.
+for local paths in `upload`/`download`. Through the operator client, TAB
+completes the same command surface remotely: the client sends the cursor
+position to the server (`_comp` control verb), so server-side candidates
+(wrapper names, agent ids for `use`, `c2`/`vm`/`ad` arguments, ...) are
+offered right next to the local path candidates it computes itself.
 
 ## Multiple agents
 

@@ -84,7 +84,8 @@ def main() -> int:
         server_fh = open(server_log, "wb")
         server = subprocess.Popen(
             [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
-             "--port", str(port), "--http-port", str(http_port)],
+             "--port", str(port), "--http-port", str(http_port),
+             "--db", str(tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=server_fh, stderr=subprocess.STDOUT)
         procs.append(server)
 
@@ -438,7 +439,8 @@ def main() -> int:
             srv2_port = free_port()
             srv2 = subprocess.Popen(
                 [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
-                 "--port", str(srv2_port), "--ctl", str(ctl_port), "--headless"],
+                 "--port", str(srv2_port), "--ctl", str(ctl_port), "--headless",
+                "--db", str(tmp / "state2.db")],
                 stdout=open(tmp / "srv2.log", "wb"), stderr=subprocess.STDOUT)
             procs.append(srv2)
 

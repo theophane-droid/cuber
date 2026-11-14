@@ -2,15 +2,23 @@
 """Taramis management server - entry point.
 
 The server pieces live in sibling modules:
-- taramis_core.py    agent protocol, shared state (ServerState/Agent/Job),
-                     TLG job compilation, module resolution, thread stdout
-- taramis_console.py the operator console commands (TaramisCLI, cmd.Cmd)
-- taramis_ctl.py     control socket for remote operator clients (headless)
-- taramis_beacon.py  HTTP/HTTPS beacon listeners (transport 'http(s)')
+- taramis_core.py     agent protocol, shared state (ServerState/Agent/Job),
+                      TLG job compilation, module resolution, thread stdout
+- taramis_console.py  the operator console commands (TaramisCLI, cmd.Cmd)
+- taramis_commands.py listen / bake / db operator commands (TaramisCLI mixin)
+- taramis_ctl.py      control socket for remote operator clients (headless)
+- taramis_listen.py   dynamic listeners (tcp/http/https, open-close runtime)
+- taramis_beacon.py   HTTP/HTTPS beacon transport for the listeners
+- taramis_db.py       the local sqlite state store (listeners, agents, jobs)
 
 This module wires them together: listeners, the serve() lifecycle and the
-command-line interface. See docs/management_server.md for the console
-reference and the headless/client workflow.
+command-line interface. Nothing is preconfigured at startup unless asked: the
+usual deployment is a headless server plus a control socket, and the operator
+opens listeners with `listen open ...` (they are remembered in the state db
+and reopened on the next start).
+
+See docs/management_server.md for the console reference and the
+headless/client workflow.
 """
 
 from __future__ import annotations
@@ -18,7 +26,7 @@ from __future__ import annotations
 import argparse
 import socket
 import sys
-import threading
+import tempfile
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -27,19 +35,22 @@ from taramis_core import (C, ServerState, _ThreadOut, _THREAD_OUT, set_push_dir,
                           AgentThread)
 from taramis_console import TaramisCLI
 from taramis_ctl import start_control_listener
-from taramis_beacon import (_ensure_tls_cert, start_beacon_listener,
-                            start_beacon_listener_tls)
+from taramis_listen import open_listener, restore_listeners
+from taramis_db import StateDB
 
 # Re-exports for programmatic users importing this module (e.g. tests).
 from taramis_core import (Agent, Job, compile_tlg_source, process_agent_line)  # noqa: F401
 
-import tempfile
+DEFAULT_DB_PATH = "taramis_state.db"
 
-def serve(host: str, port: int, http_port: Optional[int] = None,
+
+def serve(host: str, port: Optional[int] = None,
+          http_port: Optional[int] = None,
           tls_port: Optional[int] = None,
           tls_cert: Optional[str] = None, tls_key: Optional[str] = None,
           commands: Optional[List[str]] = None, wait_agent: bool = False,
-          ctl_port: Optional[int] = None, headless: bool = False) -> None:
+          ctl_port: Optional[int] = None, headless: bool = False,
+          db_path: str = DEFAULT_DB_PATH, restore: bool = True) -> None:
     # From here on, sys.stdout is a per-thread router: control-socket threads
     # print to their own connection, everything else to the real stdout.
     if not isinstance(sys.stdout, _ThreadOut):
@@ -47,34 +58,27 @@ def serve(host: str, port: int, http_port: Optional[int] = None,
         sys.stdout = _THREAD_OUT
     set_push_dir(Path(tempfile.mkdtemp(prefix="taramis-push-")))
 
-    st = ServerState()
+    db = None if db_path in ("off", "none") else StateDB(db_path or "off")
+    st = ServerState(db=db)
+    if db is not None and db.enabled:
+        db.log_event("server_start", f"headless={headless}")
+        print(f"[server] state db: {db.path}")
 
-    if http_port:
-        start_beacon_listener(st, host, http_port)
-        print(f"[server] HTTP beacon listener on {host}:{http_port} "
-              f"(POST /beacon)")
-
-    if tls_port:
-        cert, key = _ensure_tls_cert(tls_cert, tls_key)
-        if cert and key:
-            if start_beacon_listener_tls(st, host, tls_port, cert, key):
-                print(f"[server] HTTPS beacon listener on {host}:{tls_port} "
-                      f"(agent transport 'https')")
-
-    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind((host, port))
-    srv.listen(64)
-
-    def accept_loop() -> None:
-        while True:
-            c, addr = srv.accept()
-            c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-            a = st.add_agent(c, addr)
-            t = AgentThread(st, a)
-            t.start()
-
-    threading.Thread(target=accept_loop, daemon=True).start()
+    # Listeners to open now: nothing is prechosen; this order is
+    # 1. the listeners remembered by the state db (reopen, best effort),
+    # 2. then the explicit --port/--http-port/--tls-port requests.
+    if restore and db is not None and db.enabled:
+        n = restore_listeners(st, db)
+        if n:
+            print(f"[server] restored {n} listener(s) from the state db")
+    for kind, p, cert, key in (
+            ("tcp", port, None, None),
+            ("http", http_port, None, None),
+            ("https", tls_port, tls_cert, tls_key)):
+        if not p:
+            continue
+        ok, msg = open_listener(st, kind, host, p, cert=cert, key=key)
+        print(f"[server] {msg}" if ok else f"[server] {msg}")
 
     if commands:
         cli = TaramisCLI(st)
@@ -95,7 +99,7 @@ def serve(host: str, port: int, http_port: Optional[int] = None,
         start_control_listener(st, host, ctl_port)
 
     if headless:
-        print("[server] headless mode: no local console "
+        print(f"[server] headless mode: no local console "
               f"(control socket: {' :' + str(ctl_port) if ctl_port else 'off'})")
         try:
             while True:
@@ -112,7 +116,10 @@ if __name__ == "__main__":
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="0.0.0.0")
-    ap.add_argument("--port", type=int, default=9001)
+    ap.add_argument("--port", type=int, default=None,
+                    help="open a TCP agent listener on this port "
+                         "(all listeners are otherwise opened at runtime "
+                         "with: listen open ...)")
     ap.add_argument("--http-port", type=int, default=None,
                     help="also serve HTTP beacons (agent transport 'http')")
     ap.add_argument("--tls-port", type=int, default=None,
@@ -130,35 +137,15 @@ if __name__ == "__main__":
                          "(see server/taramis_client.py)")
     ap.add_argument("--headless", action="store_true",
                     help="do not start the local interactive console (use --ctl to drive the server)")
+    ap.add_argument("--db", default=DEFAULT_DB_PATH, metavar="PATH",
+                    help="sqlite state file (listeners, agent sessions, job history); "
+                         "default: taramis_state.db in the working directory; "
+                         "'off' disables persistence")
+    ap.add_argument("--no-restore", action="store_true",
+                    help="do not reopen the listeners remembered in the state db")
     args = ap.parse_args()
     serve(args.host, args.port, args.http_port, args.tls_port,
           args.tls_cert, args.tls_key, args.command, args.wait_agent,
-          ctl_port=args.ctl, headless=args.headless)
+          ctl_port=args.ctl, headless=args.headless,
+          db_path=args.db, restore=not args.no_restore)
 
-if __name__ == "__main__":
-    import argparse
-
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--host", default="0.0.0.0")
-    ap.add_argument("--port", type=int, default=9001)
-    ap.add_argument("--http-port", type=int, default=None,
-                    help="also serve HTTP beacons (agent transport 'http')")
-    ap.add_argument("--tls-port", type=int, default=None,
-                    help="also serve HTTPS beacons (agent transport 'https')")
-    ap.add_argument("--tls-cert", default=None,
-                    help="TLS certificate PEM for --tls-port (self-signed is generated otherwise)")
-    ap.add_argument("--tls-key", default=None,
-                    help="TLS private key PEM for --tls-port")
-    ap.add_argument("-c", "--command", action="append", default=None,
-                    help="run this command line after startup (repeatable); no interactive console")
-    ap.add_argument("--wait-agent", action="store_true",
-                    help="with -c: wait for the first agent to connect before running the commands")
-    ap.add_argument("--ctl", type=int, default=None, metavar="PORT",
-                    help="also listen for remote operator consoles on this TCP port "
-                         "(see server/taramis_client.py)")
-    ap.add_argument("--headless", action="store_true",
-                    help="do not start the local interactive console (use --ctl to drive the server)")
-    args = ap.parse_args()
-    serve(args.host, args.port, args.http_port, args.tls_port,
-          args.tls_cert, args.tls_key, args.command, args.wait_agent,
-          ctl_port=args.ctl, headless=args.headless)

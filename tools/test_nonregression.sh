@@ -75,4 +75,12 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   ./build_rel/mbc examples/nativeffi_pack/pointers_demo.bc >/dev/null
 fi
 
+# Server feature battery (needs a working python3 and the sqlite3 module):
+# dynamic listeners, state db persistence/restore, client bake, completion.
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]] \
+   && python3 -c "import sqlite3" >/dev/null 2>&1; then
+  say "server feature suite (listeners/sqlite/bake)"
+  python3 tools/test_server_features.py --mbc ./build/mbc
+fi
+
 say "OK"

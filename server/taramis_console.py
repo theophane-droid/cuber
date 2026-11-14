@@ -25,8 +25,9 @@ from taramis_core import REPO_ROOT, ServerState, Agent
 from taramis_core import (C, _compile_tlg_to_bc, _compile_template,
                           _complete_module, _complete_path, _resolve_module,
                           _THREAD_OUT)
+from taramis_commands import OperatorCommandsMixin
 
-class TaramisCLI(cmd.Cmd):
+class TaramisCLI(OperatorCommandsMixin, cmd.Cmd):
     """The operator console.
 
     Conveniences:

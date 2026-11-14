@@ -214,7 +214,7 @@ runnable from the console by bare name.
 | `tools/` | `taramis_lang` compiler, `bcasm` assembler, debugger, test harnesses |
 | `wrappers/` | the purple-team module pack |
 | `agents/` | the bytecode agent + server-side builtins |
-| `server/` | the operator console server (TCP + HTTP beacon listeners, headless mode) and the remote client |
+| `server/` | the operator console server (dynamic listeners, sqlite state, remote baking of configured agents), the operator client |
 | `demos/` | demo capture and render scripts, demo payloads |
 | `docs/` | full documentation, in English |
 

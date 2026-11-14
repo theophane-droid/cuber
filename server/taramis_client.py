@@ -128,6 +128,35 @@ class TaramisClientCmd(cmd.Cmd):
         self._send_line(line)
         return self._recv_response(echo=echo)
 
+    def remote_complete(self, text: str, line: str, begidx: int,
+                        endidx: int) -> List[str]:
+        """Ask the server for its TAB candidates on this console line.
+
+        Falls back to an empty list on any error: completion is a convenience,
+        never a reason to break the REPL.
+        """
+        try:
+            self._send_line(f"_comp {begidx} {endidx} {line}")
+            return [ln for ln in self._recv_response(echo=False)
+                    if not ln.startswith("error:")]
+        except (ConnectionError, OSError):
+            return []
+
+    # ---- completion: local paths + remote candidates -------------------
+
+    def completenames(self, text: str, *_ignored) -> List[str]:
+        """Command-name completion: server command list + our local ones."""
+        names = list(super().completenames(text))
+        for n in self.remote_complete(text, "", 0, 0):
+            if n.startswith(text) and n not in names:
+                names.append(n)
+        return names
+
+    def completedefault(self, text: str, line: str, begidx: int,
+                        endidx: int) -> List[str]:
+        """Any command without a local completer: let the server complete."""
+        return self.remote_complete(text, line, begidx, endidx)
+
     # ---- control verbs --------------------------------------------------
 
     def _query_push_dir(self) -> Optional[Path]:
@@ -159,7 +188,13 @@ class TaramisClientCmd(cmd.Cmd):
             ln = raw.decode("utf-8", "replace")
             if ln.startswith("_BIN "):
                 n = int(ln.split()[1])
-                return self.rdr.read(n)
+                data = self.rdr.read(n)
+                # consume the framing terminator so the next request starts
+                # on a clean line
+                tail = self.rdr.readline()
+                if tail is None or tail.strip() not in (b".", b""):
+                    raise ConnectionError("bad _fetchmod framing")
+                return data
             if ln == ".":
                 return None
             if ln.startswith(".."):
@@ -231,8 +266,8 @@ Like runbc, in the background (fg <id> to follow)."""
 
     def _complete_local_module(self, text: str) -> List[str]:
         out: List[str] = []
-        p = Path(text) if text else Path()
-        d = p.parent if p.parent != Path("") else Path(".")
+        p = Path(text) if text else Path(".")
+        d = p.parent if str(p.parent) else Path(".")
         if d.is_dir():
             for f in sorted(d.glob((p.name or "*") + "*")):
                 if f.is_file() and (not f.suffix or f.suffix.lower() in PUSHED_EXTS):
@@ -240,7 +275,13 @@ Like runbc, in the background (fg <id> to follow)."""
         return out
 
     def complete_runbc(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
-        return self._complete_local_module(text)
+        # local module files first, then the server's own candidates
+        # (wrapper names, push-dir modules, ...)
+        out = self._complete_local_module(text)
+        for cand in self.remote_complete(text, line, begidx, endidx):
+            if cand.startswith(text) and cand not in out:
+                out.append(cand)
+        return out
 
     complete_bgbc = complete_runbc
 
@@ -270,8 +311,10 @@ Upload a file from THIS machine to the agent."""
         self.run(f"upload {shlex.quote(str(dest))} {shlex.quote(parts[1])}")
 
     def complete_upload(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
-        parts = line.split()
-        if len(parts) <= 2:  # first argument: local path
+        # token index: everything typed left of the cursor decides which
+        # argument is being completed (first = local source).
+        words = line[:begidx].split()
+        if len(words) <= 1:  # first argument: local path
             return self._complete_local_path(text)
         return []
 
@@ -306,10 +349,35 @@ Download a file from the agent to THIS machine."""
         print(f"[client] saved {len(data)} bytes to {dest}")
 
     def complete_download(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
-        parts = line.split()
-        if len(parts) == 3:  # third token: local destination
+        # second argument: the local destination path
+        words = line[:begidx].split()
+        if len(words) == 2:  # remote arg done, completing the local one
             return self._complete_local_path(text)
         return []
+
+    def do_bake(self, arg: str) -> None:
+        """bake [linux|win] [k=v ...]
+
+Ask the server to generate a preconfigured agent (bytecode or a full
+self-contained mbc runner); every produced artifact is fetched back to
+this machine automatically."""
+        lines = self.run(f"bake {arg}".rstrip())
+        for ln in lines:
+            if ln.startswith("artifact "):
+                parts = ln.split()
+                if len(parts) != 3:
+                    continue
+                server_path, size = Path(parts[1]), parts[2]
+                data = self.fetch_file(server_path)
+                if data is None:
+                    print(f"[client] could not fetch artifact {server_path.name}")
+                    continue
+                dest = Path(server_path.name)
+                dest.write_bytes(data)
+                print(f"[client] fetched {dest} ({len(data)} bytes)")
+
+    def complete_bake(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
+        return self.remote_complete(text, line, begidx, endidx)
 
     def _complete_local_path(self, text: str) -> List[str]:
         out: List[str] = []

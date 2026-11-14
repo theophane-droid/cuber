@@ -80,7 +80,8 @@ class Console:
         self.logpath = self.tmp / "s.log"
         self.srv = subprocess.Popen(
             [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
-             "--port", str(self.port)],
+             "--port", str(self.port),
+             "--db", str(self.tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=open(self.logpath, "wb"),
             stderr=subprocess.STDOUT)
         e = dict(os.environ)
@@ -290,7 +291,8 @@ def main():
     link_port = free_port()
     srv = subprocess.Popen(
         [sys.executable, "-u", str(REPO / "server" / "taramis_server.py"),
-         "--port", str(port)], stdin=subprocess.PIPE,
+         "--port", str(port), "--db", str(tmp / "state.db")],
+        stdin=subprocess.PIPE,
         stdout=open(tmp / "s.log", "wb"), stderr=subprocess.STDOUT)
     relay_bc = compile_agent(tmp, port, "relay.tlg", link=link_port)
     child_src = (REPO / "agents" / "taramis_agent.tlg").read_text()

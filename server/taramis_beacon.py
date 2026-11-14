@@ -80,8 +80,11 @@ class BeaconHandler(BaseHTTPRequestHandler):
         self.close_connection = True
 
 
-def start_beacon_listener(st: ServerState, host: str, port: int) -> None:
-    """Serve HTTP beacons on `port` (also answers GET / with a plain 200)."""
+def start_beacon_listener(st: ServerState, host: str, port: int):
+    """Serve HTTP beacons on `port` (also answers GET / with a plain 200).
+
+    Returns the server object (stop it via .shutdown()), or None on failure.
+    """
     class Srv(ThreadingHTTPServer):
         daemon_threads = True
         allow_reuse_address = True
@@ -108,8 +111,13 @@ def start_beacon_listener(st: ServerState, host: str, port: int) -> None:
 
     BeaconHandler.do_GET = serve_get  # type: ignore[assignment]
 
-    srv = Srv((host, port))
+    try:
+        srv = Srv((host, port))
+    except OSError as e:
+        print(f"[server] HTTP listener on {host}:{port} failed: {e}")
+        return None
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
 
 
 def _ensure_tls_cert(cert: Optional[str], key: Optional[str]
@@ -140,8 +148,12 @@ def _ensure_tls_cert(cert: Optional[str], key: Optional[str]
 
 
 def start_beacon_listener_tls(st: "ServerState", host: str, port: int,
-                              cert: str, key: str) -> bool:
-    """Serve the same beacon endpoint as HTTP but wrapped in TLS (HTTPS)."""
+                              cert: str, key: str):
+    """Serve the same beacon endpoint as HTTP but wrapped in TLS (HTTPS).
+
+    Returns the server object (can be stopped via .shutdown()), or None on
+    failure (cert load error, port in use, ...).
+    """
     import ssl
     class Srv(ThreadingHTTPServer):
         daemon_threads = True
@@ -157,8 +169,12 @@ def start_beacon_listener_tls(st: "ServerState", host: str, port: int,
         ctx.load_cert_chain(cert, key)
     except (OSError, ssl.SSLError) as e:
         print(f"[server] failed to load TLS cert/key: {e}")
-        return False
-    srv = Srv((host, port))
+        return None
+    try:
+        srv = Srv((host, port))
+    except OSError as e:
+        print(f"[server] HTTPS listener on {host}:{port} failed: {e}")
+        return None
     srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return True
+    return srv
