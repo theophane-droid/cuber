@@ -10,6 +10,6 @@
 - [x] Faire en sorte que le bytecode soit chiffré en mémoire de la même manière que pour les string
 - [x] Change le nom du projet mbc en cuber ainsi que le nom du langage taranis en .cube fais tous les changements nécessaires dans le code
 - [x] Fais une passe avec les repos de yara open source notamment ceux de elastic pour voir ce qui pourrait sonner dans les binaires puis corrige
-- [ ] Fais une passe sur le README pour le rendre plus naturel pour attrayant moins vendure de pommes de terres. Fais une passe sur des projets cyber connus pour voir comment ils s'y prennent
+- [x] Fais une passe sur le README pour le rendre plus naturel pour attrayant moins vendure de pommes de terres. Fais une passe sur des projets cyber connus pour voir comment ils s'y prennent
 - [ ] Transforme le cube_server pour que lorsqu'on est dans le menu principal on ai pas les options dispo de l'agent, que pour que bake montre par défaut comment choisir le listener qu'on bake aussi. Pareil pour le client. Ajoute aussi de l'auto-complétion dans le client et le serveur. Le serveur est toujours en headless car on doit toujours passer par le client
 - [ ] Assure-t-oi que bien que petit (<100K est l'exigence) le prog puisse toujours s'executer même sans les lib adéquates sur la dest

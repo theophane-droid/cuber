@@ -2,76 +2,90 @@
   <img src="docs/logo.png" alt="CUBER logo" width="512">
 </p>
 
-# CUBER: a bytecode implant you actually want to operate
+# CUBER
 
-CUBER is a tiny bytecode VM for adversary-emulation and purple-team work.
-Drop one binary on a box, and from that point on you barely touch the
-machine again: everything the operator does afterwards (recon, module
-runs, tooling, cleanup) is bytecode, sent over the wire and executed by
-the VM.
+CUBER is a bytecode implant framework for adversary emulation and
+purple-team work. One small binary on the target runs a VM; everything
+the operator sends afterwards (recon, tooling, cleanup) is bytecode
+executed by that VM, never native code staged in memory.
 
-The rest of this page is demonstrations, because that is what the tool is:
-everything below is a real run (console + agent over the wire, actual
-binaries, real timings). Only the identity of the demo machine is staged:
-the hostname on screen is a prop, nothing else is scripted.
+Everything on this page is a real run: console and agent over the wire,
+actual binaries, real timings. Only the demo machine's hostname is a
+prop. Nothing else is scripted.
 
-## Why bother with a bytecode implant
+## Why bytecode instead of a BOF
 
-A BOF is compiled C staged into the beacon at runtime: the loader
-**allocates memory, writes the object sections, flips the pages to RX/RWX
-and jumps** to the entry through a function pointer. That is the
-shellcode gesture, rehearsed on every single capability push, and it is
-exactly what defenders are best at catching: RWX transitions, execution
-in unbacked memory, import patching by an in-memory loader. CUBER removes
-the gesture entirely: bytecode is **data**, not native code, and the
-"loader" is the interpreter inside the on-disk binary.
+A compiled-C BOF needs a loader gesture on target: allocate memory,
+write the object, flip pages to RX/RWX, jump through a function
+pointer. Defenders are good at catching exactly that. In CUBER the
+payload is data, and the only thing that ever executes is the
+interpreter that was already on disk.
 
-| | classic BOF (compiled C) | CUBER (bytecode + VM) |
+| | compiled-C BOF | CUBER |
 |---|---|---|
-| staging | alloc, write, RX/RWX flip, jump into fresh memory | bytecode arrives as data and stays in RW heap pages; nothing new ever becomes executable |
-| transfer of execution | call through a function pointer into unbacked memory | the VM's instruction pointer walks the interpreter loop; nothing is jumped to |
-| native calls | resolved and patched by the in-memory loader, then called flat | symbols resolved by name via the OS loader (`dlopen`/`LoadLibrary`), called through a guarded C wrapper |
-| changing behavior | new artifact, same load pattern, every time | `runbc` another job; the binary on the box never moves and does the same thing |
-| replay & audit | rerun approximate source, trust the build | replay the exact bytecode bytes that ran on the wire |
+| staging | allocate, write, flip to RX/RWX, jump | bytecode lands in RW heap and stays there |
+| execution | call into unbacked memory through a pointer | the interpreter walks the bytecode; nothing is jumped to |
+| native calls | resolved and patched by an in-memory loader | resolved by name via the OS loader, called through a guarded wrapper |
+| new behavior | new artifact, same load pattern, every time | one more job over the wire; the binary never changes |
+| audit | re-run approximate source | replay the exact bytes from both camps' captures |
 
-The last row is the purple bargain: the bytecode *is* the evidence,
-byte for byte on both camps' captures; EDR testing happens by varying
-the payload, not the pattern. No exploits, no credential theft, no
-built-in evasion, a programmable engagement runtime. What you run on it
-is yours to justify.
+The last row is the point of the tool for purple work: the bytecode is
+the evidence, byte for byte on both sides. You vary the payload, not
+the pattern.
+
+## Quick start
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+./build/cuber examples/arith.bc      # the VM runs plain bytecode
+```
+
+The engagement loop: one terminal runs the console, the target runs one
+binary with the agent.
+
+```sh
+python3 server/cube_server.py --port 9001     # your console
+./cuber -n agents/cube_agent.bc               # on the target
+```
+
+```sh
+cube> use 1
+cube(1·linux)> runbc sysinfo
+cube(1·linux)> runbc proc_list
+cube(1·linux)> download /etc/hostname hostname.txt
+cube(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
+```
+
+The server can run headless (`--headless --ctl 9000`) and be driven
+from anywhere with `python3 server/cube_client.py --port 9000`; same
+commands, local files pushed for you.
 
 ## Demonstrations
 
-### Build once, run anywhere <a id="deploy"></a>
+### Build once, run anywhere
 
 ![](demos/demo-deploy.gif)
 
-The whole engine in one C11 codebase: the Linux binary is ~70 KB, the
-Windows build (cross-compiled straight from Linux with MinGW) is ~78 KB,
-and the agent (its own bytecode) is under 10 KB. Capabilities are
-removable bytecode modules, never compiled in.
+One C11 codebase: ~70 KB on Linux, ~78 KB cross-compiled with MinGW for
+Windows (demo under Wine). The agent itself is under 10 KB of bytecode.
+Capabilities are bytecode modules, never compiled in.
 
-### The operator console <a id="console"></a>
+### The operator console
 
 ![](demos/demo-console.gif)
 
-The console is where an engagement happens: agents register, you pick one,
-and from there every interaction is a job with streamed output (`last`
-re-runs the previous job). The `modules` command shows what the beacon
-process actually has loaded; directory listing, file reads and the recon
-builtins fork nothing. The server keeps the console listeners and the
-agents; you can run it headless (`--headless --ctl 9000`) and work from
-your own machine with `python3 server/cube_client.py --port 9000`,
-same commands, local files pushed to the server for you.
+Agents register, you pick one, every interaction is a job with streamed
+output. `modules` shows what the beacon actually has loaded. Directory
+listing, file reads and the recon builtins fork nothing.
 
-### Dynamic FFI, from a job, on the connected agent <a id="ffi"></a>
+### Dynamic FFI from a job
 
 ![](demos/demo-ffi.gif)
 
-The payload below is a whole job, sent to the live agent with `runbc`:
-it resolves `uname` and `sysconf` **by name** at runtime, calls them, and
-decodes the real `struct utsname` (6×`char[65]`) out of a pinned memory
-buffer. Two symbols, one C struct, zero compilation on the target:
+This whole job was sent to a live agent with `runbc`. It resolves
+`uname` and `sysconf` by name at runtime and decodes a real
+`struct utsname` out of a pinned buffer:
 
 ```python
 def main():
@@ -95,91 +109,55 @@ def main():
     return 0
 ```
 
-That is the whole trick of CUBER: any C library on the box is an API the
-agent can decide to call at runtime, `vm ffi` lists what is resolved,
-and every call runs under the fault guard (a bad signature is an error
-value, not a dead beacon).
+Any C library on the box becomes an API the agent can call at runtime.
+`vm ffi` lists resolved symbols, and every call runs under the fault
+guard: a wrong signature is an error value, not a dead beacon.
 
-### Same bytecode on Linux and Windows <a id="crossplat"></a>
+### Same bytecode on Linux and Windows
 
 ![](demos/demo-crossplat.gif)
 
-One bytecode file, two runtimes: the Linux build and the cross-compiled
-Windows `cuber.exe` (here under Wine) produce the same result. The
-cross-build is warning-clean and part of the regression suite.
+One bytecode file, two runtimes, same result. The cross-build is
+warning-clean and part of the regression suite.
 
-### Repoint the beacon at runtime <a id="c2ops"></a>
+### Repoint the beacon at runtime
 
 ![](demos/demo-c2ops.gif)
 
-The point is never losing an agent when the engagement moves. Transports
-and C2 endpoints are **runtime config**, and each agent carries several
-ways to reach you: persistent **TCP**, **HTTP** beacons, **HTTPS**
-(beacons POST through the VM's libcurl layer), and **link** mode where
-an agent relays downstream agents through its own socket. `c2 set
-transport ...`, `c2 set host ...`, `c2 set port ...` apply on the next
-beacon cycle and flip the connection mid-engagement, no re-drop, no
-second binary. `c2 set poll` / `c2 set jitter` shape the rhythm the same
-way.
+Transports and C2 endpoints are runtime config. Each agent carries
+several ways to reach you: persistent TCP, HTTP beacons, HTTPS (POST
+through the VM's libcurl layer), and link mode, where an agent relays
+downstream agents through its own socket. `c2 set transport|host|port`
+takes effect on the next beacon cycle, mid-engagement, no re-drop.
 
-### Hook the beacon's Sleep, from a job <a id="hooks"></a>
+### Hook the beacon's Sleep, from a job
 
 ![](demos/demo-hooks.gif)
 
-A job installs a dispatch hook on the agent's own sleep API and stays
-resident: every sleep call lands in bytecode, which XOR-encrypts the
-payload in memory for the whole wait and restores it on wake. A second,
-unrelated job triggers the hook without knowing it exists (`vm hooks`
-lists what is live). This is the Ekko-style sleep obfuscation pattern:
-done from bytecode, nothing patched on disk, nothing loaded twice.
+A job installs a dispatch hook on the agent's sleep API and stays
+resident: each sleep XOR-encrypts the payload for the whole wait and
+restores it on wake. This is the Ekko-style sleep-obfuscation pattern,
+done entirely from bytecode: nothing patched on disk, nothing loaded
+twice. `vm hooks` lists what is live.
 
-### A crashing job never kills the beacon <a id="robust"></a>
+### A crashing job never kills the beacon
 
 ![](demos/demo-robust.gif)
 
-A payload that divides by zero reports its failure and is gone; the VM
-state (stack, frames, memory, sockets) is exactly what it was before.
-Introspection (`vm stat`, `vm mem`) is how you check a beacon that has
-been up for days.
+A job that divides by zero reports its failure and is gone. Stack,
+frames, memory and sockets are exactly what they were before.
+`vm stat` / `vm mem` introspect a beacon that has been up for days.
 
-### Recon without the loud binaries <a id="recon"></a>
+### Recon without child processes
 
 ![](demos/demo-recon.gif)
 
-DNS and LDAP through raw FFI sockets, no `nslookup`, no `ldapsearch`,
-no child process, nothing EDRs like to see alongside an implant. Windows
-twins cover `DsGetDcName`, NetApi32 users/groups/sessions/shares, the
-Toolhelp snapshot walk, same zero-fork discipline.
+DNS and LDAP through raw FFI sockets: no `nslookup`, no `ldapsearch`,
+no forked process next to the implant. Windows builtins cover
+`DsGetDcName`, NetApi32 users/groups/sessions/shares and the Toolhelp
+snapshot walk, same discipline.
 
-### Chain agents behind a single exit <a id="chain"></a>
-
-![](demos/demo-chain.gif)
-
-An agent in link mode accepts TCP from downstream agents and multiplexes
-them to your console through itself: two agents, one network exit,
-remote jobs answered through the relay. Segment pivoting without new
-beachheads, the second agent in the demo is reached purely through the
-first one's socket.
-
-## The loop, in practice
-
-```sh
-# one terminal: your console
-python3 server/cube_server.py --port 9001
-
-# the target: one binary, one line
-./cuber -n agents/cube_agent.bc
-```
-
-```sh
-cube> use 1
-cube(1·linux)> runbc sysinfo
-cube(1·linux)> runbc proc_list
-cube(1·linux)> download /etc/hostname hostname.txt
-cube(1·linux)> c2 jitter 400          # beacon now sleeps 0–800ms extra
-```
-
-For directory recon the console carries AD-shaped builtins:
+AD-shaped helpers are built into the console:
 
 ```sh
 cube(1·linux)> dns _ldap._tcp.dc._msdcs.corp.local srv   # find the DCs
@@ -189,10 +167,18 @@ cube(2·win)>   ldap ou=people,dc=corp,dc=local "(objectClass=person)" \
                          bind=corp\jdupont pass=...
 ```
 
-## Modules: written like normal code
+### Chain agents behind a single exit
 
-Jobs are CUBE (`.cube`), compiled to bytecode. If you can read Python, you
-can read an implant module:
+![](demos/demo-chain.gif)
+
+An agent in link mode accepts TCP from downstream agents and muxes them
+through its own socket: two agents, one network exit, remote jobs
+answered through the relay. Segment pivoting without new beachheads.
+
+## Modules are written like normal code
+
+Jobs are CUBE (`.cube`), a Python-readable subset compiled to bytecode.
+If you can read this, you can read an implant module:
 
 ```python
 lib("kernel32.dll")
@@ -203,14 +189,14 @@ def main():
     print("hostname:", GetComputerNameW())   # the extern auto-wraps OUT WSTR
 ```
 
-The interesting part is the FFI layer: resolve a symbol by name, call it,
-pass `mem.ptr(...)` buffers for structs, the same workflow you'd use in
-C, here scripted. Each native call runs under the fault guard; get the
-signature wrong and you get an error value, not a dead implant.
-`wrappers/` ships a pack of ready-made modules for both platforms,
-runnable from the console by bare name.
+The FFI layer is the interesting part: resolve a symbol by name, call
+it, pass `mem.ptr(...)` buffers for structs, the same workflow you
+would use in C, scripted. Every native call runs under the fault guard;
+get the signature wrong and you get an error value, not a dead implant.
+`wrappers/` ships ready-made modules for both platforms, runnable from
+the console by bare name.
 
-## Under the hood
+## Layout
 
 | piece | what it is |
 |---|---|
@@ -218,26 +204,29 @@ runnable from the console by bare name.
 | `tools/` | `cube_lang` compiler, `bcasm` assembler, debugger, test harnesses |
 | `wrappers/` | the purple-team module pack |
 | `agents/` | the bytecode agent + server-side builtins |
-| `server/` | the operator console server (dynamic listeners, sqlite state, remote baking of configured agents), the operator client |
+| `server/` | operator console server (listeners, sqlite state, remote baking), operator client |
 | `demos/` | demo capture and render scripts, demo payloads |
 | `docs/` | full documentation, in English |
 
-Tests matter here, the repo runs a full regression on every change: VM
-unit tests, bytecode suites, native-FFI suites (including deliberate
-faults), wrapper smoke, a real server+agent end-to-end (TCP and HTTP,
-including an agent that re-points its C2 live), and the cross-build.
+## Testing
+
+The repo runs a full regression on every change: VM unit tests, bytecode
+suites, native-FFI suites (including deliberate faults), wrapper smoke,
+a real server+agent end-to-end (TCP and HTTP, including an agent that
+re-points its C2 live), the cross-build, plus a YARA-corpus audit of the
+output binaries.
 
 ```sh
 bash tools/test_nonregression.sh
 python3 tools/test_cube_e2e.py
 ```
 
-Defenders: yes, read the source. Detection engineering against tooling
-you fully understand is the entire point of purple work.
+Defenders: read the source. Detection engineering against tooling you
+fully understand is the point of purple work.
 
-## A note on scope
+## Scope
 
-CUBER ships no exploits, no evasion tricks, no credential theft. It is a
-programmable runtime for authorized engagements, the payload of the
-payload is yours, and the operator shoulders the authorization checks.
-Use it on networks you are paid to be on.
+CUBER ships no exploits, no evasion tricks, no credential theft. It is
+a programmable runtime for authorized engagements; what you run on it
+is yours, and so is the authorization. Use it on networks you are paid
+to be on.
