@@ -16,22 +16,24 @@ the hostname on screen is a prop, nothing else is scripted.
 Because the classic pattern is expensive. A BOF is compiled C: one build
 per platform and arch, flat memory access, a bad pointer that kills the
 process, and any behavior change means recompile, re-deliver, pray. MBC
-inverts that, capability lives in bytecode on a small, fault-guarded VM:
+inverts that: the capability lives in bytecode, executed by a small,
+fault-guarded VM. Side by side:
 
-- **Dynamic by construction.** Jobs resolve OS functions *by name* at
-  runtime through the FFI layer, and hooks can redefine the agent's own
-  calls mid-flight (the sleep-encryption demo does it in ~20 lines of
-  TLG). Changing what the implant does is *sending a payload*, not
-  shipping a binary.
-- **One bytecode, every host.** A TLG job compiles once and runs
-  unchanged on the Linux and Windows VMs, arch is a runtime detail,
-  not a build matrix.
-- **Faults are job reports, not crashes.** Native calls run under the
-  guard; per-job memory scoping; a payload that divides by zero costs
-  you a job report. The beacon keeps looping.
-- **Both sides can see it.** `vm` introspection shows what is live, and
-  defenders can replay the exact bytes that ran, the whole purple
-  bargain: measurable, explainable, auditable exercises.
+| | classic BOF (compiled C) | MBC (bytecode + VM) |
+|---|---|---|
+| authoring | C, full toolchain, linker quirks per target | TLG, a Python subset; a job is one small file |
+| targets | build matrix: OS x arch x compiler | one bytecode file; the VM is the abstraction layer |
+| changing behavior | recompile, rebuild, re-deliver a new artifact | `runbc` another job; the binary on the box never moves |
+| calling the OS | direct C calls baked in at build time | symbols resolved **by name** at runtime (FFI), buffers as typed MEM handles |
+| a bad pointer / crash | can take the beacon down with it | fault guard returns an error value; the job dies, the beacon keeps looping |
+| mid-exercise instrumentation | needs a new build | dispatch hooks redefine API behavior live (sleep-obfuscation demo: ~20 lines of TLG) |
+| introspection | a debugger, if you are lucky | `vm stat / procs / ffi / hooks` from the console, on the live agent |
+| replay & audit | rerun approximate source, trust the build | replay the exact bytecode bytes that ran on the wire |
+
+That last row is the purple bargain: the bytecode *is* the evidence.
+Detection engineers build rules against what actually executed, byte for
+byte, on both camps' captures; the exercise ends with measurable,
+explainable detections instead of anecdotes.
 
 No exploits, no credential theft, no built-in evasion, a programmable
 exercise runtime. What you run on it is yours to justify.
