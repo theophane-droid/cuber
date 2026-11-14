@@ -5,11 +5,11 @@ title: "Error codes and fault reporting"
 
 All VM errors are typed codes from the `BcErr` enum (`include/bcvm.h`).
 Host programs can map them to a human-readable string with
-`const char* bcvm_errstr(int err)` (implemented in `src/util.c`), the `mbc`
+`const char* bcvm_errstr(int err)` (implemented in `src/util.c`), the `cuber`
 runner prints it on failure:
 
 ```
-mbc: runtime error 62 (procedure argument count mismatch)
+cuber: runtime error 62 (procedure argument count mismatch)
 ```
 
 ## Codes
@@ -59,7 +59,7 @@ code can react without unwinding:
 
 | Hostcall | Failure signature |
 |---|---|
-| `FFI_CALL` | returns `nil` on a native fault and sets `FFI_LAST_ERR = 6`; other FFI errors set codes 1-5 (see `tlg_native_ffi.md`) |
+| `FFI_CALL` | returns `nil` on a native fault and sets `FFI_LAST_ERR = 6`; other FFI errors set codes 1-5 (see `cube_native_ffi.md`) |
 | `NET_CONNECT_TRY` / `NET_SEND_TRY` | return `-1` |
 | `NET_RECV_TRY` | returns `""` |
 | `FILE_READ` etc. | raise normally (policy failures raise, I/O results are values) |
@@ -83,4 +83,4 @@ restored).
 `CALLP` statuses: procedures report `(status, result)` pairs to their caller
 through `RET`. The `CALLP` opcode itself pushes `(status, nil)` when the
 called proc is missing or has a bad argc, so callers can branch on status
-(see `system_procs.md`; TLG exposes this as `callp`/`calltry`).
+(see `system_procs.md`; CUBE exposes this as `callp`/`calltry`).

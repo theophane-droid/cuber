@@ -1,10 +1,10 @@
-# file_write.mbc1 - write text to a file (creates or truncates it).
+# file_write.cube - write text to a file (creates or truncates it).
 #
 # Usage:
 #   cube> runbc wrappers/file_write.bc <path> <text...>
 #
 # Standalone:
-#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py file_write.mbc1 --run -- out.txt hello world
+#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py file_write.cube --run -- out.txt hello world
 
 def main():
     n = args.count()

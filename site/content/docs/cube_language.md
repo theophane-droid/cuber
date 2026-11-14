@@ -1,9 +1,9 @@
 ---
-title: "TLG: a tiny Python-subset language that compiles to BCVM"
+title: "CUBE: a tiny Python-subset language that compiles to BCVM"
 ---
 
 
-TLG is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
+CUBE is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
 
 The parser is CPython's own `ast` module, so your source must be valid Python syntax,
 but only a small set of constructs is allowed.
@@ -16,13 +16,13 @@ any VM changes.
 Compile:
 
 ```bash
-python3 tools/taranis_lang.py examples/lang_v1_hello.tlg -o examples/lang_v1_hello.bc -S
+python3 tools/cube_lang.py examples/lang_v1_hello.cube -o examples/lang_v1_hello.bc -S
 ```
 
 Run:
 
 ```bash
-./build/mbc examples/lang_v1_hello.bc
+./build/cuber examples/lang_v1_hello.bc
 ```
 
 `-S` also writes a `.bcasm` next to the output for debugging.
@@ -50,7 +50,7 @@ def add(a, b):
 ```
 
 Calls to user functions raise on error. BCVM `CALLP` returns `(status, result)`;
-TLG checks `status` and emits `RAISE` if it is non-zero.
+CUBE checks `status` and emits `RAISE` if it is non-zero.
 
 If a function `main()` exists, the compiler automatically calls it after top-level
 statements.
@@ -98,7 +98,7 @@ Rules:
 
 ### `config.set(cat, key, value)` / `config.get(cat, key)`
 
-TLG can access the VM config store (CFG opcodes) using a Python-like surface:
+CUBE can access the VM config store (CFG opcodes) using a Python-like surface:
 
 ```python
 def main():
@@ -147,7 +147,7 @@ def main():
 
 ## Pseudo-modules (ergonomic surface)
 
-TLG exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
+CUBE exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
 They compile directly to hostcalls or VM opcodes.
 
 ### `mem.*`: managed memory handles
@@ -178,14 +178,14 @@ Maps to helpers like `STR_TO_CSTRZ`, `BYTES_CSTRZ_TO_STR`, `STR_TO_UTF16LEZ`,
 
 ### `struct(...)` + `ptr.*` + big-endian helpers
 
-TLG supports a compile-time `struct(...)` directive to describe native layouts,
+CUBE supports a compile-time `struct(...)` directive to describe native layouts,
 generating ergonomic accessors like `MYSTRUCT.field(h)` and `MYSTRUCT.addr_field(h)`.
 
 It also provides:
 - `ptr.*` helpers (`ptr.of`, `ptr.from_mem`, ...)
 - `mem.get_be` / `mem.set_be` and `bytes.get_be` / `bytes.set_be`
 
-See: `docs/tlg_structs.md`.
+See: `docs/cube_structs.md`.
 
 ### `args.*`: runtime argv (set by the runner or the management server)
 
@@ -193,7 +193,7 @@ See: `docs/tlg_structs.md`.
 - `args.get(i)` -> argument `i` as a string
 - `args.get_int(i, default)` -> argument `i` parsed as base-10 int
 
-Sources: trailing command-line arguments of `mbc <file.bc> ...`, or job
+Sources: trailing command-line arguments of `cuber <file.bc> ...`, or job
 arguments sent with `runbc`/`bgbc`.
 
 ### `fs.*`: filesystem (policy: allow_fs)
@@ -272,16 +272,16 @@ def main():
 - reentrancy safe: `ffi.call` on the hooked symbol from inside the hook proc
   reaches the native original directly
 
-Typical purple uses (see `examples/lang_v1_hook_*.tlg`): hook `Sleep` and
+Typical purple uses (see `examples/lang_v1_hook_*.cube`): hook `Sleep` and
 self-encrypt memory during the wait (sleep obfuscation), rewrite
 `CreateRemoteThread`, or instrument any API without touching process or
 program on disk.
 
-Example: `examples/lang_v1_ckpt_rollback.tlg`.
+Example: `examples/lang_v1_ckpt_rollback.cube`.
 
 ### `http.*`: normalized HTTP helpers
 
-`HTTP_REQUEST` returns **two** stack values (`status`, `body`). In TLG V1, every
+`HTTP_REQUEST` returns **two** stack values (`status`, `body`). In CUBE V1, every
 expression must leave exactly one value on the stack, so you should use:
 
 - `http.request_body(method, url, [body], [headers])` -> returns `body` and discards `status`

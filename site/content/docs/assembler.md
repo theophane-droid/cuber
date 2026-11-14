@@ -19,7 +19,7 @@ This guide covers the whole format; the opcode/hostcall tables live in
 
 ```sh
 python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
-./build/mbc examples/arith.bc
+./build/cuber examples/arith.bc
 ```
 
 `--globals N` sets the global slot count. Phase order: the assembler
@@ -72,7 +72,9 @@ source of truth for all tools.
 
 ## Procedures
 
-- `PROCSET <proc id> <argc> <label>`: register a procedure
+- `PROCSET <proc id> <argc> <label> [<name>]`: register a procedure; the
+  optional `<name>` is stored in the module's proc-name map (default: the
+  label without its `fn_` prefix) and shows up in `vm procs` and `bcdis`
 - `CALLP <proc id> <argc>`: call it
 - `ARG <index>`: read an argument of the current frame
 - `RET`: return (the value under the argument area is the result)
@@ -87,7 +89,7 @@ of modules goes through `HOST PROC_IMPORT` and is unloaded with
 
 ## Runtime arguments in procedures
 
-Modules intended for dynamic import (`PROC_IMPORT`, `mbc --program`, the
+Modules intended for dynamic import (`PROC_IMPORT`, `cuber --program`, the
 management server) should:
 
 - be entered at offset 0,

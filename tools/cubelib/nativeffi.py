@@ -1,4 +1,4 @@
-"""Native-FFI high-level preprocessor for MBC1.
+"""Native-FFI high-level preprocessor for CUBE.
 
 This is a *compile-time* source-to-source transformer.
 

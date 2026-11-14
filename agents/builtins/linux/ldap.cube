@@ -21,7 +21,7 @@ LF = "__FILTER__"
 LW = "__BIND__"
 LPW = "__PASS__"
 
-# runtime-resolved libldap symbol handles (globals - mbc1 has no locals)
+# runtime-resolved libldap symbol handles (globals - cube has no locals)
 li_lib = ""
 li_init = -1
 li_opt = -1

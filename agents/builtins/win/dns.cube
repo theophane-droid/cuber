@@ -180,7 +180,7 @@ def _dn_qwire():
 
 def _dn_skip(ps_msg, ps_off):
     # skip a (possibly compressed) domain name at ps_off; returns the offset
-    # AFTER the name, or -1. mbc1 forbids assigning parameters, so the cursor
+    # AFTER the name, or -1. cube forbids assigning parameters, so the cursor
     # walks in the dk_* globals.
     dk_o = ps_off
     dk_guard = 0
@@ -269,7 +269,7 @@ def main():
         return 0
 
     mn_msg = mem.read(mn_rbuf, 0, mn_n)
-    # response flags: byte 3 = RA|Z|AD|CD|rcode (low nibble). mbc1 has no
+    # response flags: byte 3 = RA|Z|AD|CD|rcode (low nibble). cube has no
     # % or division, so strip the known high bits one by one.
     mn_rcode = bytes.get_le(mn_msg, 3, 1)
     while mn_rcode >= 128:

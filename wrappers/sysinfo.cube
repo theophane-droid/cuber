@@ -1,9 +1,9 @@
-# sysinfo.mbc1 - self-contained system information job.
+# sysinfo.cube - self-contained system information job.
 #
 # Prints platform, pointer width and current working directory. Requires no
 # policy privileges. Works standalone or as a management-server job:
 #
-#   python3 tools/cube_lang.py sysinfo.mbc1 --run
+#   python3 tools/cube_lang.py sysinfo.cube --run
 #   cube> runbc wrappers/sysinfo.bc
 
 def main():

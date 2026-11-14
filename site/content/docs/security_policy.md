@@ -46,9 +46,9 @@ default (on). Step budget: **0 (unlimited) is the default**.
 | Max steps | `BCVM_MAX_STEPS=N` (0 = unlimited) | 0 | Instruction budget for the whole run |
 | Max stack | `BCVM_MAX_STACK=2048` | 1024 | VM stack limit |
 
-### CLI flags (mbc runner)
+### CLI flags (cuber runner)
 
-The `mbc` runner also supports a few flags:
+The `cuber` runner also supports a few flags:
 
 - `-n`, `-p` : accepted for compatibility (capabilities are on by default)
 - `-s STEPS` : step budget for the whole run (`-s 0` = unlimited, the default)
@@ -78,7 +78,7 @@ Category `POLY` (ASCII `"POLY"`, hex `0x504F4C59`):
 
 Notes:
 - Internally keys are **FourCC** (4 characters). Some include trailing spaces (`"NET "`, `"FS  "`).
-- The `taranis_lang` compiler accepts shorter string literals (1-4 chars) and right-pads them with spaces,
+- The `cube_lang` compiler accepts shorter string literals (1-4 chars) and right-pads them with spaces,
   so `config.set("POLY", "FS", 1)` is equivalent to `config.set("POLY", "FS  ", 1)`.
 - Values are typed (`int`, `bool`, `float`, `string`). Truthiness follows the VM rules.
 

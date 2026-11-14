@@ -11,10 +11,10 @@ import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
-# ---- Hostcall signatures for the MBC1 surface language
+# ---- Hostcall signatures for the CUBE surface language
 #
 # BCVM hostcalls are not uniform: most push exactly one return value, some push
-# none ("void"), and a few push multiple values. In the MBC1 language model,
+# none ("void"), and a few push multiple values. In the CUBE language model,
 # every expression must leave exactly one value on the stack.
 #
 # Therefore:
@@ -32,7 +32,7 @@ HOSTCALLS_MULTI_RET = {
 }
 
 
-# ---- Pseudo-modules exposed by the MBC1 language
+# ---- Pseudo-modules exposed by the CUBE language
 #
 # These are *compile-time* conveniences; they do not exist at runtime.
 # They compile to VM opcodes or hostcalls.

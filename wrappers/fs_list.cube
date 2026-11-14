@@ -1,12 +1,12 @@
-# fs_list.mbc1 - directory listing job.
+# fs_list.cube - directory listing job.
 #
 # Usage:
 #   cube> runbc wrappers/fs_list.bc <path>
 #   cube> runbc wrappers/fs_list.bc            (lists ".")
 #
 # Standalone:
-#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py fs_list.mbc1 --run
-#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py fs_list.mbc1 --run -- tokyop
+#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py fs_list.cube --run
+#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py fs_list.cube --run -- tokyop
 
 def main():
     target = "."

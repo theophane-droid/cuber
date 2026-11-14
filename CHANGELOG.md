@@ -1,10 +1,11 @@
 # Changelog
 
-Ce fichier résume les évolutions apportées au projet BCVM + TLG pendant cette itération.
+Ce fichier résume les évolutions apportées au projet CUBER (moteur BCVM) pendant cette itération.
 
-> **Renommage** : le langage `MBC1` s'appelle désormais **TLG** (Taranis Language),
-> extension `.tlg`, compilateur `tools/taranis_lang.py`. Les anciennes entrées de ce
-> fichier gardent le nom historique `MBC1`/`mbc1` d'avant le renommage.
+> **Renommage** : le projet s'appelle désormais **CUBER** (binaire `cuber`), et le
+> langage s'appelle **CUBE**, extension `.cube`, compilateur `tools/cube_lang.py`
+> (anciens noms : `MBC1` puis `TLG`/`.tlg`). Les anciennes entrées de ce fichier
+> gardent les noms historiques d'avant ces renommages.
 
 ## Ajouts majeurs
 

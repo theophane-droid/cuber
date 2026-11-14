@@ -3,7 +3,7 @@ title: "bcvm_lib (embedding the VM)"
 ---
 
 
-`bcvm_lib` is the C library exposing the VM and the hostcalls. The `mbc`
+`bcvm_lib` is the C library exposing the VM and the hostcalls. The `cuber`
 binary is a thin runner built on top of it.
 
 This document covers the public API (headers in `include/`), the execution
@@ -49,7 +49,7 @@ from `const char* bcvm_errstr(int err)`.
   bytecodes; returns the number of removed entries.
 
 Procedures and globals are shared between the main bytecode and imported
-modules, plan namespaces accordingly (see `system_procs.md`; the TLG
+modules, plan namespaces accordingly (see `system_procs.md`; the CUBE
 compiler implements the convention with `--proc-id-base` / `--globals-base`).
 
 ### Host / Policy

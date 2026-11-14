@@ -5,7 +5,7 @@
 PUSHS "POST"
 PUSHS "https://postman-echo.com/post"
 PUSHS "{\"hello\":\"world\"}"
-PUSHS "Content-Type: application/json\nX-MBC-Test: 1\n"
+PUSHS "Content-Type: application/json\nX-CUBE-Test: 1\n"
 HOST HTTP_REQUEST 4
 
 ; Print body (bytes)

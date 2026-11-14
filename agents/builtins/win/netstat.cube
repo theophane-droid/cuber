@@ -4,7 +4,7 @@
 #   Windows : GetExtendedTcpTable (iphlpapi, dynamic FFI, AF_INET)
 # Output: one line per socket:
 #   tcp  <local>  <remote>  <state>
-# NOTE: mbc1 has no % or int division, so all byte-order math is done with
+# NOTE: cube has no % or int division, so all byte-order math is done with
 # byte-granular reads (bytes.get_le(..., 1)); STR_BETWEEN cannot express
 # "rest of string" (empty right marker returns ""), hence the _ns_after
 # helper. The Windows FFI path stays INLINE in main() (calling the

@@ -1,4 +1,4 @@
-# exec_capture.mbc1 - run a program and print its captured output.
+# exec_capture.cube - run a program and print its captured output.
 #
 # Self-enables the PROCESS policy via the config store, so it runs unchanged
 # on an agent started without -p (and standalone with BCVM_ALLOW_PROCESS=1).

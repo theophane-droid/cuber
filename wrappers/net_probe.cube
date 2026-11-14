@@ -1,10 +1,10 @@
-# net_probe.mbc1 - TCP connect probe.
+# net_probe.cube - TCP connect probe.
 #
 # Usage:
 #   cube> runbc wrappers/net_probe.bc <host> <port>
 #
 # Standalone (loopback demo):
-#   BCVM_ALLOW_NETWORK=1 python3 tools/cube_lang.py net_probe.mbc1 --run -- 127.0.0.1 9001
+#   BCVM_ALLOW_NETWORK=1 python3 tools/cube_lang.py net_probe.cube --run -- 127.0.0.1 9001
 
 def main():
     n = args.count()

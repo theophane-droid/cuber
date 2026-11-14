@@ -31,9 +31,49 @@ All integers are **little-endian**.
 
 Then the raw code section (`code_size` bytes).
 
+### Proc-name map (version 2)
+
+Modules written with format **version 2** end with an optional proc-name map:
+
+| Field | Type | Description |
+|---|---:|---|
+| n_proc_names | u16 | Map entry count |
+| entries | n × (`u16 proc_id` + `u16 str_idx`) | Proc name = `str_pool[str_idx]` |
+
+Names live in the string pool (not a separate blob) so pool-wide policies
+apply to them too. `PROCSET` attaches the mapped name to the proc table
+entry; the `vm procs` introspection shows it next to the id. Version 1
+modules load fine and simply report `(unnamed)`.
+
 Each string carries a refcount for the pool itself: pushes from `PUSHS`
 increment it, and module unload (`bc_free`) releases it. Strings referenced
 by globals/stack stay valid after module unload.
+
+### At-rest sealing (strings and code)
+
+Pool strings (so also proc names) and module code sections never rest as
+plaintext in process memory:
+
+- The loader XOR-seals pool strings with a key rolled once per run
+  (`_bc_str_seal`). Reads go through `_bc_str_cstr`, which decrypts on the
+  fly into a small rotating scratch ring, wiped on reuse and at every
+  beacon quiescent point (`SLEEP_MS`): a memory dump of an idle beacon
+  shows no static strings.
+- Module code carries the same policy (`_bc_code_seal`): a module is
+  unsealed only while it is the one executing. Imported jobs rest sealed
+  until their first `CALLP`, a caller module is resealed while a callee
+  runs, and the running module is sealed across `SLEEP_MS` between two
+  polls. Sealing is a symmetric XOR keystream keyed on the byte offset,
+  so unsealing restores the exact image.
+- Buffers that transiently held plaintext (loader staging, print render,
+  freed strings/bytes) are wiped before being released (`_bc_wipe_free`),
+  so nothing readable lingers in freed heap chunks.
+
+Runtime-composed strings (concatenation results, hostcall outputs) are
+short-lived heap values and stay plaintext only while in use.
+`tools/check_mem_seal.py` (in the test battery) dumps a live idle
+interpreter and asserts that both the string pool and the code section are
+unreadable in the memory image.
 
 ## Instruction set
 

@@ -1,9 +1,9 @@
 ---
-title: "TLG Structs, Pointers, and Endianness"
+title: "CUBE Structs, Pointers, and Endianness"
 ---
 
 
-TLG provides a **compile-time** `struct(...)` directive that lets you describe
+CUBE provides a **compile-time** `struct(...)` directive that lets you describe
 native-compatible memory layouts and interact with them ergonomically.
 
 This feature does **not** require any VM changes: it compiles down to the
@@ -93,7 +93,7 @@ These are compile-time conveniences:
 
 ## Big endian helpers
 
-The VM only provides `*_get_le` / `*_set_le`. TLG adds:
+The VM only provides `*_get_le` / `*_set_le`. CUBE adds:
 
 - `bytes.get_be(b, off, width)`
 - `bytes.set_be(b, off, width, val)`
@@ -113,4 +113,4 @@ The core pattern is:
 2) pass `STRUCT.addr_field(h)` pointers to `ffi.call(...)`
 3) read back fields via `STRUCT.field(h)`
 
-See `examples/lang_v1_structs_smoke.tlg` and `examples/lang_v1_endian_be.tlg`.
+See `examples/lang_v1_structs_smoke.cube` and `examples/lang_v1_endian_be.cube`.

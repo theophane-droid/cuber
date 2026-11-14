@@ -1,4 +1,4 @@
-# Pointers in MBC1 are just integer addresses returned by mem.ptr(handle).
+# Pointers in CUBE are just integer addresses returned by mem.ptr(handle).
 # To create "T*" or "T**", you allocate memory slots and pass their addresses.
 
 def main():

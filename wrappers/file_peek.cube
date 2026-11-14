@@ -1,10 +1,10 @@
-# file_peek.mbc1 - read the first bytes of a file (hex dump).
+# file_peek.cube - read the first bytes of a file (hex dump).
 #
 # Usage:
 #   cube> runbc wrappers/file_peek.bc <path> [max_bytes]
 #
 # Standalone:
-#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py file_peek.mbc1 --run -- /etc/hostname
+#   BCVM_ALLOW_FS=1 python3 tools/cube_lang.py file_peek.cube --run -- /etc/hostname
 
 MAX_DUMP = 512
 

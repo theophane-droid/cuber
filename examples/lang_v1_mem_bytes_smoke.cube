@@ -1,4 +1,4 @@
-# Smoke-test for the managed memory layer (BYTES + MEM) via MBC1 pseudo-modules.
+# Smoke-test for the managed memory layer (BYTES + MEM) via CUBE pseudo-modules.
 
 def main():
     mem.scope_push()

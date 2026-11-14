@@ -17,7 +17,7 @@ Most host calls push **one** return value, but a few may push multiple values (d
 
 > **Note**: IDs and names are generated from `include/bcvm_ref.h`
 > (`BCVM_HOSTCALL_LIST`), the single source of truth shared by the C
-> dispatcher, the assembler and the TLG compiler (via `tools/refparse.py`).
+> dispatcher, the assembler and the CUBE compiler (via `tools/refparse.py`).
 
 ---
 
@@ -100,7 +100,7 @@ If `restrict_loopback_only` is enabled in policy, only `127.0.0.1`/`::1` are all
 ### Job / module arguments
 
 These are **positional arguments** provided either by the management server
-(`runbc`/`bgbc` with the `JOB` line) or by the `mbc` runner (any arguments
+(`runbc`/`bgbc` with the `JOB` line) or by the `cuber` runner (any arguments
 after the bytecode path on the command line).
 
 - `ARGC (52)`: `() -> int`
@@ -355,8 +355,8 @@ Used by the `vm` builtin and the `vm` console command.
 
 | `what` | Category    | Report contents |
 |--------|-------------|-----------------|
-| `0`    | stat        | one line: `sp=.. fp=.. procs=used/max tomb=.. mem=handles bytes=.. scope=.. socks=used/max ffisyms=used/max hooks=n cfg=n err=code` |
-| `1`    | procs       | one line per proc: `proc <id> argc=<n> addr=<code offset> mod`/`own` |
+| `0`    | stat        | three labeled lines: `vm: stack=sp/max frames=fp/max procs=used/max tombstones=n` `vm: mem_handles=n mem_bytes=n mem_scope=n sockets=n/max` `vm: ffi_symbols=n/256 hooks=n config_entries=n last_error=code` |
+| `1`    | procs       | one line per proc: `proc <id> argc=<n> name=<name|`(unnamed)`> addr=<offset>`` plus ` module`/` imported` flags |
 | `2`    | memory      | one line per MEM handle: `mem <id> len=<n> scope=<n>` (+ ` persistent`) |
 | `3`    | sockets     | one line per open socket: `sock <id> <fd>` |
 | `4`    | config      | one line per config key: `<fourcc>.<cat>.<fourcc>.<key>` + type / len / int value |

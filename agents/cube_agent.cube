@@ -4,7 +4,7 @@
 # server, polls for bytecode jobs, imports each job as procedure 250 and runs
 # it, forwarding job output back to the operator.
 #
-# Quirk to remember when editing this file: mbc1 has ONE shared variable
+# Quirk to remember when editing this file: cube has ONE shared variable
 # namespace (no per-function locals). Every local name below is unique across
 # the whole file, or it would silently alias another function's variable.
 #
