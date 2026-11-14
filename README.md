@@ -11,6 +11,52 @@ everything below is a real run (console + agent over the wire, actual
 binaries, real timings). Only the identity of the demo machine is staged
 — the hostname on screen is a prop; nothing else is scripted.
 
+## Why bother with a bytecode implant
+
+**Dynamic EDR testing.** The point of testing an EDR is not to watch it
+catch defaults — it is to feed it the exact conditions you want to
+measure. Here, every capability is a bytecode module you compose:
+run the silent variant of a tactic, then the loud one, swap one FFI
+call, reorder two jobs, and diff the telemetry. Because the engine is
+one small, boring binary and the interesting behavior is all
+bytecode you send at runtime, you can regression-test a fleet of
+EDR versions against byte-identical exercise suites — vendor updates
+included.
+
+**Red-team exercises on authorized ground.** Beacons, jitter, C2
+repointing mid-exercise, transports (TCP/HTTP), agent chaining behind a
+single exit, upload/download — the whole daily workflow of an
+engagement, without pulling commercial C2 infrastructure into scope.
+The exercise is about tradecraft, not about which license you bought.
+
+**Purple-team work that actually closes loops.** Both sides see the same
+ground truth: the exact bytecode that ran, the jobs that failed, the
+flags that were flipped at runtime. Detection engineers can replay
+captured job bytes through their stack, defenders read the source of
+every technique they are supposed to catch — no obscurity, no
+"trust the vendor" gaps, and training value that survives the exercise.
+
+**Instrumenting the OS without recompiling anything.** Dynamic FFI turns
+every library on the box into an API you call by name from a job;
+dispatch hooks redefine the agent's own API behavior at runtime (the
+sleep-obfuscation demo does it in ~20 lines of TLG). Testing "what
+would the tool do if this call failed / slept / was denied" becomes a
+payload you send, not a patch you write.
+
+**A runtime that survives abuse.** Fault-guarded native calls, deny-by-
+default policies, per-job memory scoping, self-introspection (`vm`)
+— and a hard rule that a custom payload that divides by zero costs
+you one job report, never the beacon. Good tooling for good exercises.
+
+**Small on purpose.** ~70 KB engine, <10 KB agent, one C11 codebase
+for Linux and Windows. Small auditable surface for defenders, tiny
+delivery footprint for operators, and the cross-build is a fixed
+regression, not a hope.
+
+All of that ships without weaponization: no exploits, no credential
+theft, no built-in evasion — MBC is a programmable exercise runtime;
+what you choose to run on it is yours to justify.
+
 ## Demonstrations
 
 ### Build once, run anywhere <a id="deploy"></a>
