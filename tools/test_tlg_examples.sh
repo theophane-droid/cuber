@@ -4,12 +4,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}" )/.." && pwd)"
 cd "$ROOT"
 
-echo "[mbc1] compiling examples/*.mbc1"
-for f in examples/*.mbc1; do
-  out="${f%.mbc1}.bc"
-  python3 tools/mbc1.py "$f" -o "$out" >/dev/null
+echo "[tlg] compiling examples/*.tlg"
+for f in examples/*.tlg; do
+  out="${f%.tlg}.bc"
+  python3 tools/taramis_lang.py "$f" -o "$out" >/dev/null
 done
-echo "[mbc1] compile OK"
+echo "[tlg] compile OK"
 
 echo "[run] hello"
 ./build/mbc examples/lang_v1_hello.bc

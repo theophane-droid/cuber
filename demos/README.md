@@ -6,7 +6,7 @@ terminal replaying the genuine captured output).
 
 | # | file | shows |
 |---|------|-------|
-| 1 | `candidates/demo-quickstart.gif` | compile `.mbc1` -> 565-byte bytecode -> run it |
+| 1 | `candidates/demo-quickstart.gif` | compile `.tlg` -> 565-byte bytecode -> run it |
 | 2 | `candidates/demo-console.gif` | operator console: agents, use, pwd, ls, jobs |
 | 3 | `candidates/demo-zerofork.gif` | zero-fork builtins: id, uptime, netstat, whoami |
 | 4 | `candidates/demo-c2.gif` | live C2 reconfiguration: poll/jitter at runtime |

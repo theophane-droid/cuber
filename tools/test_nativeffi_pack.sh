@@ -6,10 +6,10 @@ cd "$ROOT"
 
 say(){ echo "[nativeffi] $*"; }
 
-say "compile examples/nativeffi_pack/*.mbc1"
-for f in examples/nativeffi_pack/*.mbc1; do
-  out="${f%.mbc1}.bc"
-  python3 tools/mbc1.py "$f" -o "$out" >/dev/null
+say "compile examples/nativeffi_pack/*.tlg"
+for f in examples/nativeffi_pack/*.tlg; do
+  out="${f%.tlg}.bc"
+  python3 tools/taramis_lang.py "$f" -o "$out" >/dev/null
 done
 say "compile OK"
 

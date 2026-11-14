@@ -160,7 +160,7 @@ def main():
     qdir.mkdir(exist_ok=True)
     txn["quickstart"] = shell_scenario(
         "quickstart", "Compile and run bytecode", "$ ", [
-            ("python3 tools/taramis_lang.py examples/lang_v1_hello.mbc1 -o hello.bc", {} ),
+            ("python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -o hello.bc", {} ),
             ("ls -l hello.bc", {}),
             ("./build/mbc hello.bc", {}),
         ])

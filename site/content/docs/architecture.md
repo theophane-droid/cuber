@@ -87,14 +87,14 @@ bytecode or be bound to an imported module:
 
 **proc-id namespaces** (enforced by convention through the compiler, see
 `system_procs.md`): system 0-99, management-agent 100-299, host-program
-300-2999 (mbc1 auto-assignment base), dynamically imported job modules
+300-2999 (tlg auto-assignment base), dynamically imported job modules
 3000-64999 (cleared with `PROC_CLEAR`), compiler helpers 6000+ (job modules)
 / 65000+ (host programs).
 
 ## Global model and module isolation
 
 The VM has a single flat global table (`BCVM_MAX_GLOBALS` slots). All
-modules share it, which is why the MBC1 compiler relocates each module's
+modules share it, which is why the TLG compiler relocates each module's
 globals through `--globals-base`:
 
 - host/base program: `--globals-base 128` (slots 128-255)

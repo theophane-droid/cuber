@@ -15,7 +15,7 @@ deployed `mbc` runner into a remotely-controlled shell that:
 Because it is bytecode, the whole behavior (poll interval, protocol,
 endpoint, retry policy, capabilities) is editable without touching C, and
 it can be recompiled per exercise. The reference implementation is
-`agents/taramis_agent.tlg` (MBC1 source).
+`agents/taramis_agent.tlg` (TLG source).
 
 ## Wire protocol (TCP, line-oriented)
 
@@ -126,7 +126,7 @@ wait (sleep obfuscation), deny-and-log `CreateRemoteThread`, or silent
 instrumentation of any API the payload calls - no LD_PRELOAD and nothing
 modified on disk. The console's `vm hooks` lists what is
 installed on a live beacon. See `docs/host_api.md` (HOOK_INSTALL) and
-`examples/lang_v1_hook_*.mbc1`.
+`examples/lang_v1_hook_*.tlg`.
 
 ## Download framing
 

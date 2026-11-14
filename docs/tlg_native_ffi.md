@@ -1,14 +1,11 @@
----
-title: "Native-FFI: calling system APIs from MBC1"
----
-
+# Native-FFI: calling system APIs from TLG
 
 Goal: call Windows/Linux system APIs simply, from C signatures (Microsoft
 docs / man pages), **without modifying the VM**.
 
-Implementation: `tools/mbc1.py` runs a source-to-source **preprocessor**
-before `ast.parse`. The core lives in `tools/mbc1lib/nativeffi.py` (a
-rule-driven design), and directives expand into ordinary MBC1 functions
+Implementation: `tools/taramis_lang.py` runs a source-to-source **preprocessor**
+before `ast.parse`. The core lives in `tools/tlglib/nativeffi.py` (a
+rule-driven design), and directives expand into ordinary TLG functions
 that use only:
 
 - `ffi.import_` / `ffi.call` / `ffi.last_err`
@@ -99,7 +96,7 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 - **HANDLE**: pass the integer as-is (opaque pointer). Auto rules never
   touch HANDLE arguments.
 
-`mbc1_structs.md` covers the compile-time struct declarations, and
+`tlg_structs.md` covers the compile-time struct declarations, and
 `memory_layer.md` the backing MEM layer.
 
 ## Example pack
@@ -108,15 +105,15 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 
 | file | demonstrates |
 |---|---|
-| `linux_getcwd_auto.mbc1` | `extern("char* getcwd(char* buf, size_t size)")` in auto mode, returns `str` |
-| `linux_readlink_self_exe.mbc1` | raw `readlink` (no NUL on purpose), decoded via `enc.utf8_to_str` |
-| `linux_ffi_fault_guard.mbc1` | **survives a deliberate fault** (bad pointer to `strlen`), errors reported via `FFI_LAST_ERR == 6` |
-| `pointers_demo.mbc1` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
-| `windows_process_image_name.mbc1` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
-| `windows_token_info_blob.mbc1` | auto `GetTokenInformation` (size-query-then-alloc), minimal `TOKEN_ELEVATION` parsing |
-| `windows_createfile_readonly.mbc1` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |
-| `windows_edr_bindings_only.mbc1` | bindings only (no usage): VirtualAllocEx, WriteProcessMemory, CreateRemoteThread, NtMapViewOfSection |
-| `windows_ffi_fault_guard.mbc1` | Windows equivalent of the fault-guard demo (lstrlenA with a bad pointer) |
+| `linux_getcwd_auto.tlg` | `extern("char* getcwd(char* buf, size_t size)")` in auto mode, returns `str` |
+| `linux_readlink_self_exe.tlg` | raw `readlink` (no NUL on purpose), decoded via `enc.utf8_to_str` |
+| `linux_ffi_fault_guard.tlg` | **survives a deliberate fault** (bad pointer to `strlen`), errors reported via `FFI_LAST_ERR == 6` |
+| `pointers_demo.tlg` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
+| `windows_process_image_name.tlg` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
+| `windows_token_info_blob.tlg` | auto `GetTokenInformation` (size-query-then-alloc), minimal `TOKEN_ELEVATION` parsing |
+| `windows_createfile_readonly.tlg` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |
+| `windows_edr_bindings_only.tlg` | bindings only (no usage): VirtualAllocEx, WriteProcessMemory, CreateRemoteThread, NtMapViewOfSection |
+| `windows_ffi_fault_guard.tlg` | Windows equivalent of the fault-guard demo (lstrlenA with a bad pointer) |
 
 The Linux demos run in CI (`tools/test_nativeffi_pack.sh`); the Windows
 demos run unmodified on Windows or under Wine (fault guard included).
@@ -142,4 +139,4 @@ p = mem.get_le(slot, 0, sys.ptr_size())
 ```
 
 Built-in-memory output buffers are also frequently packed with
-`struct("...")` multi-line declarations; see `mbc1_structs.md`.
+`struct("...")` multi-line declarations; see `tlg_structs.md`.

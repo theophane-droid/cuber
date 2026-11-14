@@ -1,9 +1,9 @@
 ---
-title: "MBC1 — a tiny Python-subset language that compiles to BCVM"
+title: "TLG — a tiny Python-subset language that compiles to BCVM"
 ---
 
 
-MBC1 is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
+TLG is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
 
 The parser is CPython's own `ast` module, so your source must be valid Python syntax,
 but only a small set of constructs is allowed.
@@ -16,7 +16,7 @@ any VM changes.
 Compile:
 
 ```bash
-python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -o examples/lang_v1_hello.bc -S
+python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -o examples/lang_v1_hello.bc -S
 ```
 
 Run:
@@ -50,7 +50,7 @@ def add(a, b):
 ```
 
 Calls to user functions raise on error. BCVM `CALLP` returns `(status, result)`;
-MBC1 checks `status` and emits `RAISE` if it is non-zero.
+TLG checks `status` and emits `RAISE` if it is non-zero.
 
 If a function `main()` exists, the compiler automatically calls it after top-level
 statements.
@@ -98,7 +98,7 @@ Rules:
 
 ### `config.set(cat, key, value)` / `config.get(cat, key)`
 
-MBC1 can access the VM config store (CFG opcodes) using a Python-like surface:
+TLG can access the VM config store (CFG opcodes) using a Python-like surface:
 
 ```python
 def main():
@@ -147,7 +147,7 @@ def main():
 
 ## Pseudo-modules (ergonomic surface)
 
-MBC1 exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
+TLG exposes a few **compile-time** pseudo-modules (they do not exist at runtime).
 They compile directly to hostcalls or VM opcodes.
 
 ### `mem.*` — managed memory handles
@@ -178,14 +178,14 @@ Maps to helpers like `STR_TO_CSTRZ`, `BYTES_CSTRZ_TO_STR`, `STR_TO_UTF16LEZ`,
 
 ### `struct(...)` + `ptr.*` + big-endian helpers
 
-MBC1 supports a compile-time `struct(...)` directive to describe native layouts,
+TLG supports a compile-time `struct(...)` directive to describe native layouts,
 generating ergonomic accessors like `MYSTRUCT.field(h)` and `MYSTRUCT.addr_field(h)`.
 
 It also provides:
 - `ptr.*` helpers (`ptr.of`, `ptr.from_mem`, ...)
 - `mem.get_be` / `mem.set_be` and `bytes.get_be` / `bytes.set_be`
 
-See: `docs/mbc1_structs.md`.
+See: `docs/tlg_structs.md`.
 
 ### `args.*` — runtime argv (set by the runner or the management server)
 
@@ -272,16 +272,16 @@ def main():
 - reentrancy safe: `ffi.call` on the hooked symbol from inside the hook proc
   reaches the native original directly
 
-Typical purple uses (see `examples/lang_v1_hook_*.mbc1`): hook `Sleep` and
+Typical purple uses (see `examples/lang_v1_hook_*.tlg`): hook `Sleep` and
 self-encrypt memory during the wait (sleep obfuscation), rewrite
 `CreateRemoteThread`, or instrument any API without touching process or
 program on disk.
 
-Example: `examples/lang_v1_ckpt_rollback.mbc1`.
+Example: `examples/lang_v1_ckpt_rollback.tlg`.
 
 ### `http.*` — normalized HTTP helpers
 
-`HTTP_REQUEST` returns **two** stack values (`status`, `body`). In MBC1 V1, every
+`HTTP_REQUEST` returns **two** stack values (`status`, `body`). In TLG V1, every
 expression must leave exactly one value on the stack, so you should use:
 
 - `http.request_body(method, url, [body], [headers])` -> returns `body` and discards `status`

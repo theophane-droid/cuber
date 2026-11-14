@@ -71,7 +71,7 @@ console, no shell on the target needed.
 
 ## Modules: written like normal code
 
-Jobs are written in MBC1 — a deliberate Python subset (`.tlg`/`.mbc1`)
+Jobs are written in TLG — a deliberate Python subset (`.tlg`)
 that compiles to bytecode. If you can read Python, you can read an
 implant module:
 

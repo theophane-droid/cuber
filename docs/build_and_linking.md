@@ -50,7 +50,7 @@ Notes:
   DLLs (ws2_32 via the static import lib) — no extra runtime dependencies.
 - The cross-build is exercised by the test workflow and produces no
   warnings; a Windows fault-guard/agent smoke test under Wine is included
-  (`examples/nativeffi_pack/windows_ffi_fault_guard.mbc1`, the agent).
+  (`examples/nativeffi_pack/windows_ffi_fault_guard.tlg`, the agent).
 - FFI is enabled by default everywhere; gate it off with `BCVM_ALLOW_FFI=0` (see `host_api.md`).
 
 ## Recommended flags

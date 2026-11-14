@@ -11,7 +11,7 @@
 #   tools/embed_build.sh --bc agents/taramis_agent.bc  [options]
 #
 # Options (all optional except --bc):
-#   --bc FILE          payload: .bc bytecode, or a .tlg/.mbc1 source that is
+#   --bc FILE          payload: .bc bytecode, or a .tlg source that is
 #                      compiled first (host-program compile, default bases)
 #   --out NAME         output binary path (default: ./mbc-agent[-.exe])
 #   --c2-host HOST     bake the C2 host into an agent payload
@@ -86,7 +86,7 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 # ---- prepare the payload bytecode -------------------------------------
 PAYLOAD_BC="$BC"
 case "$BC" in
-  *.tlg|*.mbc1)
+  *.tlg|*.mbc1)  # .mbc1 = legacy alias
     SRC="$BUILD_DIR/payload.tlg"
     cp "$BC" "$SRC"
     # Bake the C2 profile: each config.set("C2", "<KEY>", ...) line is

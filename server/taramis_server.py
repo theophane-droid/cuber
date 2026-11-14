@@ -431,19 +431,19 @@ def _resolve_module(name: str) -> Optional[Path]:
     """Resolve a module reference for runbc/bgbc.
 
     Order:
-    1. literal path as given (.bc/.tlg/.mbc1)
+    1. literal path as given (.bc/.tlg)
     2. local file with an implied extension (sysinfo -> ./sysinfo.bc)
     3. wrappers/ by stem (sysinfo -> wrappers/sysinfo.bc or .tlg)
     """
     p = Path(name)
     if p.exists():
         return p
-    for ext in (".bc", ".tlg", ".mbc1"):
+    for ext in (".bc", ".tlg", ".mbc1"):  # .mbc1 = legacy alias
         cand = Path(name + ext)
         if cand.exists():
             return cand
     wdir = REPO_ROOT / "wrappers"
-    for ext in (".bc", ".tlg", ".mbc1"):
+    for ext in (".bc", ".tlg", ".mbc1"):  # .mbc1 = legacy alias
         cand = wdir / (p.stem + ext)
         if cand.exists():
             return cand
@@ -458,7 +458,7 @@ def _complete_module(text: str) -> List[str]:
         wdir = REPO_ROOT / "wrappers"
         if wdir.is_dir():
             for f in sorted(wdir.glob(text + "*")):
-                if f.suffix in (".bc", ".tlg", ".mbc1"):
+                if f.suffix in (".bc", ".tlg", ".mbc1"):  # .mbc1 = legacy alias
                     out.append(f.stem)
     if not text or has_sep:
         out.extend(_complete_path(text, exts=(".bc", ".tlg", ".mbc1")))
@@ -715,7 +715,7 @@ Stream agent output until the specified job is done."""
         parts = shlex.split(arg)
         if not parts:
             print("usage: runbc <module> [args...]")
-            print("  <module> is a .bc/.tlg/.mbc1 file or a wrappers/ name")
+            print("  <module> is a .bc/.tlg file or a wrappers/ name")
             return
         name = parts[0]
         argv = parts[1:]
@@ -728,7 +728,7 @@ Stream agent output until the specified job is done."""
             return
         path = resolved
         try:
-            if path.suffix.lower() in (".tlg", ".mbc1"):
+            if path.suffix.lower() in (".tlg", ".mbc1"):  # .mbc1 = legacy alias
                 blob = _compile_tlg_to_bc(path)
             else:
                 blob = path.read_bytes()
@@ -747,7 +747,7 @@ Stream agent output until the specified job is done."""
         """runbc <module> [args...]
 
 Send a bytecode module to the agent and follow its output.
-<module> is a .bc/.tlg/.mbc1 file path or a bare wrappers/ name
+<module> is a .bc/.tlg file path or a bare wrappers/ name
 (e.g. 'runbc sysinfo' or 'runbc fs_list /etc')."""
         self._send_module(foreground=True, arg=arg)
 

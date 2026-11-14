@@ -28,9 +28,9 @@ Host features are on by default; `BCVM_ALLOW_FS=0` can re-disable them
 (see `security_policy.md`). The `BCVM_ALLOW_FS=1` prefixes are kept for
 compatibility with restricted hosts.
 
-## 3. Write MBC1 (the fast way)
+## 3. Write TLG (the fast way)
 
-MBC1 is a Python subset compiled to `.bc`. One command compiles *and runs*:
+TLG is a Python subset compiled to `.bc`. One command compiles *and runs*:
 
 ```sh
 python3 tools/taramis_lang.py wrappers/sysinfo.tlg --run
@@ -55,7 +55,7 @@ Write your first program (`hello.tlg`):
 
 ```python
 def main():
-    print("hello from mbc1")
+    print("hello from tlg")
     print("cwd is", sys.cwd())
 
 main()
@@ -101,7 +101,7 @@ Read `agent.md` for the protocol and conventions.
 ## 5. Run the test suites
 
 ```sh
-bash tools/test_mbc1_examples.sh
+bash tools/test_tlg_examples.sh
 BCVM_ALLOW_FFI=1 bash tools/test_nativeffi_pack.sh
 bash wrappers/build.sh
 python3 tools/test_taramis_e2e.py
@@ -109,7 +109,7 @@ python3 tools/test_taramis_e2e.py
 
 ## Where to go next
 
-- Language reference: `mbc1_language.md` and the pseudo-module table it includes.
-- Talking to native system APIs dynamically: `mbc1_native_ffi.md`.
+- Language reference: `tlg_language.md` and the pseudo-module table it includes.
+- Talking to native system APIs dynamically: `tlg_native_ffi.md`.
 - The full hostcall surface: `host_api.md`.
 - Policy model (what the runner may do): `security_policy.md`.

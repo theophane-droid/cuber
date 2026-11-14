@@ -160,7 +160,7 @@ class StructLayout:
         off = f.off + idx * width
         fn = "MEM_GET_LE" if self.endian == "le" else "MEM_GET_BE"
         if fn == "MEM_GET_BE":
-            # implemented in mbc1; for debugger we emulate using bytes
+            # implemented in tlg; for debugger we emulate using bytes
             b = self.rt.host("MEM_READ", int(h), int(off), int(width))[0]
             return int.from_bytes(b, "big", signed=f.kind.startswith("i"))
         return int(self.rt.host(fn, int(h), int(off), int(width))[0])

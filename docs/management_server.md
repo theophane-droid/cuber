@@ -42,15 +42,15 @@ announces (`HELLO linux` / `HELLO windows`).
 
 `<module>` accepts, in resolution order:
 
-1. a file path as given (`.bc`, `.tlg`, `.mbc1`)
+1. a file path as given (`.bc`, `.tlg`, `.tlg`)
 2. a local path with an implied extension (`sysinfo` -> `./sysinfo.bc`)
 3. a bare **wrappers/** name (`runbc sysinfo`, `runbc fs_list /etc`)
 
 TAB-completion offers wrapper names and local module paths. Positional
 arguments are forwarded to the running module and are readable through
-`ARGC` / `ARGV` / `ARGV_INT` (or the MBC1 `args.*` pseudo-module).
+`ARGC` / `ARGV` / `ARGV_INT` (or the TLG `args.*` pseudo-module).
 
-When a `.tlg`/`.mbc1` path is given, the server compiles it on the fly
+When a `.tlg`/`.tlg` path is given, the server compiles it on the fly
 **into the job namespace** (`--proc-id-base 3000 --helper-base 6000`, globals
 base 0), so imported modules are isolated from the agent's own procedure
 and global slots (see `docs/agent.md`, `docs/system_procs.md`).
@@ -71,7 +71,7 @@ These commands compile templates on the fly from:
 - `agents/builtins/win/`
 
 The template directory is chosen from the agent platform. Templates are
-plain MBC1 sources with `__PLACEHOLDER__` tokens (e.g. `__PATH__`,
+plain TLG sources with `__PLACEHOLDER__` tokens (e.g. `__PATH__`,
 `__DATA_HEX__`).
 
 | command | effect |
@@ -136,11 +136,11 @@ runtime (`HOOK_INSTALL` hostcall) - the sleep-obfuscation and API-rewrite
 patterns, straight from jobs. Ship the hook logic as a payload:
 
 ```
-runbc hook_sleep_encrypt.mbc1   # payload hooks Sleep, self-encrypts during waits
+runbc hook_sleep_encrypt.tlg   # payload hooks Sleep, self-encrypts during waits
 vm hooks                        # confirm it is installed (symbol -> proc, depth)
 ```
 
-Ready-made payloads live in `examples/lang_v1_hook_*.mbc1` (getpid rewrite,
+Ready-made payloads live in `examples/lang_v1_hook_*.tlg` (getpid rewrite,
 Sleep self-encryption, CreateRemoteThread deny-and-log). The hook only
 affects calls issued from the agent's own VM through the FFI layer - no
 LD_PRELOAD, no binary patching, nothing touched on disk. `vm hooks` lists

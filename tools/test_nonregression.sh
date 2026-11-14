@@ -5,9 +5,9 @@ cd "$ROOT"
 
 say(){ echo "[nr] $*"; }
 
-say "compile mbc1 examples"
-for f in examples/*.mbc1; do
-  python3 tools/mbc1.py "$f" -o "${f%.mbc1}.bc" >/dev/null
+say "compile tlg examples"
+for f in examples/*.tlg; do
+  python3 tools/taramis_lang.py "$f" -o "${f%.tlg}.bc" >/dev/null
 done
 
 say "build Debug (build/)"
@@ -15,8 +15,8 @@ rm -rf build
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON >/dev/null
 cmake --build build -j 2 >/dev/null
 
-say "run mbc1 example suite (Debug)"
-./tools/test_mbc1_examples.sh >/dev/null
+say "run tlg example suite (Debug)"
+./tools/test_tlg_examples.sh >/dev/null
 
 say "run nativeffi pack suite (Debug)"
 bash ./tools/test_nativeffi_pack.sh >/dev/null

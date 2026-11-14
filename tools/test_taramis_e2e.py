@@ -328,7 +328,7 @@ def main() -> int:
         if not failures:
             # A crashing job must not kill the agent nor block the console:
             # the agent reports the error line and still sends DONE.
-            fail_src = tmp / "failjob.mbc1"
+            fail_src = tmp / "failjob.tlg"
             fail_src.write_text(
                 "def main():\n"
                 "    z = args.count()\n"
@@ -354,7 +354,7 @@ def main() -> int:
             # removes it. The vm introspection must list the hook while it
             # is installed - from a second job, so we check the listing
             # within the same payload.
-            hook_src = tmp / "hookjob.mbc1"
+            hook_src = tmp / "hookjob.tlg"
             hook_src.write_text(
                 "def proc_3500():\n"
                 "    return ffi.call(ffi.import_(\"libc.so.6\", "

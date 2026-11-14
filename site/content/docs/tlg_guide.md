@@ -1,9 +1,9 @@
 ---
-title: "MBC1 Guide"
+title: "TLG Guide"
 ---
 
 
-MBC1 is a tiny, restricted Python-subset language that compiles to BCVM bytecode (`.bc`).
+TLG is a tiny, restricted Python-subset language that compiles to BCVM bytecode (`.bc`).
 
 It is intended for writing **portable automation scripts** that run inside BCVM with a strict security policy.
 
@@ -16,12 +16,12 @@ cmake --build build
 
 The `mbc` runner will be located at `./build/mbc` (or `mbc.exe` on Windows).
 
-## Compile and run an MBC1 program
+## Compile and run an TLG program
 
 The simplest form compiles **and runs** in one command:
 
 ```bash
-python3 tools/taramis_lang.py examples/lang_v1_hello.mbc1 --run
+python3 tools/taramis_lang.py examples/lang_v1_hello.tlg --run
 ```
 
 - `--run` compiles to a temporary `.bc` and executes it with the `mbc`
@@ -36,7 +36,7 @@ BCVM_ALLOW_FS=1 python3 tools/taramis_lang.py wrappers/fs_list.tlg --run -- /etc
 Compile only (`-o` is optional; the default output is `<src>.bc`):
 
 ```bash
-python3 tools/mbc1.py examples/lang_v1_hello.mbc1 -S
+python3 tools/taramis_lang.py examples/lang_v1_hello.tlg -S
 ```
 
 - `-S` also emits a `.bcasm` file alongside the output for debugging.
@@ -66,7 +66,7 @@ A future V2 can add locals (`LOADL/STOREL`).
 
 ### Calling host functions
 
-MBC1 provides a builtin:
+TLG provides a builtin:
 
 ```python
 x = host("TIME_MS")
@@ -79,7 +79,7 @@ Rules:
 
 ### Tuning policy at runtime (CFG)
 
-MBC1 also exposes the VM config store via `config.*`:
+TLG also exposes the VM config store via `config.*`:
 
 ```python
 def main():
@@ -130,16 +130,16 @@ The runner supports a "bootstrap" mode that loads an external bytecode file and 
 
 This is useful for deploying a single executable and swapping the payload at runtime.
 
-## Dynamic procedure import inside MBC1
+## Dynamic procedure import inside TLG
 
-MBC1 can import bytecode into a procedure slot at runtime and then call it
+TLG can import bytecode into a procedure slot at runtime and then call it
 with `callp()` — or with `calltry()`, which never raises on a nonzero
 procedure status (ideal for supervision code: the caller continues even when
 the imported module fails).
 
 See:
-- `examples/lang_v1_dyn_import_file.mbc1` (imports from disk)
-- `examples/lang_v1_dyn_import_http.mbc1` (imports over HTTP)
+- `examples/lang_v1_dyn_import_file.tlg` (imports from disk)
+- `examples/lang_v1_dyn_import_http.tlg` (imports over HTTP)
 
 When a host program imports foreign modules, compile both sides in separate
 namespaces:
@@ -183,12 +183,12 @@ See `embedded_payload.md` for details.
 ## Windows example: process listing via Toolhelp32 (FFI + MEM + PROCESSENTRY32W)
 
 File:
-- `examples/lang_v1_windows_toolhelp.mbc1`
+- `examples/lang_v1_windows_toolhelp.tlg`
 
 Build:
 
 ```bash
-python3 tools/mbc1.py examples/lang_v1_windows_toolhelp.mbc1 -o examples/lang_v1_windows_toolhelp.bc -S
+python3 tools/taramis_lang.py examples/lang_v1_windows_toolhelp.tlg -o examples/lang_v1_windows_toolhelp.bc -S
 ```
 
 Run (Windows, x64):

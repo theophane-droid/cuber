@@ -4,7 +4,7 @@ title: "System procedures and proc-ID namespaces"
 
 
 Procedure IDs (proc ids) are a flat 16-bit space shared by every module in a
-running VM. BCVM reserves ranges and the MBC1 compiler enforces the
+running VM. BCVM reserves ranges and the TLG compiler enforces the
 namespace by relocating auto-assigned ids (see `--proc-id-base`).
 
 ## Standard ranges
@@ -13,7 +13,7 @@ namespace by relocating auto-assigned ids (see `--proc-id-base`).
 |---|---|---|
 | 0-99 | system | PROCSET warns when writing this range |
 | 100-299 | management agent | the agent's poller and import slots |
-| 300-2999 | host/base program functions | mbc1 default `--proc-id-base 300` |
+| 300-2999 | host/base program functions | tlg default `--proc-id-base 300` |
 | 3000-64999 | dynamically imported job modules | server compiles `.tlg` jobs with `--proc-id-base 3000` |
 | 30000-64999 | user-explicit `proc_NNN` ids | free for hand-named procedures |
 | 6000-64999 (helpers) | job-module compiler helpers | `--helper-base 6000` for jobs |

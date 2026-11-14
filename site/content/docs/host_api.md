@@ -17,7 +17,7 @@ Most host calls push **one** return value, but a few may push multiple values (d
 
 > **Note**: IDs and names are generated from `include/bcvm_ref.h`
 > (`BCVM_HOSTCALL_LIST`) — the single source of truth shared by the C
-> dispatcher, the assembler and the MBC1 compiler (via `tools/refparse.py`).
+> dispatcher, the assembler and the TLG compiler (via `tools/refparse.py`).
 
 ---
 

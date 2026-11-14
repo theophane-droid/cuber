@@ -46,7 +46,7 @@ from `const char* bcvm_errstr(int err)`.
   bytecodes; returns the number of removed entries.
 
 Procedures and globals are shared between the main bytecode and imported
-modules — plan namespaces accordingly (see `system_procs.md`; the MBC1
+modules — plan namespaces accordingly (see `system_procs.md`; the TLG
 compiler implements the convention with `--proc-id-base` / `--globals-base`).
 
 ### Host / Policy

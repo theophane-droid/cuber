@@ -1,4 +1,4 @@
-# Job wrappers (ready-to-use MBC1 modules)
+# Job wrappers (ready-to-use TLG modules)
 
 **House rule: introspection wrappers never spawn system commands.** Process
 listing, user identity, environment, machine name are read through the OS
@@ -9,7 +9,7 @@ process. `exec_capture` is the only wrapper that runs a program, because
 that is its documented purpose; it is the explicit opt-in, not a building
 block for the others.
 
-Each file here is a small, self-contained job module written in the MBC1
+Each file here is a small, self-contained job module written in the TLG
 language (`tlg` source, compiled `.bc` bytecode). They run in two modes:
 
 - under the Taramis management server (as remote jobs), and
@@ -71,8 +71,8 @@ way. Output printed by jobs is streamed back to the operator console.
 
 ## Writing your own wrapper
 
-1. Write `mywrapper.tlg` in the MBC1 language (Python subset; see
-   `docs/mbc1_language.md` and `docs/mbc1_guide.md`).
+1. Write `mywrapper.tlg` in the TLG language (Python subset; see
+   `docs/tlg_language.md` and `docs/tlg_guide.md`).
 2. Call `config.set("POLY", ...)` for any policy it expects (FS, PROCESS, ...).
 3. Read inputs from `args.*` so the module works in both modes.
 4. Compile into the job namespace:
