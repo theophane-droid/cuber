@@ -82,7 +82,7 @@ Measured with `BCVM_ENABLE_CURL=OFF`, default feature set, no embedded payload:
 |---------------------------|-------------------------------|--------------|
 | Linux x86_64              | gcc, Release                   | 72,392       |
 | Linux x86_64              | clang + lld, -Oz + ICF        | 67,392       |
-| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 74,752       |
+| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 83,456       |
 
 To get the smallest Linux binary, configure with clang:
 
@@ -106,7 +106,7 @@ distro, no libcurl, missing loader), use `tools/build_portable.sh`:
 bash tools/build_portable.sh   # artifacts land in build_portable/
 ```
 
-- `cuber-musl`: fully static musl build (~186 KB), produced in an Alpine
+- `cuber-musl`: fully static musl build (~174 KB), produced in an Alpine
   container when docker is available. No shared-library dependency at all;
   runs on any x86-64 Linux regardless of the distro's libc.
 - `cuber-static`: fully static glibc build (~1.3 MB), always built locally.

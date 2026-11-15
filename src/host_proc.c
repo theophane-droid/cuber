@@ -2,26 +2,31 @@
 
 #include "host_internal.h"
 
-int host_proc_exec(struct VM *vm, int argc, struct Value *args) {
-  if (check_policy_process(vm) != 0)
+/* Collect PROC-style argv (prog + string args) into out, which the caller
+   zero-initializes with BCVM_MAX_HOSTCALL_ARGS + 2 entries: the NULL
+   terminator is already in place at [n]. Returns the entry count (>=1) or
+   -1 on a wrong type. */
+static int proc_argv(struct Value *args, int argc, const char **out) {
+  if (argc < 1 || args[0].type != VAL_STRING)
     return -1;
-  if (argc < 1)
-    return -1;
-  if (args[0].type != VAL_STRING)
-    return -1;
-  const char *prog = _bc_str_cstr(args[0].as.s);
-  /* Build argv */
-  const char *argv[BCVM_MAX_HOSTCALL_ARGS + 2] = {0};
-  argv[0] = prog;
+  out[0] = _bc_str_cstr(args[0].as.s);
   int n = 1;
   for (int i = 1; i < argc && n < BCVM_MAX_HOSTCALL_ARGS + 1; i++) {
     if (args[i].type != VAL_STRING)
       return -1;
-    argv[n++] = _bc_str_cstr(args[i].as.s);
+    out[n++] = _bc_str_cstr(args[i].as.s);
   }
-  argv[n] = NULL;
+  return n;
+}
+
+int host_proc_exec(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_process(vm) != 0)
+    return -1;
+  const char *argv[BCVM_MAX_HOSTCALL_ARGS + 2] = {0};
+  if (proc_argv(args, argc, argv) < 0)
+    return -1;
   struct ProcResult pr = {0};
-  if (platform_exec(prog, argv, &pr) != 0)
+  if (platform_exec(argv[0], argv, &pr) != 0)
     return -1;
   return push_val(vm, _bc_make_int(pr.exit_code));
 }
@@ -30,17 +35,11 @@ int host_proc_exec(struct VM *vm, int argc, struct Value *args) {
 int host_proc_run_capture(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_process(vm) != 0)
     return -1;
-  if (argc < 1 || args[0].type != VAL_STRING)
-    return -1;
-  const char *prog = _bc_str_cstr(args[0].as.s);
   const char *argvv[BCVM_MAX_HOSTCALL_ARGS + 2] = {0};
-  argvv[0] = prog;
-  int n = 1;
-  for (int i = 1; i < argc && n < BCVM_MAX_HOSTCALL_ARGS + 1; i++) {
-    if (args[i].type != VAL_STRING)
-      return -1;
-    argvv[n++] = _bc_str_cstr(args[i].as.s);
-  }
+  int n = proc_argv(args, argc, argvv);
+  if (n < 0)
+    return -1;
+  const char *prog = argvv[0];
 #ifndef _WIN32
   int fds[2];
   if (pipe(fds) != 0)
@@ -171,17 +170,11 @@ int host_proc_run_stream_open(struct VM *vm, int argc,
                                      struct Value *args) {
   if (check_policy_process(vm) != 0)
     return -1;
-  if (argc < 1 || args[0].type != VAL_STRING)
-    return -1;
-  const char *prog = _bc_str_cstr(args[0].as.s);
   const char *argvv[BCVM_MAX_HOSTCALL_ARGS + 2] = {0};
-  argvv[0] = prog;
-  int n = 1;
-  for (int i = 1; i < argc && n < BCVM_MAX_HOSTCALL_ARGS + 1; i++) {
-    if (args[i].type != VAL_STRING)
-      return -1;
-    argvv[n++] = _bc_str_cstr(args[i].as.s);
-  }
+  int n = proc_argv(args, argc, argvv);
+  if (n < 0)
+    return -1;
+  const char *prog = argvv[0];
   int handle = proc_alloc_slot();
   if (!handle)
     return -1;

@@ -245,7 +245,10 @@ int host_vm_ckpt_push(struct VM *vm, int argc, struct Value *args) {
   return 0;
 }
 
-int host_vm_ckpt_commit(struct VM *vm, int argc, struct Value *args) {
+/* Shared body of ckpt_commit / ckpt_rollback: optional id arg (default 0),
+   one error-int pushed back. */
+static int ckpt_op(struct VM *vm, int argc, struct Value *args,
+                   int (*fn)(struct VM *, uint32_t)) {
   if (argc > 1) return -1;
   uint32_t id = 0;
   if (argc == 1) {
@@ -253,26 +256,17 @@ int host_vm_ckpt_commit(struct VM *vm, int argc, struct Value *args) {
     else if (args[0].type == VAL_NIL) id = 0;
     else { set_error(vm, BCERR_TYPE); id = 0xFFFFFFFFu; }
   }
-  int rc = 0;
-  if (id == 0xFFFFFFFFu) rc = -1; else rc = vm_ckpt_commit(vm, id);
+  int rc = (id == 0xFFFFFFFFu) ? -1 : fn(vm, id);
   int err = (rc == 0) ? 0 : (vm->last_error ? vm->last_error : BCERR_HOSTCALL);
   if (vm->sp >= BCVM_MAX_STACK) return -1;
   vm->stack[vm->sp++] = _bc_make_int((int64_t)err);
   return 0;
 }
 
+int host_vm_ckpt_commit(struct VM *vm, int argc, struct Value *args) {
+  return ckpt_op(vm, argc, args, vm_ckpt_commit);
+}
+
 int host_vm_ckpt_rollback(struct VM *vm, int argc, struct Value *args) {
-  if (argc > 1) return -1;
-  uint32_t id = 0;
-  if (argc == 1) {
-    if (args[0].type == VAL_INT) id = (uint32_t)args[0].as.i;
-    else if (args[0].type == VAL_NIL) id = 0;
-    else { set_error(vm, BCERR_TYPE); id = 0xFFFFFFFFu; }
-  }
-  int rc = 0;
-  if (id == 0xFFFFFFFFu) rc = -1; else rc = vm_ckpt_rollback(vm, id);
-  int err = (rc == 0) ? 0 : (vm->last_error ? vm->last_error : BCERR_HOSTCALL);
-  if (vm->sp >= BCVM_MAX_STACK) return -1;
-  vm->stack[vm->sp++] = _bc_make_int((int64_t)err);
-  return 0;
+  return ckpt_op(vm, argc, args, vm_ckpt_rollback);
 }

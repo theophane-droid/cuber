@@ -18,6 +18,9 @@
 #
 # Usage: bash tools/build_portable.sh
 set -euo pipefail
+# A stale LD_LIBRARY_PATH (e.g. an editor extension shipping its own
+# libstdc++) breaks cmake's plugins; this runner must not inherit it.
+unset LD_LIBRARY_PATH || true
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/build_portable"
 mkdir -p "$OUT"
@@ -41,9 +44,9 @@ check_artifact() {
 
 # ---- flavor 1: musl static (smallest), via docker/Alpine when possible ----
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  say "building the musl static flavor (Alpine container, clang+LTO)"
+  say "building the musl static flavor (Alpine container, clang -Oz)"
   docker run --rm -v "$ROOT":/src alpine:latest sh -c '
-    apk add --no-cache clang lld cmake make >/dev/null 2>&1 &&
+    apk add --no-cache clang lld binutils gcc cmake make >/dev/null 2>&1 &&
     cmake -S /src -B /tmp/b -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_C_COMPILER=clang \
           -DCMAKE_EXE_LINKER_FLAGS=-static >/dev/null &&

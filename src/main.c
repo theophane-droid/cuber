@@ -28,6 +28,24 @@ typedef struct ReplaceSpec {
     const char* path;
 } ReplaceSpec;
 
+/* Everything main allocates, freed once and only once on every exit path.
+   payload_owned tells whether payload_buf was heap-allocated here (the
+   embedded-payload flavor points into read-only static data instead). */
+typedef struct RunState {
+    VM* vm; Host* host; Policy* pol;
+    Bytecode* bc;
+    unsigned char* payload_buf; size_t payload_len;
+    int payload_owned;
+} RunState;
+
+static void run_cleanup(RunState* r){
+    if (r->vm) vm_destroy(r->vm);
+    if (r->host) host_destroy(r->host);
+    if (r->bc) bc_free(r->bc);
+    if (r->payload_owned) _bc_wipe_free(r->payload_buf, r->payload_len);
+    if (r->pol) policy_destroy(r->pol);
+}
+
 static int read_file(const char* path, unsigned char** out_buf, size_t* out_len){
     *out_buf = NULL; *out_len = 0;
     FILE* f = fopen(path, "rb");
@@ -51,7 +69,11 @@ int main(int argc, char** argv){
     ReplaceSpec replaces[16];
     int nrepl = 0;
 
-    Policy* pol = policy_from_env();
+    Bytecode bc;
+    memset(&bc, 0, sizeof(bc));
+    RunState st; memset(&st, 0, sizeof(st));
+    st.bc = &bc;
+    st.pol = policy_from_env();
 
     int i = 1;
     for (; i < argc; i++){
@@ -62,6 +84,7 @@ int main(int argc, char** argv){
         if (strcmp(argv[i], "--replace") == 0 && i + 3 < argc){
             if (nrepl >= (int)(sizeof(replaces)/sizeof(replaces[0]))){
                 fprintf(stderr, "Too many --replace entries\n");
+                run_cleanup(&st);
                 return 1;
             }
             int proc_id = atoi(argv[++i]);
@@ -69,6 +92,7 @@ int main(int argc, char** argv){
             const char* f = argv[++i];
             if (proc_id < 0 || proc_id > 0xFFFF || pargc < 0 || pargc > 0xFF){
                 fprintf(stderr, "Bad --replace PROCID/ARGC\n");
+                run_cleanup(&st);
                 return 1;
             }
             replaces[nrepl].proc_id = (uint16_t)proc_id;
@@ -79,10 +103,10 @@ int main(int argc, char** argv){
         }
 
         if (argv[i][0] == '-'){
-            if (strcmp(argv[i], "-n") == 0) pol->allow_network = true;
-            else if (strcmp(argv[i], "-p") == 0) pol->allow_process = true;
-            else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc){ pol->max_steps = atoi(argv[++i]); }
-            else { usage(argv[0]); return 1; }
+            if (strcmp(argv[i], "-n") == 0) st.pol->allow_network = true;
+            else if (strcmp(argv[i], "-p") == 0) st.pol->allow_process = true;
+            else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc){ st.pol->max_steps = atoi(argv[++i]); }
+            else { usage(argv[0]); run_cleanup(&st); return 1; }
         } else {
             path = argv[i];
             break;
@@ -98,23 +122,16 @@ int main(int argc, char** argv){
     }
 
     /* If --program is used, we run the embedded bootstrap and import the payload as proc id 1. */
-    Bytecode bc;
-    memset(&bc, 0, sizeof(bc));
-    unsigned char* payload_buf = NULL;
-    size_t payload_len = 0;
-    int payload_owned = 0;
-
     if (program_path){
-        if (!read_file(program_path, &payload_buf, &payload_len)){
+        if (!read_file(program_path, &st.payload_buf, &st.payload_len)){
             fprintf(stderr, "Failed to read payload bytecode: %s\n", program_path);
-            policy_destroy(pol);
+            run_cleanup(&st);
             return 1;
         }
-        payload_owned = 1;
+        st.payload_owned = 1;
         if (!bc_load_mem(BCVM_BOOTSTRAP_BC, BCVM_BOOTSTRAP_BC_LEN, &bc)){
             fprintf(stderr, "Failed to load embedded bootstrap bytecode\n");
-            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
-            policy_destroy(pol);
+            run_cleanup(&st);
             return 1;
         }
     } else {
@@ -125,36 +142,33 @@ int main(int argc, char** argv){
             if (BCVM_EMBED_PAYLOAD_BC_LEN > 0){
                 if (!bc_load_mem(BCVM_BOOTSTRAP_BC, BCVM_BOOTSTRAP_BC_LEN, &bc)){
                     fprintf(stderr, "Failed to load embedded bootstrap bytecode\n");
-                    policy_destroy(pol);
+                    run_cleanup(&st);
                     return 1;
                 }
-                payload_buf = (unsigned char*)BCVM_EMBED_PAYLOAD_BC;
-                payload_len = (size_t)BCVM_EMBED_PAYLOAD_BC_LEN;
+                st.payload_buf = (unsigned char*)BCVM_EMBED_PAYLOAD_BC;
+                st.payload_len = (size_t)BCVM_EMBED_PAYLOAD_BC_LEN;
                 program_path = "<embedded>"; /* reuse program_path flow to import proc 1 */
             } else {
                 usage(argv[0]);
                 fprintf(stderr, "No bytecode file provided (and no embedded payload was built).\n");
-                policy_destroy(pol);
+                run_cleanup(&st);
                 return 1;
             }
         } else {
             if (!bc_load_file(path, &bc)){
                 fprintf(stderr, "Failed to load bytecode: %s\n", path);
-                policy_destroy(pol);
+                run_cleanup(&st);
                 return 1;
             }
         }
     }
 
-    Host* host = host_create();
-    if (rt_n > 0) host_set_args(host, rt_n, rt_args);
-    VM* vm = vm_create(&bc, host, pol);
-    if (!vm){
+    st.host = host_create();
+    if (rt_n > 0) host_set_args(st.host, rt_n, rt_args);
+    st.vm = vm_create(&bc, st.host, st.pol);
+    if (!st.vm){
         fprintf(stderr, "Failed to create VM\n");
-        host_destroy(host);
-        bc_free(&bc);
-        if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
-        policy_destroy(pol);
+        run_cleanup(&st);
         return 1;
     }
 
@@ -163,21 +177,13 @@ int main(int argc, char** argv){
         unsigned char* buf = NULL; size_t len = 0;
         if (!read_file(replaces[r].path, &buf, &len)){
             fprintf(stderr, "Failed to read replacement: %s\n", replaces[r].path);
-            vm_destroy(vm);
-            host_destroy(host);
-            bc_free(&bc);
-            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
-            policy_destroy(pol);
+            run_cleanup(&st);
             return 1;
         }
-        if (vm_proc_import(vm, replaces[r].proc_id, replaces[r].argc, buf, len) != 0){
+        if (vm_proc_import(st.vm, replaces[r].proc_id, replaces[r].argc, buf, len) != 0){
             fprintf(stderr, "vm_proc_import failed (proc id=%u)\n", (unsigned)replaces[r].proc_id);
             _bc_wipe_free(buf, len);
-            vm_destroy(vm);
-            host_destroy(host);
-            bc_free(&bc);
-            if (payload_owned) _bc_wipe_free(payload_buf, payload_len);
-            policy_destroy(pol);
+            run_cleanup(&st);
             return 1;
         }
         _bc_wipe_free(buf, len);
@@ -185,29 +191,19 @@ int main(int argc, char** argv){
 
     /* If --program or embedded payload: import payload as proc 1 argc 0 */
     if (program_path){
-        if (vm_proc_import(vm, 1, 0, payload_buf, payload_len) != 0){
+        if (vm_proc_import(st.vm, 1, 0, st.payload_buf, st.payload_len) != 0){
             fprintf(stderr, "Failed to import payload as proc 1\n");
-            vm_destroy(vm);
-            host_destroy(host);
-            bc_free(&bc);
-            /* payload_buf may point to embedded data; only free if it came from a file */
-            if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) _bc_wipe_free(payload_buf, payload_len);
-            policy_destroy(pol);
+            run_cleanup(&st);
             return 1;
         }
     }
 
-    int rc = vm_execute(vm, pol->max_steps);
-    int last_error = bcvm_get_last_error(vm);
+    int rc = vm_execute(st.vm, st.pol->max_steps);
+    int last_error = bcvm_get_last_error(st.vm);
     if (rc != 0){
         fprintf(stderr, "cuber: runtime error %d (%s)\n", last_error, bcvm_errstr(last_error));
     }
 
-    vm_destroy(vm);
-    host_destroy(host);
-    bc_free(&bc);
-    if (payload_buf && program_path && strcmp(program_path, "<embedded>") != 0) _bc_wipe_free(payload_buf, payload_len);
-    policy_destroy(pol);
-
+    run_cleanup(&st);
     return rc == 0 ? 0 : 1;
 }
