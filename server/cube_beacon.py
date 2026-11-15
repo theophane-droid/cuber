@@ -17,7 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from cube_core import (REPO_ROOT, _hex, _readline, _sendall, _unhex,
+from cube_core import (REPO_ROOT, _hex, _sendall, _unhex,
                           C, process_agent_line, ServerState)
 
 class BeaconHandler(BaseHTTPRequestHandler):

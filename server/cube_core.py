@@ -62,18 +62,41 @@ class C:
     RESET = "\033[0m" if _on else ""
 
 
-def _readline(sock: socket.socket) -> Optional[bytes]:
-    buf = bytearray()
-    while True:
-        try:
-            chunk = sock.recv(1)
-        except OSError:
-            return None
-        if not chunk:
-            return None
-        buf += chunk
-        if chunk == b"\n":
-            return bytes(buf)
+class SockReader:
+    """Buffered socket reader: lines or exact byte counts.
+
+    Replaces the byte-at-a-time reader (one recv(1) syscall per byte:
+    a dispatched job's hex bytecode cost tens of thousands of syscalls)
+    and the identical private buffer class in cube_ctl.py.
+    """
+
+    def __init__(self, sock: socket.socket):
+        self.sock = sock
+        self.buf = b""
+
+    def readline(self) -> Optional[bytes]:
+        while b"\n" not in self.buf:
+            try:
+                chunk = self.sock.recv(65536)
+            except OSError:
+                return None
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, self.buf = self.buf.split(b"\n", 1)
+        return line
+
+    def read(self, n: int) -> bytes:
+        while len(self.buf) < n:
+            try:
+                chunk = self.sock.recv(65536)
+            except OSError:
+                break
+            if not chunk:
+                break
+            self.buf += chunk
+        data, self.buf = self.buf[:n], self.buf[n:]
+        return data
 
 
 def _sendall(sock: socket.socket, data: bytes) -> None:
@@ -447,11 +470,14 @@ class AgentThread(threading.Thread):
     def run(self) -> None:
         sock = self.agent.sock
         assert sock is not None
+        rdr = SockReader(sock)
         while True:
-            line_b = _readline(sock)
+            line_b = rdr.readline()
             if line_b is None:
                 break
-            line = line_b.decode("utf-8", errors="replace")
+            # SockReader strips the newline; the wire protocol lines keep it
+            # ("POLL\n" / "DONE\n" / "L <tag> ...\n" are compared exactly).
+            line = line_b.decode("utf-8", errors="replace") + "\n"
             process_agent_line(self.st, self.agent, line, sock)
 
         try:

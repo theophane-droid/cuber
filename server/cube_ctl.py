@@ -26,7 +26,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from cube_core import (_push_dir, _sendall, _THREAD_OUT, ServerState)
+from cube_core import (_push_dir, _sendall, _THREAD_OUT, ServerState, SockReader)
 from cube_console import CubeCLI
 
 
@@ -60,39 +60,7 @@ class _ConnWriter:
     def terminator(self) -> None:
         _sendall(self.sock, b".\n")
 
-class _SockBuf:
-    """Buffered socket reader: lines or exact byte counts."""
-
-    def __init__(self, sock: socket.socket):
-        self.sock = sock
-        self.buf = b""
-
-    def readline(self) -> Optional[bytes]:
-        while b"\n" not in self.buf:
-            try:
-                chunk = self.sock.recv(65536)
-            except OSError:
-                return None
-            if not chunk:
-                return None
-            self.buf += chunk
-        line, self.buf = self.buf.split(b"\n", 1)
-        return line
-
-    def read(self, n: int) -> bytes:
-        while len(self.buf) < n:
-            try:
-                chunk = self.sock.recv(65536)
-            except OSError:
-                break
-            if not chunk:
-                break
-            self.buf += chunk
-        data, self.buf = self.buf[:n], self.buf[n:]
-        return data
-
-
-def _ctl_push(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None:
+def _ctl_push(st: ServerState, rdr: SockReader, w: _ConnWriter, arg: str) -> None:
     """Control verb _pushmod: store client-pushed bytes in the push dir."""
     try:
         name, nbytes = arg.split()
@@ -121,7 +89,7 @@ def _ctl_push(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None:
     w.terminator()
 
 
-def _ctl_fetch(st: ServerState, rdr: _SockBuf, w: _ConnWriter, arg: str) -> None:
+def _ctl_fetch(st: ServerState, rdr: SockReader, w: _ConnWriter, arg: str) -> None:
     """Control verb _fetchmod: return a push-dir file as raw bytes."""
     p = Path(arg.strip()).resolve()
     try:
@@ -183,7 +151,7 @@ def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
     """One operator connection on the control socket."""
     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     print(f"[server] operator console connection from {addr[0]}:{addr[1]}")
-    rdr = _SockBuf(sock)
+    rdr = SockReader(sock)
     w = _ConnWriter(sock)
     cli = CubeCLI(st, interactive=False, writer=w)
     try:
