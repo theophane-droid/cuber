@@ -143,6 +143,11 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "chdir": ("CHDIR", (1,)),
         "errstr": ("ERRSTR", (1,)),  # (code) -> human-readable error name
     },
+    "random": {
+        # Python-parity surface over RANDOM_INT / RANDOM_F01
+        "randint": ("RANDOM_INT", (2,)),      # (lo, hi) -> int, inclusive
+        "random": ("RANDOM_F01", (0,)),       # () -> float in [0, 1)
+    },
     "vm": {
         "introspect": ("VM_INTROSPECT", (1,)),
         "ckpt_push": ("VM_CKPT_PUSH", (0, 1)),

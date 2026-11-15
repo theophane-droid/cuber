@@ -49,13 +49,19 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         self._init_helpers(base=helper_base)
 
     def _init_helpers(self, base: int = 65000) -> None:
-        # These helpers implement BE <-> LE conversions using BYTES_SET/GET_LE.
+        # BE <-> LE conversion helpers (BYTES_SET/GET_LE) and the pure-VM
+        # stdlib helpers (len/min/max/abs) live as real cube procedures so
+        # the language surface needs no dedicated hostcall for them.
         # They are always registered so we can reference them during compilation.
         helpers = {
             "__cuber_bytes_get_be": (0, 3, ["b", "off", "width"]),
             "__cuber_bytes_set_be": (1, 4, ["b", "off", "width", "val"]),
             "__cuber_mem_get_be": (2, 3, ["h", "off", "width"]),
             "__cuber_mem_set_be": (3, 4, ["h", "off", "width", "val"]),
+            "__cuber_len": (4, 1, ["x"]),
+            "__cuber_min": (5, 2, ["a", "b"]),
+            "__cuber_max": (6, 2, ["a", "b"]),
+            "__cuber_abs": (7, 1, ["x"]),
         }
         for name, (off, argc, params) in helpers.items():
             self.funcs[name] = FuncSig(proc_id=base + off, argc=argc, params=params)
@@ -275,6 +281,65 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         self.asm.label(end2)
         # return updated bytes
         self.asm.emit(f"LOADG {g_b}")
+        self.asm.emit("RET")
+
+        # ---- len(x) -> int: strlen for strings, byte length for bytes
+        self.asm.label("fn___cuber_len")
+        # if istype(x, string): return strlen(x)  (ISTYPE pops both operands)
+        self.asm.emit("ARG 0")
+        self.asm.emit("PUSHI #3")
+        self.asm.emit("ISTYPE")
+        lbl_not_str = self.asm.new_label("LEN_NOT_STR")
+        self.asm.emit(f"JF {lbl_not_str}")
+        self.asm.emit("ARG 0")
+        self.asm.emit("HOST STRLEN 1")
+        self.asm.emit("RET")
+        # else: return bytes.len(x)
+        self.asm.label(lbl_not_str)
+        self.asm.emit("ARG 0")
+        self.asm.emit("HOST BYTES_LEN 1")
+        self.asm.emit("RET")
+
+        # ---- min(a, b)
+        self.asm.label("fn___cuber_min")
+        self.asm.emit("ARG 0")
+        self.asm.emit("ARG 1")
+        self.asm.emit("LT")
+        lbl_min_b = self.asm.new_label("MIN_ELSE")
+        self.asm.emit(f"JF {lbl_min_b}")
+        self.asm.emit("ARG 0")
+        self.asm.emit("RET")
+        self.asm.label(lbl_min_b)
+        self.asm.emit("ARG 1")
+        self.asm.emit("RET")
+
+        # ---- max(a, b)
+        self.asm.label("fn___cuber_max")
+        self.asm.emit("ARG 0")
+        self.asm.emit("ARG 1")
+        self.asm.emit("LT")
+        lbl_max_a = self.asm.new_label("MAX_ELSE")
+        self.asm.emit(f"JF {lbl_max_a}")
+        self.asm.emit("ARG 1")
+        self.asm.emit("RET")
+        self.asm.label(lbl_max_a)
+        self.asm.emit("ARG 0")
+        self.asm.emit("RET")
+
+        # ---- abs(x)
+        self.asm.label("fn___cuber_abs")
+        self.asm.emit("ARG 0")
+        self.asm.emit("PUSHI #0")
+        self.asm.emit("LT")
+        lbl_abs_pos = self.asm.new_label("ABS_POS")
+        self.asm.emit(f"JF {lbl_abs_pos}")
+        # 0 - x
+        self.asm.emit("PUSHI #0")
+        self.asm.emit("ARG 0")
+        self.asm.emit("SUB")
+        self.asm.emit("RET")
+        self.asm.label(lbl_abs_pos)
+        self.asm.emit("ARG 0")
         self.asm.emit("RET")
 
         # ---- mem get_be(h, off, width) -> int
@@ -548,6 +613,39 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             self.asm.emit("TOSTR")
             return
 
+        # Builtin: int(x) -> TOINT (VM opcode, no hostcall)
+        if fname == "int":
+            if len(call.args) != 1:
+                die("int(x) takes exactly one argument")
+            self.compile_expr(call.args[0], cur_func)
+            self.asm.emit("TOINT")
+            return
+
+        # Builtin: float(x) -> TOFLT (VM opcode, no hostcall)
+        if fname == "float":
+            if len(call.args) != 1:
+                die("float(x) takes exactly one argument")
+            self.compile_expr(call.args[0], cur_func)
+            self.asm.emit("TOFLT")
+            return
+
+        # Pure-VM stdlib builtins: real cube helper procs, not hostcalls.
+        _STDLIB1 = {"len": "__cuber_len", "abs": "__cuber_abs"}
+        _STDLIB2 = {"min": "__cuber_min", "max": "__cuber_max"}
+        if fname in _STDLIB1:
+            if len(call.args) != 1:
+                die(f"{fname}(x) takes exactly one argument")
+            self.compile_expr(call.args[0], cur_func)
+            self.emit_helper_call(_STDLIB1[fname])
+            return
+        if fname in _STDLIB2:
+            if len(call.args) != 2:
+                die(f"{fname}(a, b) takes exactly two arguments")
+            for a in call.args:
+                self.compile_expr(a, cur_func)
+            self.emit_helper_call(_STDLIB2[fname])
+            return
+
         # Builtin: print(*args)
         if fname == "print":
             for a in call.args:
@@ -610,6 +708,12 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
 
         # User function
         self.emit_call_user_func(fname, call.args, cur_func)
+
+    def emit_helper_call(self, name: str) -> None:
+        """CALLP one of the __cuber_* helper procs and unwrap its result."""
+        fs = self.funcs[name]
+        self.asm.emit(f"CALLP {fs.proc_id} {fs.argc}")
+        self.unwrap_callp_result()
 
     def emit_hostcall_expr(self, hname: str, argc: int) -> None:
         """Emit a hostcall in expression position, guaranteeing exactly one stack result."""

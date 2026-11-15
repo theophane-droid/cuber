@@ -1,0 +1,19 @@
+# CUBE stdlib: real language functions where the VM can do the work,
+# python-parity wrappers (time/random) where an OS call is required.
+def main():
+    s = "hello cube"
+    b = bytes.new(4)
+    print("len(str) =", len(s))
+    print("len(bytes) =", len(b))
+    print("int(3.9) =", int(3.9))
+    print("float(2) =", float(2))
+    print("abs(-5) =", abs(-5))
+    print("min(3, 7) =", min(3, 7))
+    print("max(3, 7) =", max(3, 7))
+    t0 = time.time()
+    time.sleep(0.05)
+    t1 = time.time()
+    print("slept 0.05s, measured =", t1 - t0)
+    print("randints:", random.randint(1, 1000), random.randint(1, 1000))
+    print("random f =", random.random())
+    return 0

@@ -83,6 +83,34 @@ class CubeModulesMixin:
                 return
             die(f"Unknown ptr helper '{method}'")
 
+        # time helpers: python-parity wrappers over TIME_MS / SLEEP_MS
+        if mod == "time":
+            if method == "sleep":
+                # time.sleep(seconds): the VM sleeps in whole milliseconds.
+                if len(args) != 1:
+                    die("time.sleep(seconds) expects 1 arg")
+                self.compile_expr(args[0], cur_func)
+                self.asm.emit("PUSHF #1000.0")
+                self.asm.emit("MUL")
+                self.asm.emit("TOINT")
+                self.asm.emit("HOST SLEEP_MS 1")
+                self.asm.emit("PUSHI #0")
+                return
+            if method == "time":
+                # time.time(): epoch seconds as a float
+                if args:
+                    die("time.time() takes no args")
+                self.asm.emit("HOST TIME_MS 0")
+                self.asm.emit("PUSHF #1000.0")
+                self.asm.emit("DIV")
+                return
+            if method == "time_ms":
+                if args:
+                    die("time.time_ms() takes no args")
+                self.asm.emit("HOST TIME_MS 0")
+                return
+            die(f"Unknown time helper '{method}'")
+
         # http helpers (multi-return hostcall normalization)
         if mod == "http":
             if method == "request_body":

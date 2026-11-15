@@ -93,6 +93,30 @@ Rules:
 - `name` must be a **string literal**
 - keyword arguments are not supported
 
+### `str(x)`
+
+Renders any value to a string (`TOSTR` opcode).
+
+### `int(x)` / `float(x)`
+
+Pure VM opcode conversions (`TOINT`/`TOFLT`), no hostcall:
+`int(3.9)` truncates towards zero like Python's `int()` on floats.
+
+### `len(x)` / `abs(x)` / `min(a, b)` / `max(a, b)`
+
+Real cube helper procedures (`__cuber_len`, `__cuber_abs`, `__cuber_min`,
+`__cuber_max`), not hostcalls: `len` works on strings and bytes, `min`/`max`
+compare with the VM ordering, `abs` negates negatives.
+
+```python
+def main():
+    s = "hello cube"
+    b = bytes.new(4)
+    print(len(s), len(b))   # 10 4
+    print(min(3, 7), max(3, 7), abs(-5))
+    return 0
+```
+
 ### `config.set(cat, key, value)` / `config.get(cat, key)`
 
 CUBE can access the VM config store (CFG opcodes) using a Python-like surface:
@@ -240,8 +264,21 @@ Passing `id` is optional; `0` means "top of checkpoint stack".
 
 `what`: `0` stat line, `1` procs, `2` MEM handles, `3` sockets, `4` config
 store, `5` non-nil globals, `6` resolved FFI symbols, `7` installed dispatch
-hooks. Other values return `nil`. Used by the `vm` builtin - handy to
-leak-check a long-running beacon.
+hooks. Any other value fails the host call (a runtime error). Used by the
+`vm` builtin - handy to leak-check a long-running beacon.
+
+### `time.*`: python-parity clock
+
+- `time.time()` -> epoch seconds as a float (divided from TIME_MS)
+- `time.sleep(seconds)` -> sleeps for the given (int or float) seconds; the
+  underlying SLEEP_MS is also the beacon's quiescent point (memory sealing
+  applies while sleeping)
+- `time.time_ms()` -> raw epoch milliseconds
+
+### `random.*`: python-parity randomness
+
+- `random.randint(lo, hi)` -> inclusive random integer in `[lo, hi]`
+- `random.random()` -> float in `[0, 1)`
 
 ### `hook.*`: FFI dispatch hooks (policy: allow_ffi)
 
