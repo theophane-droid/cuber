@@ -145,10 +145,19 @@ class CubeClientCmd(cmd.Cmd):
     # ---- completion: local paths + remote candidates -------------------
 
     def completenames(self, text: str, *_ignored) -> List[str]:
-        """Command-name completion: server command list + our local ones."""
-        names = list(super().completenames(text))
-        for n in self.remote_complete(text, "", 0, 0):
-            if n.startswith(text) and n not in names:
+        """Command-name completion: server command list + our local ones.
+
+        The server only offers session commands inside an agent session;
+        our local wrappers (runbc, upload, download, ...) follow the same
+        gating so the client never proposes what the server would refuse.
+        """
+        srv = self.remote_complete(text, "", 0, 0)
+        srv_set = {n.strip() for n in srv}
+        local_always = {"help", "exit", "quit", "eof"}
+        names = [n for n in super().completenames(text)
+                 if n.strip() in local_always or n.strip() in srv_set]
+        for n in srv:
+            if n.strip() not in {x.strip() for x in names}:
                 names.append(n)
         return names
 

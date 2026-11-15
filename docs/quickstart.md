@@ -69,10 +69,11 @@ python3 tools/cube_lang.py hello.cube --run
 
 ## 4. Deploy a remotely-controlled runner (agent + server)
 
-Terminal 1, the operator console:
+Terminal 1, the server (always headless; it prints its control port):
 
 ```sh
 python3 server/cube_server.py --port 9001
+python3 server/cube_client.py -p <ctl-port>   # the operator console
 ```
 
 Terminal 2, an agent (edit `SERVER_HOST`/`SERVER_PORT` at the top of
@@ -98,13 +99,11 @@ The agent is a bytecode program: poll the server, import the next job as a
 procedure, run it, stream prints back to the operator, unload it, repeat.
 Read `agent.md` for the protocol and conventions.
 
-Prefer to run the server without a console attached (or drive it from
-another machine)? Start it headless with a control socket and attach the
-operator client:
+The server is always headless: it prints its control socket at startup and
+is driven with the operator client from anywhere:
 
 ```sh
-python3 server/cube_server.py --port 9001 --ctl 9000 --headless
-python3 server/cube_client.py --port 9000   # anywhere that reaches it
+python3 server/cube_client.py --port <ctl-port>   # anywhere that reaches it
 ```
 
 ## 5. Run the test suites

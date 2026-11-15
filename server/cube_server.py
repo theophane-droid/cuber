@@ -12,10 +12,10 @@ The server pieces live in sibling modules:
 - cube_db.py       the local sqlite state store (listeners, agents, jobs)
 
 This module wires them together: listeners, the serve() lifecycle and the
-command-line interface. Nothing is preconfigured at startup unless asked: the
-usual deployment is a headless server plus a control socket, and the operator
-opens listeners with `listen open ...` (they are remembered in the state db
-and reopened on the next start).
+command-line interface. Nothing is preconfigured at startup unless asked:
+the server is always headless, the operator opens listeners with
+`listen open ...` through server/cube_client.py (they are remembered in the
+state db and reopened on the next start).
 
 See docs/management_server.md for the console reference and the
 headless/client workflow.
@@ -95,20 +95,25 @@ def serve(host: str, port: Optional[int] = None,
             cli.onecmd(cmdline)
         return
 
-    if ctl_port:
-        start_control_listener(st, host, ctl_port)
-
-    if headless:
-        print(f"[server] headless mode: no local console "
-              f"(control socket: {' :' + str(ctl_port) if ctl_port else 'off'})")
+    # The server is always headless: the operator drives it through the
+    # control socket with server/cube_client.py. Pick a free port when
+    # --ctl is not given, so a second server never fights over 9000.
+    if ctl_port is None:
+        s = socket.socket()
         try:
-            while True:
-                time.sleep(3600.0)
-        except KeyboardInterrupt:
-            print("[server] shutting down")
-        return
-
-    CubeCLI(st).cmdloop()
+            s.bind((host, 0))
+            ctl_port = s.getsockname()[1]
+        finally:
+            s.close()
+    start_control_listener(st, host, ctl_port)
+    print(f"[server] headless: drive me with the operator client")
+    print(f"[server] control socket: {host}:{ctl_port}  "
+          f"(connect: python3 server/cube_client.py --host <host> --port {ctl_port})")
+    try:
+        while True:
+            time.sleep(3600.0)
+    except KeyboardInterrupt:
+        print("[server] shutting down")
 
 
 if __name__ == "__main__":
@@ -133,10 +138,11 @@ if __name__ == "__main__":
     ap.add_argument("--wait-agent", action="store_true",
                     help="with -c: wait for the first agent to connect before running the commands")
     ap.add_argument("--ctl", type=int, default=None, metavar="PORT",
-                    help="also listen for remote operator consoles on this TCP port "
-                         "(see server/cube_client.py)")
+                    help="control-socket port for the operator client "
+                         "(see server/cube_client.py); default: a free port, "
+                         "chosen and printed at startup")
     ap.add_argument("--headless", action="store_true",
-                    help="do not start the local interactive console (use --ctl to drive the server)")
+                    help="deprecated: the server is always headless now")
     ap.add_argument("--db", default=DEFAULT_DB_PATH, metavar="PATH",
                     help="sqlite state file (listeners, agent sessions, job history); "
                          "default: cube_state.db in the working directory; "

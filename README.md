@@ -41,11 +41,12 @@ cmake --build build -j
 ./build/cuber examples/arith.bc      # the VM runs plain bytecode
 ```
 
-The engagement loop: one terminal runs the console, the target runs one
-binary with the agent.
+The engagement loop: one terminal runs the (headless) server, one runs the
+operator client, the target runs one binary with the agent.
 
 ```sh
-python3 server/cube_server.py --port 9001     # your console
+python3 server/cube_server.py --port 9001     # prints its control port
+python3 server/cube_client.py -p <ctl-port>   # the console, from anywhere
 ./cuber -n agents/cube_agent.bc               # on the target
 ```
 
@@ -77,7 +78,10 @@ Capabilities are bytecode modules, never compiled in.
 
 Agents register, you pick one, every interaction is a job with streamed
 output. `modules` shows what the beacon actually has loaded. Directory
-listing, file reads and the recon builtins fork nothing.
+listing, file reads and the recon builtins fork nothing. The server is
+always headless: you drive it with the operator client
+(`python3 server/cube_client.py --port <ctl-port>`), same commands, local
+files pushed for you.
 
 ### Dynamic FFI from a job
 

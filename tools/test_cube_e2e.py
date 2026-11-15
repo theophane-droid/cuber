@@ -79,15 +79,27 @@ def main() -> int:
             return 1
         print(f"[e2e] agent compiled ({agent_bc.stat().st_size} bytes)")
 
-        # Start server CLI.
+        # Start the server (always headless) + the operator client: the
+        # whole main phase drives the console through the client, exactly
+        # like a real engagement.
+        ctl_port = free_port()
         server_log = tmp / "server.log"
         server_fh = open(server_log, "wb")
         server = subprocess.Popen(
             [sys.executable, "-u", str(REPO / "server" / "cube_server.py"),
              "--port", str(port), "--http-port", str(http_port),
+             "--ctl", str(ctl_port),
              "--db", str(tmp / "state.db")],
             stdin=subprocess.PIPE, stdout=server_fh, stderr=subprocess.STDOUT)
         procs.append(server)
+
+        client_log = tmp / "client.log"
+        client_fh = open(client_log, "wb")
+        cli_proc = subprocess.Popen(
+            [sys.executable, "-u", str(REPO / "server" / "cube_client.py"),
+             "--host", "127.0.0.1", "-p", str(ctl_port)],
+            stdin=subprocess.PIPE, stdout=client_fh, stderr=subprocess.STDOUT)
+        procs.append(cli_proc)
 
         # Start agent.
         agent_log = tmp / "agent.log"
@@ -98,9 +110,9 @@ def main() -> int:
         procs.append(agent)
 
         def send(line: str) -> None:
-            assert server.stdin is not None
-            server.stdin.write((line + "\n").encode())
-            server.stdin.flush()
+            assert cli_proc.stdin is not None
+            cli_proc.stdin.write((line + "\n").encode())
+            cli_proc.stdin.flush()
 
         # Wait for connection: the CLI prints nothing on connect, so probe
         # by asking for the agent list until it appears.
@@ -111,7 +123,7 @@ def main() -> int:
                 failures.append("agent process exited early")
                 break
             send("agents")
-            log = read_all(server_log)
+            log = read_all(client_log)
             if "platform=linux" in log or "platform=windows" in log:
                 ok_agent = True
                 break
@@ -122,10 +134,10 @@ def main() -> int:
         time.sleep(0.5)
 
         def run_job(cmd: str, wait: float) -> str:
-            pos0 = len(server_log.read_bytes())
+            pos0 = len(client_log.read_bytes())
             send(cmd)
             time.sleep(wait)
-            data = server_log.read_bytes()
+            data = client_log.read_bytes()
             return data[pos0:].decode("utf-8", errors="replace")
 
         if not failures:
@@ -578,7 +590,7 @@ def main() -> int:
                 for _ in range(40):
                     send("agents")
                     time.sleep(0.3)
-                    log_tail = read_all(server_log)
+                    log_tail = read_all(client_log)
                     if "transport=link" in log_tail:
                         for ln in log_tail.splitlines():
                             if "transport=link" in ln:
@@ -601,14 +613,21 @@ def main() -> int:
             # chained processes get killed by the finally block
 
         send("exit")
-        server.stdin.close()
+        cli_proc.stdin.close()
+        cli_proc.wait(timeout=5)
+        server.terminate()
         server.wait(timeout=5)
+        client_fh.close()
+        server_fh.close()
+        agent_fh.close()
 
         print(f"[e2e] logs kept in {tmp}")
         if failures:
             print("[e2e] FAILURES:")
             for f in failures:
                 print("  -", f)
+            print("[e2e] client tail:")
+            print("\n".join(read_all(client_log).splitlines()[-30:]))
             print("[e2e] server tail:")
             print("\n".join(read_all(server_log).splitlines()[-30:]))
             print("[e2e] agent log:")

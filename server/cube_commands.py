@@ -137,10 +137,13 @@ the server starts). Open listeners are persisted and reopened on restart."""
     def do_bake(self, arg: str) -> None:
         """bake [linux|win] [k=v ...]
 
-Generate a preconfigured agent: with format=bc just the configured agent
-bytecode (fast, portable .bc for an cuber --program), with format=exe a full
-self-contained cuber binary with the agent embedded (win = cross-compile).
-Options: host, port, transport, poll, jitter, link_port, link_host, format."""
+Generate a preconfigured agent. Without host=/port=/transport=, bake picks
+an OPEN LISTENER: the one listener currently open is baked in by default
+(multiple listeners are listed and `bake listener=<port>` chooses one;
+no listener open is treated the same way as no host). Options:
+host, port, transport, poll, jitter, link_port, link_host, listener,
+format (bc = bytecode only, exe = self-contained cuber runner)."""
+        from cube_listen import list_listeners
         parts = arg.split()
         platform = "linux"
         opts: Dict[str, str] = {}
@@ -152,6 +155,51 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
                 platform = p
         if platform in ("win", "win64", "windows"):
             platform = "win"
+
+        # Which listener do we bake against? In priority order:
+        #   1. explicit listener=<port>
+        #   2. explicit host=/port=/transport= (possibly partial)
+        #   3. the single listener currently open (the common case)
+        #   4. nobody knows -> show how to choose and stop
+        lis = list_listeners(self.st)
+        chosen = None
+        if "listener" in opts:
+            want = str(opts.pop("listener"))
+            for l in lis:
+                if str(l.port) == want:
+                    chosen = l
+            if chosen is None:
+                print(f"no open listener on port {want}; open listeners:")
+                for l in lis:
+                    print(f"  {l.transport:6s} {l.host}:{l.port}")
+                return
+        if chosen is None and not ({"host", "port", "transport"} & opts.keys()):
+            if len(lis) == 1:
+                chosen = lis[0]
+                print(f"[bake] baking the open listener in: "
+                      f"{chosen.transport} {chosen.host}:{chosen.port}")
+            elif not lis:
+                print("no listener open - bake needs to know where the agent")
+                print("should reach you. Open one first:")
+                print("  listen open tcp 9001                  # then: bake")
+                print("or bake against a listener that is not on this server:")
+                print("  bake host=10.0.0.5 port=9001 transport=tcp")
+                return
+            else:
+                print("several listeners open - choose one to bake in:")
+                for l in lis:
+                    print(f"  {l.transport:6s} {l.host}:{l.port}"
+                          f"    bake listener={l.port}")
+                return
+        if chosen is not None:
+            host = chosen.host
+            if host in ("", "0.0.0.0", "::"):
+                host = "127.0.0.1"
+                print(f"[bake] listener binds all interfaces; baking "
+                      f"host=127.0.0.1 (pass host=<reachable-ip> to override)")
+            opts.setdefault("host", host)
+            opts.setdefault("port", str(chosen.port))
+            opts.setdefault("transport", chosen.transport)
         fmt = opts.get("format", "exe")
 
         # C2 profile -> agent source
@@ -211,20 +259,20 @@ Options: host, port, transport, poll, jitter, link_port, link_host, format."""
         print(f"artifact {exe_out} {exe_out.stat().st_size}")
 
     def complete_bake(self, text: str, line: str, begidx: int, endidx: int):
+        from cube_listen import list_listeners
         words = line[:begidx].split()
-        if len(words) == 1:
-            opts = ["linux", "win", "format=bc", "format=exe"]
-        elif text.startswith(("host=", "port=", "transport=", "poll=",
-                               "jitter=", "link_port=", "link_host=")):
-            if text.startswith("transport="):
-                return [t for t in ("transport=tcp", "transport=http",
-                                    "transport=https") if t.startswith(text)]
-            if text.startswith("format="):
-                return [t for t in ("format=bc", "format=exe") if t.startswith(text)]
-            return []
-        else:
-            opts = ["host=", "port=", "transport=", "poll=", "jitter=",
-                    "link_port=", "link_host=", "format="]
+        if text.startswith("transport="):
+            return [t for t in ("transport=tcp", "transport=http",
+                                "transport=https") if t.startswith(text)]
+        if text.startswith("format="):
+            return [t for t in ("format=bc", "format=exe") if t.startswith(text)]
+        lis_opts = []
+        try:
+            lis_opts = [f"listener={l.port}" for l in list_listeners(self.st)]
+        except Exception:
+            pass
+        opts = ["linux", "win", "host=", "port=", "transport=", "poll=",
+                "jitter=", "link_port=", "link_host=", "format=", *lis_opts]
         if text:
             return [o for o in opts if o.startswith(text)]
         return opts
