@@ -25,37 +25,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 
-
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-def compile_agent(tmp: Path, port: int, cuber: str) -> Path:
-    src = (REPO / "agents" / "cube_agent.cube").read_text(encoding="utf-8")
-    src = src.replace('config.set("C2", "PORT", "9001")',
-                      f'config.set("C2", "PORT", "{port}")')
-    cube = tmp / f"agent_{port}.cube"
-    cube.write_text(src, encoding="utf-8")
-    bc = tmp / f"agent_{port}.bc"
-    r = subprocess.run(
-        [sys.executable, str(REPO / "tools" / "cube_lang.py"),
-         str(cube), "-o", str(bc), "--globals-base", "128"],
-        capture_output=True, text=True)
-    if r.returncode != 0:
-        raise RuntimeError("agent compile failed: " + r.stdout + r.stderr)
-    return bc
-
-
-def client_cmd(ctl_port: int, *cmds: str, cwd: Path) -> str:
-    r = subprocess.run(
-        [sys.executable, "-u", str(REPO / "server" / "cube_client.py"),
-         "-p", str(ctl_port), *sum((["-c", c] for c in cmds), [])],
-        capture_output=True, text=True, timeout=60, cwd=str(cwd))
-    return r.stdout
+from testharness import free_port, client_cmd, compile_agent
 
 
 def main() -> int:
@@ -104,7 +74,7 @@ def main() -> int:
         failures.append(f"phase1: http listener not listed: {out[:300]!r}")
 
     # Agent connects to the runtime-opened TCP listener.
-    bc = compile_agent(tmp, agent_port, args.cuber)
+    bc = compile_agent(tmp, agent_port)
     agent = subprocess.Popen([args.cuber, str(bc)],
                              stdout=open(tmp / "agent.log", "wb"),
                              stderr=subprocess.STDOUT)

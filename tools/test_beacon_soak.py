@@ -144,12 +144,7 @@ def handle(conn):
         conn.close()
 
 
-def free_port() -> int:
-    sk = socket.socket()
-    sk.bind(("127.0.0.1", 0))
-    port = sk.getsockname()[1]
-    sk.close()
-    return port
+from testharness import free_port
 
 
 PORT = free_port()

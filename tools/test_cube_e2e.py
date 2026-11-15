@@ -23,28 +23,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 
-
-def read_all(p, chunks: int = 8) -> str:
-    """Read a text file, tolerating a not-yet-flushed writer."""
-    for _ in range(chunks):
-        try:
-            return p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            time.sleep(0.25)
-    return ""
-
-
-def free_port() -> int:
-    s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
-
-
-def compile_agent(tmp: Path) -> Path:
-    # Server host/port are placeholders in the agent source.
-    return None
+from testharness import read_all, free_port
 
 
 def main() -> int:
