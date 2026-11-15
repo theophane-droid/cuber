@@ -101,7 +101,10 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "close_lib": ("FFI_CLOSE_LIB", (1,)),
     },
     "proc": {
-        "import": ("PROC_IMPORT", (3,)),
+        # `proc.import(...)` cannot parse in Python (import is a keyword):
+        # the underscore name is the real surface.
+        "import_": ("PROC_IMPORT", (3,)),
+        "clear": ("PROC_CLEAR", (2,)),   # (min_id, max_id) -> removed count
         # import_file(proc_id, argc, path) and import_http(...) are compiled as
         # higher-level sequences (see compile_module_call).
     },
@@ -110,6 +113,7 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "count": ("ARGC", (0,)),
         "get": ("ARGV", (1,)),
         "get_int": ("ARGV_INT", (2,)),
+        "set_hex": ("ARGS_SET_HEX", (2,)),   # (argc, hex-joined) as the agent feeds jobs
     },
     "fs": {
         "read": ("FILE_READ", (1, 2)),        # (path [, soft]) -> bytes
@@ -128,9 +132,12 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "listen": ("NET_LISTEN", (2,)),        # (host, port) -> listener
     },
     "process": {
-        # Both gated by the PROCESS policy (BCVM_ALLOW_PROCESS=1 / -p).
+        # All gated by the PROCESS policy (BCVM_ALLOW_PROCESS=1 / -p).
         "exec": ("PROC_EXEC", tuple(range(1, 17))),        # (cmd, [args...]) -> exit code
         "capture": ("PROC_RUN_CAPTURE", tuple(range(1, 17))), # (cmd, [args...]) -> output
+        "stream_open": ("PROC_RUN_STREAM_OPEN", tuple(range(1, 17))),  # -> handle
+        "stream_read": ("PROC_RUN_STREAM_READ", (3,)),    # (handle, maxlen, timeout_ms) -> chunk
+        "stream_close": ("PROC_RUN_STREAM_CLOSE", (1,)),  # (handle) -> 1
     },
     "sys": {
         "ptr_size": ("SYS_PTR_SIZE", (0,)),
@@ -142,6 +149,23 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "cwd": ("CWD", (0,)),
         "chdir": ("CHDIR", (1,)),
         "errstr": ("ERRSTR", (1,)),  # (code) -> human-readable error name
+    },
+    "text": {
+        # Existing STR_* / RE_* hostcalls, exposed python-style.
+        "find": ("STR_FIND", (2, 3)),          # (haystack, needle[, from]) -> offset or -1
+        "replace": ("STR_REPLACE", (3,)),      # (hay, old, new) -> all occurrences replaced
+        "contains": ("STR_CONTAINS", (2,)),
+        "startswith": ("STR_STARTSWITH", (2,)),
+        "endswith": ("STR_ENDSWITH", (2,)),
+        "between": ("STR_BETWEEN", (3,)),      # (s, left, right) -> first inner slice
+        "re_match": ("RE_MATCH", (2,)),
+        "re_replace": ("RE_REPLACE", (3,)),
+    },
+    "ws": {
+        "connect": ("WS_CONNECT", (1,)),       # (url) -> ws handle or -1
+        "send": ("WS_SEND", (2,)),             # (ws, string|bytes) -> sent
+        "recv": ("WS_RECV", (1,)),             # (ws) -> payload or ""
+        "close": ("WS_CLOSE", (1,)),
     },
     "random": {
         # Python-parity surface over RANDOM_INT / RANDOM_F01

@@ -18,9 +18,10 @@ from .cube_common import (AsmBuilder, FuncSig, HOSTCALLS_MULTI_RET,
                          die, qstr)
 from .cube_struct import CubeStructMixin
 from .cube_modules import CubeModulesMixin
+from .cube_helpers import CubeHelpersMixin
 
 
-class Compiler(CubeStructMixin, CubeModulesMixin):
+class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
     def __init__(self, ptr_size: int = 8, proc_id_base: int = 300, helper_base: int = 65000,
                  globals_base: int = 0) -> None:
         self.globals: Dict[str, int] = {}
@@ -36,6 +37,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         # (e.g. 128) to keep its globals away from job modules (base 0).
         self.globals_base = globals_base
         self.asm = AsmBuilder()
+        self.loop_stack: List[Tuple[str, str]] = []
 
         # Struct registry (compile-time)
         self.structs: Dict[str, StructDef] = {}
@@ -62,6 +64,11 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             "__cuber_min": (5, 2, ["a", "b"]),
             "__cuber_max": (6, 2, ["a", "b"]),
             "__cuber_abs": (7, 1, ["x"]),
+            "__cuber_bool": (8, 1, ["x"]),
+            "__cuber_clamp": (9, 3, ["x", "lo", "hi"]),
+            "__cuber_round": (10, 1, ["x"]),
+            "__cuber_repeat": (11, 2, ["s", "n"]),
+            "__cuber_pow": (12, 2, ["a", "b"]),
         }
         for name, (off, argc, params) in helpers.items():
             self.funcs[name] = FuncSig(proc_id=base + off, argc=argc, params=params)
@@ -169,217 +176,6 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         self.asm.emit("RET")
 
     # ---- helper procs
-    def emit_helper_bodies(self) -> None:
-        """Emit bodies for internal helper procedures registered in _init_helpers()."""
-        # Shared globals for helpers
-        g_tmp = self.gidx("__cube$tmp")
-        g_tmp2 = self.gidx("__cube$tmp2")
-        g_i = self.gidx("__cube$i")
-        g_byte = self.gidx("__cube$byte")
-        g_b = self.gidx("__cube$b")
-
-        # ---- bytes get_be(b, off, width) -> int
-        self.asm.label("fn___cuber_bytes_get_be")
-        # tmp = bytes.new(width)
-        self.asm.emit("ARG 2")
-        self.asm.emit("HOST BYTES_NEW 1")
-        self.asm.emit(f"STOREG {g_tmp}")
-        # i = 0
-        self.asm.emit("PUSHI #0")
-        self.asm.emit(f"STOREG {g_i}")
-        loop = self.asm.new_label("BE_BGET")
-        end = self.asm.new_label("BE_BGET_END")
-        self.asm.label(loop)
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("ARG 2")
-        self.asm.emit("LT")
-        self.asm.emit(f"JF {end}")
-        # byte = bytes.get_le(b, off + (width-1-i), 1)
-        self.asm.emit("ARG 0")
-        self.asm.emit("ARG 1")
-        self.asm.emit("ARG 2")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("SUB")
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("SUB")
-        self.asm.emit("ADD")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("HOST BYTES_GET_LE 3")
-        self.asm.emit(f"STOREG {g_byte}")
-        # bytes.set_le(tmp, i, 1, byte)
-        self.asm.emit(f"LOADG {g_tmp}")
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit(f"LOADG {g_byte}")
-        self.asm.emit("HOST BYTES_SET_LE 4")
-        self.asm.emit(f"STOREG {g_tmp}")
-        # i += 1
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("ADD")
-        self.asm.emit(f"STOREG {g_i}")
-        self.asm.emit(f"JMP {loop}")
-        self.asm.label(end)
-        # return bytes.get_le(tmp, 0, width)
-        self.asm.emit(f"LOADG {g_tmp}")
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("ARG 2")
-        self.asm.emit("HOST BYTES_GET_LE 3")
-        self.asm.emit("RET")
-
-        # ---- bytes set_be(b, off, width, val) -> bytes
-        self.asm.label("fn___cuber_bytes_set_be")
-        # cur = b
-        self.asm.emit("ARG 0")
-        self.asm.emit(f"STOREG {g_b}")
-        # le = bytes.new(width)
-        self.asm.emit("ARG 2")
-        self.asm.emit("HOST BYTES_NEW 1")
-        self.asm.emit(f"STOREG {g_tmp}")
-        # bytes.set_le(le, 0, width, val)
-        self.asm.emit(f"LOADG {g_tmp}")
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("ARG 2")
-        self.asm.emit("ARG 3")
-        self.asm.emit("HOST BYTES_SET_LE 4")
-        self.asm.emit(f"STOREG {g_tmp}")
-        # i = 0
-        self.asm.emit("PUSHI #0")
-        self.asm.emit(f"STOREG {g_i}")
-        loop2 = self.asm.new_label("BE_BSET")
-        end2 = self.asm.new_label("BE_BSET_END")
-        self.asm.label(loop2)
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("ARG 2")
-        self.asm.emit("LT")
-        self.asm.emit(f"JF {end2}")
-        # byte = bytes.get_le(le, (width-1-i), 1)
-        self.asm.emit(f"LOADG {g_tmp}")
-        self.asm.emit("ARG 2")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("SUB")
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("SUB")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("HOST BYTES_GET_LE 3")
-        self.asm.emit(f"STOREG {g_byte}")
-        # bytes.set_le(b, off+i, 1, byte)
-        self.asm.emit(f"LOADG {g_b}")
-        self.asm.emit("ARG 1")
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("ADD")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit(f"LOADG {g_byte}")
-        self.asm.emit("HOST BYTES_SET_LE 4")
-        self.asm.emit(f"STOREG {g_b}")
-        # i += 1
-        self.asm.emit(f"LOADG {g_i}")
-        self.asm.emit("PUSHI #1")
-        self.asm.emit("ADD")
-        self.asm.emit(f"STOREG {g_i}")
-        self.asm.emit(f"JMP {loop2}")
-        self.asm.label(end2)
-        # return updated bytes
-        self.asm.emit(f"LOADG {g_b}")
-        self.asm.emit("RET")
-
-        # ---- len(x) -> int: strlen for strings, byte length for bytes
-        self.asm.label("fn___cuber_len")
-        # if istype(x, string): return strlen(x)  (ISTYPE pops both operands)
-        self.asm.emit("ARG 0")
-        self.asm.emit("PUSHI #3")
-        self.asm.emit("ISTYPE")
-        lbl_not_str = self.asm.new_label("LEN_NOT_STR")
-        self.asm.emit(f"JF {lbl_not_str}")
-        self.asm.emit("ARG 0")
-        self.asm.emit("HOST STRLEN 1")
-        self.asm.emit("RET")
-        # else: return bytes.len(x)
-        self.asm.label(lbl_not_str)
-        self.asm.emit("ARG 0")
-        self.asm.emit("HOST BYTES_LEN 1")
-        self.asm.emit("RET")
-
-        # ---- min(a, b)
-        self.asm.label("fn___cuber_min")
-        self.asm.emit("ARG 0")
-        self.asm.emit("ARG 1")
-        self.asm.emit("LT")
-        lbl_min_b = self.asm.new_label("MIN_ELSE")
-        self.asm.emit(f"JF {lbl_min_b}")
-        self.asm.emit("ARG 0")
-        self.asm.emit("RET")
-        self.asm.label(lbl_min_b)
-        self.asm.emit("ARG 1")
-        self.asm.emit("RET")
-
-        # ---- max(a, b)
-        self.asm.label("fn___cuber_max")
-        self.asm.emit("ARG 0")
-        self.asm.emit("ARG 1")
-        self.asm.emit("LT")
-        lbl_max_a = self.asm.new_label("MAX_ELSE")
-        self.asm.emit(f"JF {lbl_max_a}")
-        self.asm.emit("ARG 1")
-        self.asm.emit("RET")
-        self.asm.label(lbl_max_a)
-        self.asm.emit("ARG 0")
-        self.asm.emit("RET")
-
-        # ---- abs(x)
-        self.asm.label("fn___cuber_abs")
-        self.asm.emit("ARG 0")
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("LT")
-        lbl_abs_pos = self.asm.new_label("ABS_POS")
-        self.asm.emit(f"JF {lbl_abs_pos}")
-        # 0 - x
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("ARG 0")
-        self.asm.emit("SUB")
-        self.asm.emit("RET")
-        self.asm.label(lbl_abs_pos)
-        self.asm.emit("ARG 0")
-        self.asm.emit("RET")
-
-        # ---- mem get_be(h, off, width) -> int
-        self.asm.label("fn___cuber_mem_get_be")
-        # b = mem.read(h, off, width)
-        self.asm.emit("ARG 0")
-        self.asm.emit("ARG 1")
-        self.asm.emit("ARG 2")
-        self.asm.emit("HOST MEM_READ 3")
-        self.asm.emit(f"STOREG {g_b}")
-        # return __cuber_bytes_get_be(b, 0, width)
-        self.asm.emit(f"LOADG {g_b}")
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("ARG 2")
-        self.asm.emit("CALLP 65000 3")
-        self.unwrap_callp_result()
-        self.asm.emit("RET")
-
-        # ---- mem set_be(h, off, width, val) -> int
-        self.asm.label("fn___cuber_mem_set_be")
-        # tmp = bytes.new(width)
-        self.asm.emit("ARG 2")
-        self.asm.emit("HOST BYTES_NEW 1")
-        self.asm.emit(f"STOREG {g_tmp2}")
-        # __cuber_bytes_set_be(tmp, 0, width, val)
-        self.asm.emit(f"LOADG {g_tmp2}")
-        self.asm.emit("PUSHI #0")
-        self.asm.emit("ARG 2")
-        self.asm.emit("ARG 3")
-        self.asm.emit("CALLP 65001 4")
-        self.unwrap_callp_result()
-        self.asm.emit(f"STOREG {g_tmp2}")
-        # mem.write(h, off, tmp)
-        self.asm.emit("ARG 0")
-        self.asm.emit("ARG 1")
-        self.asm.emit(f"LOADG {g_tmp2}")
-        self.asm.emit("HOST MEM_WRITE 3")
-        self.asm.emit("RET")
-
-    # ---- statements
     def compile_stmt(self, st: ast.stmt, cur_func: Optional[FuncSig]) -> None:
         _set_cur_line(st)
         if isinstance(st, ast.Assign):
@@ -407,6 +203,19 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             self.asm.emit("RET")
             return
 
+        if isinstance(st, ast.Raise):
+            # `raise expr` (or bare `raise` = re-raise the last VM error):
+            # the exception value is the VM error code.
+            if st.exc is None and st.cause is None:
+                self.asm.emit("GETERR")
+            elif st.cause is None:
+                self.compile_expr(st.exc, cur_func)
+            else:
+                die("raise ... from ... is not supported in V1")
+            self.asm.emit("RAISE")
+            self.asm.emit("PUSHI #0")  # keep the expression-statement balance
+            return
+
         if isinstance(st, ast.If):
             else_lbl = self.asm.new_label("ELSE")
             end_lbl = self.asm.new_label("ENDIF")
@@ -427,10 +236,19 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             self.asm.label(start_lbl)
             self.compile_expr(st.test, cur_func)
             self.asm.emit(f"JF {end_lbl}")
+            self.loop_stack.append((start_lbl, end_lbl))
             for s in st.body:
                 self.compile_stmt(s, cur_func)
+            self.loop_stack.pop()
             self.asm.emit(f"JMP {start_lbl}")
             self.asm.label(end_lbl)
+            return
+
+        if isinstance(st, (ast.Break, ast.Continue)):
+            if not self.loop_stack:
+                die("'break'/'continue' outside of a loop")
+            start_lbl, end_lbl = self.loop_stack[-1]
+            self.asm.emit(f"JMP {end_lbl if isinstance(st, ast.Break) else start_lbl}")
             return
 
         if isinstance(st, ast.Pass):
@@ -613,6 +431,22 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             self.asm.emit("TOSTR")
             return
 
+        # Builtins: type(x) -> type code (1 int, 2 float, 3 string, 4 bool,
+        # 5 bytes, 0 nil) and istype(x, code) -> bool
+        if fname == "type":
+            if len(call.args) != 1:
+                die("type(x) takes exactly one argument")
+            self.compile_expr(call.args[0], cur_func)
+            self.asm.emit("TYPE")
+            return
+        if fname == "istype":
+            if len(call.args) != 2:
+                die("istype(x, code) takes exactly two arguments")
+            self.compile_expr(call.args[0], cur_func)
+            self.compile_expr(call.args[1], cur_func)
+            self.asm.emit("ISTYPE")
+            return
+
         # Builtin: int(x) -> TOINT (VM opcode, no hostcall)
         if fname == "int":
             if len(call.args) != 1:
@@ -630,8 +464,25 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
             return
 
         # Pure-VM stdlib builtins: real cube helper procs, not hostcalls.
-        _STDLIB1 = {"len": "__cuber_len", "abs": "__cuber_abs"}
-        _STDLIB2 = {"min": "__cuber_min", "max": "__cuber_max"}
+        _STDLIB1 = {"len": "__cuber_len", "abs": "__cuber_abs",
+                    "bool": "__cuber_bool", "round": "__cuber_round"}
+        _STDLIB2 = {"min": "__cuber_min", "max": "__cuber_max", "pow": "__cuber_pow"}
+        # clamp is the only 3-arg pure-VM stdlib helper
+        if fname == "clamp":
+            if len(call.args) != 3:
+                die("clamp(x, lo, hi) takes exactly three arguments")
+            for a in call.args:
+                self.compile_expr(a, cur_func)
+            self.emit_helper_call("__cuber_clamp")
+            return
+        # repeat(s, n) is special: its first arg is a string
+        if fname == "repeat":
+            if len(call.args) != 2:
+                die("repeat(s, n) takes exactly two arguments")
+            self.compile_expr(call.args[0], cur_func)
+            self.compile_expr(call.args[1], cur_func)
+            self.emit_helper_call("__cuber_repeat")
+            return
         if fname in _STDLIB1:
             if len(call.args) != 1:
                 die(f"{fname}(x) takes exactly one argument")
@@ -662,10 +513,17 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         # keep running when a dynamically imported module errors out.
         if fname == "calltry":
             if not call.args:
-                die("calltry(proc_id, *args) needs at least proc_id")
-            if not (isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, int)):
-                die("calltry(proc_id, *args): proc_id must be an int literal")
-            proc_id = int(call.args[0].value)
+                die("calltry(proc_id_or_fn, *args) needs at least a procedure")
+            t0 = call.args[0]
+            if isinstance(t0, ast.Constant) and isinstance(t0.value, int):
+                proc_id = int(t0.value)
+            elif isinstance(t0, ast.Name):
+                fs0 = self.funcs.get(t0.id)
+                if not fs0:
+                    die(f"calltry: unknown function '{t0.id}'")
+                proc_id = fs0.proc_id
+            else:
+                die("calltry(proc_id_or_fn, *args): procedure must be an int literal or a function name")
             argc = len(call.args) - 1
             if argc > 255:
                 die("calltry: too many args")
@@ -681,10 +539,17 @@ class Compiler(CubeStructMixin, CubeModulesMixin):
         # Useful for calling dynamically imported procedures with fixed ids.
         if fname == "callp":
             if not call.args:
-                die("callp(proc_id, *args) needs at least proc_id")
-            if not (isinstance(call.args[0], ast.Constant) and isinstance(call.args[0].value, int)):
-                die("callp(proc_id, *args): proc_id must be an int literal")
-            proc_id = int(call.args[0].value)
+                die("callp(proc_id_or_fn, *args) needs at least a procedure")
+            t0 = call.args[0]
+            if isinstance(t0, ast.Constant) and isinstance(t0.value, int):
+                proc_id = int(t0.value)
+            elif isinstance(t0, ast.Name):
+                fs0 = self.funcs.get(t0.id)
+                if not fs0:
+                    die(f"callp: unknown function '{t0.id}'")
+                proc_id = fs0.proc_id
+            else:
+                die("callp(proc_id_or_fn, *args): procedure must be an int literal or a function name")
             argc = len(call.args) - 1
             if argc > 255:
                 die("callp: too many args")

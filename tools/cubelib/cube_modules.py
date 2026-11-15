@@ -83,6 +83,16 @@ class CubeModulesMixin:
                 return
             die(f"Unknown ptr helper '{method}'")
 
+        # net helpers: the raw hostcalls want the port as a STRING; the
+        # language accepts int or string and coerces with TOSTR (idempotent
+        # on strings, converts ints/floats at run time).
+        if mod == "net" and method in ("connect", "listen") and len(args) == 2:
+            self.compile_expr(args[0], cur_func)
+            self.compile_expr(args[1], cur_func)
+            self.asm.emit("TOSTR")
+            self.emit_hostcall_expr("NET_CONNECT_TRY" if method == "connect" else "NET_LISTEN", 2)
+            return
+
         # time helpers: python-parity wrappers over TIME_MS / SLEEP_MS
         if mod == "time":
             if method == "sleep":
@@ -103,6 +113,15 @@ class CubeModulesMixin:
                 self.asm.emit("HOST TIME_MS 0")
                 self.asm.emit("PUSHF #1000.0")
                 self.asm.emit("DIV")
+                return
+            if method == "sleep_ms":
+                # time.sleep_ms(milliseconds): the raw quiescent sleep
+                if len(args) != 1:
+                    die("time.sleep_ms(milliseconds) expects 1 arg")
+                self.compile_expr(args[0], cur_func)
+                self.asm.emit("TOINT")
+                self.asm.emit("HOST SLEEP_MS 1")
+                self.asm.emit("PUSHI #0")
                 return
             if method == "time_ms":
                 if args:
