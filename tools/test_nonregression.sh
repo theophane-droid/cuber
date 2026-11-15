@@ -117,6 +117,17 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
     ./build_small/cuber examples/nativeffi_pack/pointers_demo.bc >/dev/null
   fi
 
+  say "windows cross-compilation (MinGW-w64, both profiles)"
+  if command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1; then
+    if command -v wine >/dev/null 2>&1; then
+      bash tools/build_win.sh x86_64 --smoke
+    else
+      bash tools/build_win.sh x86_64
+    fi
+  else
+    echo "[win] SKIP: gcc-mingw-w64 not installed on this host"
+  fi
+
 fi
 
 # Server feature battery (needs a working python3 and the sqlite3 module):

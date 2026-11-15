@@ -68,7 +68,7 @@ commands, local files pushed for you.
 
 ![](demos/demo-deploy.gif)
 
-One C11 codebase: ~70 KB on Linux, ~78 KB cross-compiled with MinGW for
+One C11 codebase: ~65 KB on Linux, ~81 KB cross-compiled with MinGW for
 Windows (demo under Wine). The agent itself is under 10 KB of bytecode.
 Capabilities are bytecode modules, never compiled in.
 

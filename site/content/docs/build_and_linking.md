@@ -84,8 +84,8 @@ Measured with `BCVM_ENABLE_CURL=OFF`, default feature set, no embedded payload:
 | Target                    | Toolchain                     | Size (bytes) |
 |---------------------------|-------------------------------|--------------|
 | Linux x86_64              | gcc, Release                   | 72,392       |
-| Linux x86_64              | clang + lld, -Oz + ICF        | 67,392       |
-| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 83,456       |
+| Linux x86_64              | clang, -Oz (SIZEOPT, small)   | 64,664       |
+| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 81,408       |
 
 To get the smallest Linux binary, configure with clang:
 
@@ -114,13 +114,34 @@ cmake --build build_small -j
 ```
 
 Other flavors (plain Release, fully static, musl-in-container) are no longer
-produced; the only two binaries the regression suite builds and runs are
-`build/cuber` (Debug) and `build_small/cuber` (delivery).
+produced; the regression suite builds and runs `build/cuber` (Debug) and
+`build_small/cuber` (delivery).
 
-Windows builds are already portable by construction: the MinGW cross-build
-links only system DLLs (KERNEL32, WS2_32, ...), which every Windows box has.
+## Windows cross-build
+
+The same two profiles are cross-compiled for Windows from a Linux host with
+MinGW-w64, using `tools/build_win.sh`:
+
+```sh
+bash tools/build_win.sh x86_64 --smoke   # build_win/ (Debug) + build_win_small/ (< 100 KB), wine smoke
+bash tools/build_win.sh i686              # 32-bit flavor
+```
+
+The battery cross-compiles both profiles whenever `x86_64-w64-mingw32-gcc` is
+installed, enforces the < 100 KB exigence on `build_win_small/cuber.exe` and
+smoke-tests it under Wine. Windows builds are already portable by
+construction: the MinGW cross-build links only system DLLs (KERNEL32, WS2_32,
+...), which every Windows box has.
 
 Windows networking often requires linking `ws2_32` (handled in the CMake configuration).
+
+Manually, without the script:
+
+```sh
+cmake -S . -B build_win -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/mingw-w64-x86_64.cmake \
+      -DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON
+cmake --build build_win -j
+```
 
 ## CLI
 
