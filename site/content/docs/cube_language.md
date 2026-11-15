@@ -5,6 +5,11 @@ title: "CUBE: a tiny Python-subset language that compiles to BCVM"
 
 CUBE is a **restricted subset of Python** that compiles to BCVM bytecode (`.bc`).
 
+**CUBE is the standard way to talk to the implant.** The management server,
+the agent (`agents/cube_agent.cube`) and all builtin job templates are plain
+CUBE sources; the `.bcasm` assembler and `host(...)` calls remain available as
+low-level escape hatches, but ordinary operator work never needs them.
+
 The parser is CPython's own `ast` module, so your source must be valid Python syntax,
 but only a small set of constructs is allowed.
 
@@ -61,6 +66,8 @@ statements.
 - `expr` (expression statement)
 - `if cond: ... else: ...`
 - `while cond: ...`
+- `break` / `continue` *(inside loops only)*
+- `raise expr` / bare `raise` *(raises a VM error code; bare re-raises the last one via `GETERR`)*
 - `return` / `return expr`
 - `pass`
 
@@ -81,20 +88,33 @@ Compiles to `HOST PRINT <argc>`.
 
 ### `host(name, *args)`
 
-Calls any host function by name at compile time.
+Calls any host function by name at compile time. This is the raw escape hatch;
+prefer the module surface (`net.*`, `fs.*`, `text.*`, `sys.*`, ...) whenever an
+equivalent exists — every hostcall the agent needs is already exposed.
 
-Example:
+### `str(x)`
+
+Renders any value to a string (`TOSTR` opcode).
+
+### `int(x)` / `float(x)`
+
+Pure VM opcode conversions (`TOINT`/`TOFLT`), no hostcall:
+`int(3.9)` truncates towards zero like Python's `int()` on floats.
+
+### `len(x)` / `abs(x)` / `min(a, b)` / `max(a, b)`
+
+Real cube helper procedures (`__cuber_len`, `__cuber_abs`, `__cuber_min`,
+`__cuber_max`), not hostcalls: `len` works on strings and bytes, `min`/`max`
+compare with the VM ordering, `abs` negates negatives.
 
 ```python
 def main():
-    # TIME_MS takes 0 args and pushes current time in ms
-    t = host("TIME_MS")
-    print("t=", t)
+    s = "hello cube"
+    b = bytes.new(4)
+    print(len(s), len(b))   # 10 4
+    print(min(3, 7), max(3, 7), abs(-5))
+    return 0
 ```
-
-Rules:
-- `name` must be a **string literal**
-- keyword arguments are not supported
 
 ### `config.set(cat, key, value)` / `config.get(cat, key)`
 
@@ -124,13 +144,14 @@ See `docs/security_policy.md` for the built-in policy keys.
 
 ### `callp(proc id, *args)` / `calltry(proc id, *args)`
 
-Compile a direct VM procedure call (`CALLP`) with a **fixed** procedure id.
+Compile a direct VM procedure call (`CALLP`) with a **fixed** procedure id or,
+more simply, a **function name defined in the same file**.
 
 This is mainly for **dynamic procedure import** (`PROC_IMPORT`), where you import
 bytecode into a well-known slot id and then call it.
 
 Rules:
-- `proc id` must be an **integer literal** in V1.
+- `proc id` is an **integer literal** or the name of a function defined in the file.
 - `callp` **raises** the procedure status when it is nonzero (`errors.md`).
 - `calltry` never raises: it drops the status and returns the result value
   (nil when the call failed). Use it for supervision code that must keep
@@ -143,7 +164,42 @@ def main():
     err = proc.import_file(200, 2, "examples/remote_add_module.bc")
     print("import_err=", err)
     print("result=", callp(200, 7, 35))
+
+def add(a, b):
+    return a + b
+
+def native_style():
+    print("by name:", callp(add, 7, 35))
 ```
+
+### `geterr()`
+
+Returns the last VM error code (`0` = ok), without raising. Pair it with
+`calltry` or a `no-fail` job to observe errors instead of dying:
+
+```python
+r = calltry(div, 10, 0)   # nil
+print(geterr())           # 7 (division by zero)
+```
+
+`sys.errstr(code)` renders a code to its human-readable name.
+
+### `type(x)` / `istype(x, code)`
+
+`type(x)` returns the runtime type code: `0` nil, `1` int, `2` float,
+`3` string, `4` bool, `5` bytes. `istype(x, code)` returns `1`/`0`.
+
+### Other pure builtins
+
+Real cube helper procedures, no hostcalls:
+
+| builtin | behavior |
+|---|---|
+| `bool(x)` | python-style truthiness (`0`, `0.0`, `""`, `nil` -> `0`, else `1`) |
+| `round(x)` | half away from zero (VM rounds, not banker's) |
+| `clamp(x, lo, hi)` | pin `x` into `[lo, hi]` |
+| `repeat(s, n)` | string `s` concatenated `n` times |
+| `pow(a, b)` | exponentiation (`a ** b` in Python) |
 
 ## Pseudo-modules (ergonomic surface)
 
@@ -192,6 +248,7 @@ See: `docs/cube_structs.md`.
 - `args.count()` -> number of arguments
 - `args.get(i)` -> argument `i` as a string
 - `args.get_int(i, default)` -> argument `i` parsed as base-10 int
+- `args.set_hex(argc, hex-joined)` -> sets argv from a hex-joined payload (how the management agent feeds job arguments; management-side helper, agents rarely need it)
 
 Sources: trailing command-line arguments of `cuber <file.bc> ...`, or job
 arguments sent with `runbc`/`bgbc`.
@@ -204,21 +261,47 @@ arguments sent with `runbc`/`bgbc`.
 
 ### `net.*`: non-raising TCP client helpers (policy: allow_network)
 
-- `net.connect(host, port)` -> socket handle or -1
+- `net.connect(host, port)` -> socket handle or -1 *(port accepts an int or a string)*
 - `net.send(sock, data)` -> sent or -1
 - `net.recv(sock, maxlen)` -> data or "" (empty when nothing available)
 - `net.close(sock)`
+- `net.poll(sock, timeout_ms)` -> `1`/`0` (readable within the timeout)
+- `net.listen(host, port)` -> listener handle or -1 *(accept is non-blocking: poll-accept loops, see `examples/echo_server_loopback.cube`)*
+- `net.accept(listener)` -> socket or -1
+
+WebSocket variant (same shape, url-based):
+
+- `ws.connect(url)` -> ws handle or -1
+- `ws.send(ws, data)` / `ws.recv(ws)` / `ws.close(ws)`
 
 ### `process.*`: run external programs (policy: allow_process)
 
 - `process.exec(cmd, [args...])` -> exit code
 - `process.capture(cmd, [args...])` -> captured stdout/stderr as string
+- `process.stream_open(cmd, [args...])` -> stream handle (long-running programs)
+- `process.stream_read(handle, maxlen, timeout_ms)` -> chunk or `""` (like `net.recv`)
+- `process.stream_close(handle)` -> `1`
+
+See `examples/proc_stream.cube` for a poll-style read loop with `break`.
 
 ### `proc.*`: dynamic procedure import
 
-- `proc.import(proc id, argc, payload_bytes_or_string)`
+- `proc.import_(proc id, argc, payload_bytes_or_string)` *(the trailing underscore is required: `import` is a Python keyword)*
 - `proc.import_file(proc id, argc, path)`
 - `proc.import_http(proc id, argc, url)` *(requires network enabled at runner level)*
+- `proc.clear(min_id, max_id)` -> removes imported procedures in the id range, returns the removed count
+
+### `text.*`: string and regex helpers
+
+All are non-raising and python-flavored:
+
+- `text.find(haystack, needle[, from])` -> offset or `-1`
+- `text.contains(hay, needle)` -> `1`/`0`
+- `text.startswith(hay, prefix)` / `text.endswith(hay, suffix)`
+- `text.replace(hay, old, new)` -> all occurrences replaced
+- `text.between(s, left, right)` -> first slice between the two markers
+- `text.re_match(pattern, s)` -> `1`/`0`
+- `text.re_replace(pattern, s, replacement)`
 
 ### `vm.*`: checkpoints (rollback safety)
 
@@ -243,8 +326,20 @@ Passing `id` is optional; `0` means "top of checkpoint stack".
 
 `what`: `0` stat line, `1` procs, `2` MEM handles, `3` sockets, `4` config
 store, `5` non-nil globals, `6` resolved FFI symbols, `7` installed dispatch
-hooks. Other values return `nil`. Used by the `vm` builtin - handy to
-leak-check a long-running beacon.
+hooks. Any other value fails the host call (a runtime error). Used by the
+`vm` builtin - handy to leak-check a long-running beacon.
+
+### `time.*`: python-parity clock
+
+- `time.time()` -> epoch seconds as a float (divided from TIME_MS)
+- `time.sleep(seconds)` -> sleeps for the given (int or float) seconds
+- `time.sleep_ms(ms)` -> sleeps for whole milliseconds (raw `SLEEP_MS`)
+- `time.time_ms()` -> raw epoch milliseconds
+
+### `random.*`: python-parity randomness
+
+- `random.randint(lo, hi)` -> inclusive random integer in `[lo, hi]`
+- `random.random()` -> float in `[0, 1)`
 
 ### `hook.*`: FFI dispatch hooks (policy: allow_ffi)
 
@@ -293,11 +388,10 @@ expression must leave exactly one value on the stack, so you should use:
 - `sys.os_name()` -> OS name string
 - `sys.cwd()` -> current working directory
 - `sys.chdir(path)` -> change working directory
-- plus `sys.ptr_size()`, `sys.time_ms()`, `sys.rand_int(min,max)`, `sys.rand_f01()`
-
-- `sys.os_name()` / `sys.ptr_size()`
-- `sys.time_ms()`
-- `sys.rand_int(lo, hi)` / `sys.rand_f01()`
+- `sys.errstr(code)` -> human-readable name of a VM error code
+- `sys.ptr_size()` -> 4 or 8
+- `sys.time_ms()` -> raw epoch milliseconds
+- `sys.rand_int(lo, hi)` / `sys.rand_f01()` -> low-level randomness (`random.*` is the preferred python-parity surface)
 
 ## Known limitations (V1)
 
@@ -312,5 +406,5 @@ expression must leave exactly one value on the stack, so you should use:
 
 - Add locals (`LOADL/STOREL`) + per-function local count.
 - Add `PUSH_NIL` and `PUSHB` or equivalent.
-- Add `and/or/not`, `break/continue`.
-- Add a small standard library in bytecode.
+- Add `and/or/not`.
+- `break`/`continue`, `raise`, string/regex/bulitin helpers are all in V1 now.

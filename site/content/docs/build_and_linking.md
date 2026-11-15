@@ -65,8 +65,11 @@ Notes:
 smallest working binary:
 
 - ELF: `-fno-ident -Wl,--build-id=none` always; with clang additionally
-  `-flto -fuse-ld=lld -Wl,--icf=all` (link-time optimization plus identical
-  code folding, the single biggest win, several KiB off the interpreter).
+  `-Oz -fuse-ld=lld -Wl,--icf=all`. The per-TU `-Oz` codegen is the single
+  biggest win (~7 KiB off the interpreter); it beats the previous
+  `-flto` route because lld's LTO plugin only accepts `O0-O3` codegen
+  (no `Os`/`Oz`), so LTO could not keep the size-oriented codegen.
+  Identical code folding still comes from lld at link time.
 - MinGW PE: only `-fno-ident`. Lowering `--file-alignment` below the default
   512 saves ~700 bytes but produced loaders-mangled binaries in testing
   (crash under Wine); it is deliberately NOT used.
@@ -81,8 +84,8 @@ Measured with `BCVM_ENABLE_CURL=OFF`, default feature set, no embedded payload:
 | Target                    | Toolchain                     | Size (bytes) |
 |---------------------------|-------------------------------|--------------|
 | Linux x86_64              | gcc, Release                   | 72,392       |
-| Linux x86_64              | clang + lld, LTO + ICF        | 68,600       |
-| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 74,752       |
+| Linux x86_64              | clang + lld, -Oz + ICF        | 67,392       |
+| Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 83,456       |
 
 To get the smallest Linux binary, configure with clang:
 
@@ -95,6 +98,27 @@ Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
 `host_call` (the hostcall switch) and the CLI usage text in `main`, i.e. the
 features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
 hundred KiB because of its dependency tree.
+
+## Build profiles (only two are maintained)
+
+- `build/` — Debug: dev/debugger API, all hostcalls, example suite. Build with
+  `-DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON`.
+- `build_small/` — the delivery profile, the one the operator exigence of
+  < 100 KB is enforced on:
+
+```sh
+CC=clang cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release \
+    -DBCVM_SIZEOPT=ON -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
+    -DBCVM_ENABLE_DEBUG_API=OFF
+cmake --build build_small -j
+```
+
+Other flavors (plain Release, fully static, musl-in-container) are no longer
+produced; the only two binaries the regression suite builds and runs are
+`build/cuber` (Debug) and `build_small/cuber` (delivery).
+
+Windows builds are already portable by construction: the MinGW cross-build
+links only system DLLs (KERNEL32, WS2_32, ...), which every Windows box has.
 
 Windows networking often requires linking `ws2_32` (handled in the CMake configuration).
 

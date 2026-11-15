@@ -7,3 +7,4 @@ site/public/
 *.o
 *.a
 cube_state.db*
+examples/out_*

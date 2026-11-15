@@ -206,7 +206,7 @@ Additional helpers:
 
 ## Example: PROCESSENTRY32W packing
 
-See: `examples/processentry32w_pack.bcasm`
+See: `examples/processentry32w_pack.cube`
 
 It demonstrates:
 

@@ -19,16 +19,19 @@ The same
 ## Start
 
 Nothing is preconfigured at startup: the server does not require choosing a
-port in advance. The usual way to run it is headless with a control socket:
+port in advance. The server is **always headless** - there is no local
+console; the operator drives it through the control socket with the client:
 
 ```sh
-python3 server/cube_server.py --ctl 9000 --headless
-python3 server/cube_client.py -p 9000    # operator attaches from anywhere
+python3 server/cube_server.py            # control socket: prints its port
+python3 server/cube_client.py -p <port> # operator attaches from anywhere
 ```
 
-then listeners are opened at runtime with `listen open ...` (see below). The
-legacy one-shot form still works (`--port 9001` opens a TCP listener
-immediately, same for `--http-port` / `--tls-port`).
+`--ctl PORT` fixes the control-socket port (a free one is chosen and
+printed at startup otherwise). Listeners are then opened at runtime with
+`listen open ...` (see below). The legacy one-shot form still works
+(`--port 9001` opens a TCP listener immediately, same for `--http-port` /
+`--tls-port`).
 
 Each connecting agent appears with an incremental id and the platform it
 announces (`HELLO linux` / `HELLO windows`).
@@ -66,10 +69,19 @@ the deployment survives a crash or a restart.
 
 ## Deploy a preconfigured agent: bake
 
-`bake` generates an agent for a target with a baked C2 profile, from the
-client or the local console (the artifacts land on the machine that asked):
+`bake` generates an agent for a target with a baked C2 profile; the
+artifacts land on the machine that asked (through the client they are
+fetched back automatically).
+
+Without `host=`/`port=`/`transport=`, bake targets the listener currently
+open: a single open listener is baked in by default (a listener bound on
+all interfaces is baked as `127.0.0.1` for self-reachability; pass
+`host=` to override). With no listener open, or several of them, bake
+shows how to choose instead of guessing:
 
 ```sh
+bake                                  # bakes the open listener
+bake listener=9001                    # several listeners: pick by port
 bake linux host=10.0.0.5 port=9001 transport=http poll=900 jitter=200
 bake win    host=10.0.0.5 port=9001 transport=https
 bake linux format=bc host=10.0.0.5 port=9001     # bytecode only, instant
@@ -81,27 +93,16 @@ bake linux format=bc host=10.0.0.5 port=9001     # bytecode only, instant
   (BCVM_EMBED_PAYLOAD): run it with no arguments and the baked agent starts
   itself. `win`/`win64` cross-compiles through the mingw toolchain.
 - options: `host`, `port`, `transport`, `poll`, `jitter`, `link_port`,
-  `link_host` - all baked into the agent source defaults at compile time
-  (same mechanism as `tools/embed_build.sh`).
+  `link_host`, `listener` - all baked into the agent source defaults at
+  compile time (same mechanism as `tools/embed_build.sh`).
 
-The command compiles the agent, launches the release build and reports the
-artifacts; through the operator client every artifact is fetched back
-automatically (the exe lands in the client's working directory).
+## The operator client
 
-## Headless operation and the remote operator client
-
-The server and its console are separable. Running with `--ctl PORT` opens a
-TCP **control socket** that speaks the exact same command language as the
-interactive console, and `--headless` drops the local console entirely:
+The server is always headless and the client is the console: same command
+language, same sessions, plus local-file plumbing on the operator machine.
 
 ```sh
-# On the server host (or anywhere reachable):
-python3 server/cube_server.py --port 9001 --ctl 9000 --headless
-```
-
-Operators then attach from their workstation with the client:
-
-```sh
+python3 server/cube_server.py --port 9001 --ctl 9000
 python3 server/cube_client.py --host <server> --port 9000
 ```
 
@@ -135,6 +136,11 @@ Notes:
 
 ## CLI basics
 
+- `help`: list the commands of the current context - the main menu only
+  shows the server commands (`agents`, `use`, `listen`, `bake`, `db`, ...);
+  the agent commands (`runbc`, `c2`, `dns`, `vm`, ...) are listed and
+  TAB-completed once a session is entered with `use` (they stay callable
+  anywhere: outside a session they fail with a `use <id>` hint).
 - `agents`: list connected agents (the current session is marked `*`)
 - `use [id]`: enter an agent session (`use` alone picks the first agent)
 - `back`: leave the session

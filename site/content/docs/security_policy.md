@@ -92,7 +92,7 @@ You can disable fail-fast by setting:
 - Key `NOFL` (ASCII `"NOFL"`, hex `0x4E4F464C`)
 - Value: truthy enables **NOFAIL** (errors are reflected in `GETERR`, execution continues)
 
-See `examples/errors_nofail.bcasm`.
+See `examples/errors_nofail.cube`.
 
 ## Filesystem jail (`fs_root` / `FSRT`)
 

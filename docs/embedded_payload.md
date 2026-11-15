@@ -58,18 +58,19 @@ A payload module is bytecode intended to be imported as a proc and called with `
 - assume it is entered at IP=0
 - end with `RET`
 
-Example assembly (`.bcasm`):
+Example (CUBE, job-style module):
 
-```asm
-; payload module: prints and returns 0
-PUSHS "hello from embedded payload"
-HOST PRINT 1
-PUSHI #0
-RET
+```python
+# A payload module: imported as a proc and called with CALLP.
+def proc_3000():
+    print("Hello from payload module")
+    return 0
+
+proc_3000()
 ```
 
-Then assemble:
+Then compile:
 
 ```bash
-python3 tools/bcasm.py examples/payload_hello_module.bcasm -o examples/payload_hello_module.bc --globals 1
+python3 tools/cube_lang.py examples/payload_hello_module.cube -o examples/payload_hello_module.bc --proc-id-base 3000
 ```

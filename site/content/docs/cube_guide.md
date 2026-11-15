@@ -66,16 +66,19 @@ A future V2 can add locals (`LOADL/STOREL`).
 
 ### Calling host functions
 
-CUBE provides a builtin:
+All common host functions have a **named, python-style surface** — prefer it:
 
 ```python
-x = host("TIME_MS")
+x = time.time_ms()
 print("t=", x)
+
+print(sys.platform())          # "linux" or "windows"
+print(text.find("haystack", "stack"))   # 3
+s = net.connect("10.0.0.5", 9090)       # port can be an int
 ```
 
-Rules:
-- The first argument must be a **string literal**.
-- Arguments are positional only.
+The raw `host("TIME_MS")` builtin still exists as an escape hatch for
+hostcalls that are not exposed yet, but programs should not need it.
 
 ### Tuning policy at runtime (CFG)
 
@@ -152,7 +155,7 @@ python3 tools/cube_lang.py host.cube -o host.bc --globals-base 128
 python3 tools/cube_lang.py job.cube -o job.bc --proc-id-base 3000 --helper-base 6000
 ```
 
-Unload imported modules with `host("PROC_CLEAR", min_proc_id, max_proc_id)`, the
+Unload imported modules with `proc.clear(min_proc_id, max_proc_id)`, the
 reference agent clears 3000-64999 after every job.
 
 ## Custom `cuber` that runs with no arguments (embedded payload)

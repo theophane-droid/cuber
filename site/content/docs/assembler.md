@@ -4,8 +4,11 @@ title: "Assembler (.bcasm)"
 
 
 The `.bcasm` format is a minimal textual assembler for the BCVM bytecode.
-This guide covers the whole format; the opcode/hostcall tables live in
-`bytecode.md` and `host_api.md`, and the implementation is
+
+`.cube` is the standard way to write programs (see `cube_language.md`); the
+assembler mostly serves to read `-S` disassembly output and very small
+hand-written probes. This guide covers the whole format; the opcode/hostcall
+tables live in `bytecode.md` and `host_api.md`, and the implementation is
 `tools/bcasm.py`.
 
 ## Core concepts
@@ -18,8 +21,8 @@ This guide covers the whole format; the opcode/hostcall tables live in
 ## Assemble a program
 
 ```sh
-python3 tools/bcasm.py examples/arith.bcasm -o examples/arith.bc --globals 8
-./build/cuber examples/arith.bc
+python3 tools/bcasm.py myprog.bcasm -o myprog.bc --globals 8
+./build/cuber myprog.bc
 ```
 
 `--globals N` sets the global slot count. Phase order: the assembler
