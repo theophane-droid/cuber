@@ -113,31 +113,20 @@ static int utf8_decode_one(const unsigned char* s, size_t n, size_t* adv, uint32
   return -1;
 }
 
-static void utf8_append(char** buf, size_t* len, size_t* cap, uint32_t cp){
+static int utf8_append(BBuf* b, uint32_t cp){
   unsigned char out[4];
   size_t n=0;
   if(cp<=0x7F){ out[0]=cp; n=1; }
   else if(cp<=0x7FF){ out[0]=0xC0|((cp>>6)&0x1F); out[1]=0x80|(cp&0x3F); n=2; }
   else if(cp<=0xFFFF){ out[0]=0xE0|((cp>>12)&0x0F); out[1]=0x80|((cp>>6)&0x3F); out[2]=0x80|(cp&0x3F); n=3; }
   else { out[0]=0xF0|((cp>>18)&0x07); out[1]=0x80|((cp>>12)&0x3F); out[2]=0x80|((cp>>6)&0x3F); out[3]=0x80|(cp&0x3F); n=4; }
-  if(*len + n + 1 > *cap){
-    size_t ncap = (*cap?*cap:64);
-    while(*len + n + 1 > ncap) ncap*=2;
-    *buf = (char*)realloc(*buf, ncap);
-    *cap = ncap;
-  }
-  memcpy(*buf + *len, out, n);
-  *len += n;
-  (*buf)[*len] = '\0';
+  return bbuf_append(b, out, n);
 }
 
 static Value utf8_to_utf16lez(const char* in, size_t in_len){
   const unsigned char* s=(const unsigned char*)in;
   size_t i=0;
-  /* worst case: 2 u16 per codepoint + null */
-  size_t cap_u16 = in_len + 2;
-  unsigned char* out=(unsigned char*)calloc(cap_u16*2,1);
-  size_t out_u16=0;
+  BBuf out = {0};
   while(i<in_len){
     size_t adv=0; uint32_t cp=0;
     if(utf8_decode_one(s+i, in_len-i, &adv, &cp)!=0){
@@ -145,38 +134,28 @@ static Value utf8_to_utf16lez(const char* in, size_t in_len){
     }
     i += adv;
     if(cp<=0xFFFF){
-      uint16_t w=(uint16_t)cp;
-      out[out_u16*2+0]=(unsigned char)(w & 0xFF);
-      out[out_u16*2+1]=(unsigned char)((w>>8)&0xFF);
-      out_u16++;
+      if(bbuf_append_u16le(&out,(uint16_t)cp)!=0){ bbuf_free(&out); return _bc_make_nil(); }
     } else {
       cp -= 0x10000;
-      uint16_t hi = 0xD800 | ((cp>>10)&0x3FF);
-      uint16_t lo = 0xDC00 | (cp & 0x3FF);
-      out[out_u16*2+0]=(unsigned char)(hi & 0xFF);
-      out[out_u16*2+1]=(unsigned char)((hi>>8)&0xFF);
-      out_u16++;
-      out[out_u16*2+0]=(unsigned char)(lo & 0xFF);
-      out[out_u16*2+1]=(unsigned char)((lo>>8)&0xFF);
-      out_u16++;
-    }
-    if((out_u16+2)*2 > cap_u16*2){
-      cap_u16 *= 2;
-      out = (unsigned char*)realloc(out, cap_u16*2);
+      if(bbuf_append_u16le(&out,(uint16_t)(0xD800 | ((cp>>10)&0x3FF)))!=0
+         || bbuf_append_u16le(&out,(uint16_t)(0xDC00 | (cp & 0x3FF)))!=0){
+        bbuf_free(&out); return _bc_make_nil();
+      }
     }
   }
-  /* null-terminate */
-  out[out_u16*2+0]=0; out[out_u16*2+1]=0;
-  Value v = _bc_make_bytes(out, (out_u16+1)*2);
-  free(out);
+  /* null-terminate (part of the BYTES payload, as before) */
+  if(bbuf_append_u16le(&out,0)!=0){ bbuf_free(&out); return _bc_make_nil(); }
+  Value v=_bc_make_bytes(out.data,out.len);
+  bbuf_free(&out);
   return v;
 }
 
 static Value utf16lez_to_utf8(const unsigned char* in, size_t in_len, size_t max_u16){
   size_t n_u16 = in_len/2;
   if(max_u16 && max_u16 < n_u16) n_u16 = max_u16;
-  char* buf=NULL; size_t len=0, cap=0;
+  BBuf out = {0};
   size_t i=0;
+  int rc = 0;
   while(i<n_u16){
     uint16_t w = (uint16_t)(in[i*2] | (in[i*2+1]<<8));
     if(w==0) break;
@@ -187,7 +166,7 @@ static Value utf16lez_to_utf8(const unsigned char* in, size_t in_len, size_t max
         if(w2>=0xDC00 && w2<=0xDFFF){
           cp = 0x10000 + (((w-0xD800)<<10) | (w2-0xDC00));
           i += 2;
-          utf8_append(&buf,&len,&cap,cp);
+          rc = utf8_append(&out,cp);
           continue;
         }
       }
@@ -196,13 +175,20 @@ static Value utf16lez_to_utf8(const unsigned char* in, size_t in_len, size_t max
       cp = 0xFFFD;
     }
     i += 1;
-    utf8_append(&buf,&len,&cap,cp);
+    rc = utf8_append(&out,cp);
+    if(rc!=0) break;
   }
-  if(!buf){
+  if(rc!=0){
+    /* OOM mid-transcode: NIL reply, the hostcall wrappers turn it into a
+       clean error (the type check they already do) */
+    bbuf_free(&out);
+    return _bc_make_nil();
+  }
+  if(!out.data){
     return _bc_make_string("",0);
   }
-  Value v=_bc_make_string(buf,len);
-  free(buf);
+  Value v=_bc_make_string((const char*)out.data,out.len);
+  bbuf_free(&out);
   return v;
 }
 

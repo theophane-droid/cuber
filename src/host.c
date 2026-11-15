@@ -224,47 +224,6 @@ struct ProcEnt* find_proc(struct VM* vm, uint16_t proc_id) {
   return NULL;
 }
 
-void buf_append(char** b, size_t* len, size_t* cap, const char* s, size_t slen) {
-  if (!s || slen == 0) return;
-  size_t need = *len + slen + 1;
-  if (need > *cap) {
-    size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
-    while (ncap < need) ncap = (ncap * 3) / 2 + 16;
-    char* nb = (char*)malloc(ncap);
-    if (!nb) return;
-    if (*b) { memcpy(nb, *b, *len); _bc_wipe_free(*b, *cap); }
-    *b = nb; *cap = ncap;
-  }
-  memcpy(*b + *len, s, slen);
-  *len += slen;
-  (*b)[*len] = '\0';
-}
-
-void buf_append_cstr(char** b, size_t* len, size_t* cap, const char* s) {
-  if (!s) return;
-  buf_append(b, len, cap, s, strlen(s));
-}
-
-void buf_append_bytes_hex(char** b, size_t* len, size_t* cap, const unsigned char* d, size_t n) {
-  static const char* H = "0123456789abcdef";
-  if (!d || n == 0) return;
-  size_t need = *len + (n * 2) + 1;
-  if (need > *cap) {
-    size_t ncap = (*cap == 0) ? 128 : (*cap * 3) / 2;
-    while (ncap < need) ncap = (ncap * 3) / 2 + 16;
-    char* nb = (char*)malloc(ncap);
-    if (!nb) return;
-    if (*b) { memcpy(nb, *b, *len); _bc_wipe_free(*b, *cap); }
-    *b = nb; *cap = ncap;
-  }
-  for (size_t i = 0; i < n; i++) {
-    unsigned char v = d[i];
-    (*b)[(*len)++] = H[(v >> 4) & 0xF];
-    (*b)[(*len)++] = H[v & 0xF];
-  }
-  (*b)[*len] = '\0';
-}
-
 int host_print(struct VM *vm, int argc, struct Value *args) {
   /*
     PROC 2 print hook:
@@ -275,50 +234,52 @@ int host_print(struct VM *vm, int argc, struct Value *args) {
   struct ProcEnt* hook = find_proc(vm, 2);
   int use_hook = (hook != NULL) && (vm->print_hook_depth == 0);
 
-  char* out = NULL;
-  size_t out_len = 0, out_cap = 0;
-
-  for (int i = 0; i < argc; i++) {
-    if (i > 0) buf_append_cstr(&out, &out_len, &out_cap, " ");
+  BBuf out = {0};
+  int oom = 0;
+  for (int i = 0; i < argc && !oom; i++) {
+    if (i > 0) oom = bbuf_append_ch(&out, ' ');
     switch (args[i].type) {
     case VAL_STRING:
-      buf_append(&out, &out_len, &out_cap, _bc_str_cstr(args[i].as.s), _bc_str_len(args[i].as.s));
+      if (!oom) oom = bbuf_append(&out, _bc_str_cstr(args[i].as.s), _bc_str_len(args[i].as.s));
       break;
     case VAL_INT: {
       char tmp[64];
       snprintf(tmp, sizeof(tmp), "%lld", (long long)args[i].as.i);
-      buf_append_cstr(&out, &out_len, &out_cap, tmp);
+      if (!oom) oom = bbuf_append_cstr(&out, tmp);
     } break;
     case VAL_FLOAT: {
       char tmp[64];
       snprintf(tmp, sizeof(tmp), "%.9g", args[i].as.f);
-      buf_append_cstr(&out, &out_len, &out_cap, tmp);
+      if (!oom) oom = bbuf_append_cstr(&out, tmp);
     } break;
     case VAL_BOOL:
-      buf_append_cstr(&out, &out_len, &out_cap, args[i].as.b ? "true" : "false");
+      if (!oom) oom = bbuf_append_cstr(&out, args[i].as.b ? "true" : "false");
       break;
     case VAL_NIL:
-      buf_append_cstr(&out, &out_len, &out_cap, "nil");
+      if (!oom) oom = bbuf_append_cstr(&out, "nil");
       break;
     case VAL_BYTES:
       /* represent bytes as hex in the hook path to keep transport safe */
-      buf_append_cstr(&out, &out_len, &out_cap, "0x");
-      if (args[i].as.by && args[i].as.by->data && args[i].as.by->len) {
-        buf_append_bytes_hex(&out, &out_len, &out_cap, args[i].as.by->data, args[i].as.by->len);
-      }
+      if (!oom) oom = bbuf_append_cstr(&out, "0x");
+      if (!oom && args[i].as.by && args[i].as.by->data && args[i].as.by->len)
+        oom = bbuf_append_hex(&out, args[i].as.by->data, args[i].as.by->len);
       break;
     default:
-      buf_append_cstr(&out, &out_len, &out_cap, "?");
+      if (!oom) oom = bbuf_append_cstr(&out, "?");
     }
   }
-  buf_append_cstr(&out, &out_len, &out_cap, "\n");
+  if (!oom) oom = bbuf_append_cstr(&out, "\n");
+  if (oom) {
+    bbuf_free(&out);
+    return -1;
+  }
 
   if (use_hook) {
     /* push arg and jump to PROC 2 (fire-and-forget) */
-    if (vm->fp >= BCVM_MAX_FRAMES) { _bc_wipe_free(out, out_cap ? out_cap : out_len); return -1; }
+    if (vm->fp >= BCVM_MAX_FRAMES) { bbuf_free(&out); return -1; }
 
-    Value v = _bc_make_string(out ? out : "", out ? out_len : 0);
-    _bc_wipe_free(out, out_cap ? out_cap : out_len);
+    Value v = _bc_make_string((const char*)out.data, out.len);
+    bbuf_free(&out);
     if (!vm_push(vm, v)) { value_free(&v); return -1; }
 
     uint32_t ret_off = (uint32_t)(vm->ip - vm->bc->code);
@@ -337,8 +298,8 @@ int host_print(struct VM *vm, int argc, struct Value *args) {
   }
 
   /* default: write to stdout */
-  if (out && out_len) fwrite(out, 1, out_len, stdout);
-  _bc_wipe_free(out, out_cap ? out_cap : out_len);
+  if (out.len) fwrite(out.data, 1, out.len, stdout);
+  bbuf_free(&out);
   return 0;
 }
 

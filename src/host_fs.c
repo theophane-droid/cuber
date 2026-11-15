@@ -299,8 +299,7 @@ int host_dir_list(struct VM *vm, int argc, struct Value *args) {
   const char *path = _bc_str_cstr(args[0].as.s);
   if (path_allowed(vm, path) != 0) return -1;
 
-  char *out = NULL;
-  size_t out_len = 0, out_cap = 0;
+  BBuf out = {0};
 
 #ifdef _WIN32
   char pattern[4096];
@@ -313,8 +312,8 @@ int host_dir_list(struct VM *vm, int argc, struct Value *args) {
   do {
     const char *name = ffd.cFileName;
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
-    buf_append_cstr(&out, &out_len, &out_cap, name);
-    buf_append_cstr(&out, &out_len, &out_cap, "\n");
+    bbuf_append_cstr(&out, name);
+    bbuf_append_cstr(&out, "\n");
   } while (FindNextFileA(h, &ffd));
   FindClose(h);
 #else
@@ -326,14 +325,14 @@ int host_dir_list(struct VM *vm, int argc, struct Value *args) {
   while ((de = readdir(d)) != NULL) {
     const char *name = de->d_name;
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
-    buf_append_cstr(&out, &out_len, &out_cap, name);
-    buf_append_cstr(&out, &out_len, &out_cap, "\n");
+    bbuf_append_cstr(&out, name);
+    bbuf_append_cstr(&out, "\n");
   }
   closedir(d);
 #endif
 
-  struct Value v = _bc_make_string(out ? out : "", out ? out_len : 0);
-  free(out);
+  struct Value v = _bc_make_string((const char*)out.data, out.len);
+  bbuf_free(&out);
   return push_val(vm, v);
 }
 

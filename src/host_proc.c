@@ -59,39 +59,28 @@ int host_proc_run_capture(struct VM *vm, int argc, struct Value *args) {
     return -1;
   }
   close(fds[1]);
-  size_t cap = 8192, len = 0;
-  char *buf = (char *)malloc(cap);
-  if (!buf) {
-    close(fds[0]);
-    return -1;
-  }
+  BBuf out = {0};
   for (;;) {
     char tmp[4096];
     ssize_t r = read(fds[0], tmp, sizeof(tmp));
     if (r < 0) {
-      free(buf);
+      bbuf_free(&out);
       close(fds[0]);
       return -1;
     }
     if (r == 0)
       break;
-    if (len + (size_t)r + 1 > cap) {
-      cap = (cap + r + 8192) * 2;
-      buf = (char *)realloc(buf, cap);
-      if (!buf) {
-        close(fds[0]);
-        return -1;
-      }
+    if (bbuf_append(&out, tmp, (size_t)r) != 0) {
+      bbuf_free(&out);
+      close(fds[0]);
+      return -1;
     }
-    memcpy(buf + len, tmp, (size_t)r);
-    len += (size_t)r;
   }
   close(fds[0]);
   int status = 0;
   waitpid(pid, &status, 0);
-  buf[len] = '\0';
-  struct Value v = _bc_make_string(buf, len);
-  free(buf);
+  struct Value v = _bc_make_string((const char *)out.data, out.len);
+  bbuf_free(&out);
   return push_val(vm, v);
 #else
   SECURITY_ATTRIBUTES sa = {sizeof(SECURITY_ATTRIBUTES), NULL, TRUE};
@@ -150,15 +139,7 @@ int host_proc_run_capture(struct VM *vm, int argc, struct Value *args) {
     CloseHandle(hRead);
     return -1;
   }
-  size_t cap = 8192, len = 0;
-  char *buf = (char *)malloc(cap);
-  if (!buf) {
-    CloseHandle(hRead);
-    TerminateProcess(pi.hProcess, 1);
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return -1;
-  }
+  BBuf out = {0};
   for (;;) {
     char tmp[4096];
     DWORD got = 0;
@@ -167,27 +148,21 @@ int host_proc_run_capture(struct VM *vm, int argc, struct Value *args) {
       break;
     if (got == 0)
       break;
-    if (len + got + 1 > cap) {
-      cap = (cap + got + 8192) * 2;
-      buf = (char *)realloc(buf, cap);
-      if (!buf) {
-        CloseHandle(hRead);
-        TerminateProcess(pi.hProcess, 1);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        return -1;
-      }
+    if (bbuf_append(&out, tmp, got) != 0) {
+      bbuf_free(&out);
+      CloseHandle(hRead);
+      TerminateProcess(pi.hProcess, 1);
+      CloseHandle(pi.hThread);
+      CloseHandle(pi.hProcess);
+      return -1;
     }
-    memcpy(buf + len, tmp, got);
-    len += got;
   }
   CloseHandle(hRead);
   WaitForSingleObject(pi.hProcess, INFINITE);
   CloseHandle(pi.hThread);
   CloseHandle(pi.hProcess);
-  buf[len] = '\0';
-  struct Value v = _bc_make_string(buf, len);
-  free(buf);
+  struct Value v = _bc_make_string((const char *)out.data, out.len);
+  bbuf_free(&out);
   return push_val(vm, v);
 #endif
 }

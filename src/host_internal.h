@@ -21,6 +21,7 @@
 #include "vm_internal.h"
 #include "debug.h"
 #include "syslib.h"
+#include "bbuf.h"
 #include <ctype.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -206,9 +207,6 @@ ProcStreamEnt *proc_get(int handle);
 int pop_args(struct VM *vm, int argc, struct Value *out);
 int push_val(struct VM *vm, struct Value v);
 struct ProcEnt *find_proc(struct VM *vm, uint16_t proc_id);
-void buf_append(char **b, size_t *len, size_t *cap, const char *s, size_t slen);
-void buf_append_cstr(char **b, size_t *len, size_t *cap, const char *s);
-void buf_append_bytes_hex(char **b, size_t *len, size_t *cap, const unsigned char *d, size_t n);
 int check_policy_process(struct VM *vm);
 int check_policy_network(struct VM *vm);
 int check_policy_fs(struct VM *vm);

@@ -167,39 +167,22 @@ int host_re_replace(struct VM *vm, int argc, struct Value *args) {
     return -1;
 
   size_t text_len = strlen(text);
-  size_t cap = text_len * 2 + 64;
-  char *out = (char *)malloc(cap);
-  if (!out) {
+  BBuf out = {0};
+  if (bbuf_reserve(&out, text_len + 64) != 0) {
     regfree(&re);
     return -1;
   }
-  size_t w = 0;
-
-  /* Append slen bytes of src to out, growing exactly once when needed.
-     On OOM the caller's buffer is freed here (realloc keeps the old block
-     alive on failure), so the return is a clean hostcall error. */
-#define RE_APPEND(src, slen)                                            \
-  do {                                                                  \
-    const char *_s = (src);                                             \
-    size_t _n = (slen);                                                 \
-    if (w + _n + 1 > cap) {                                             \
-      size_t _ncap = (cap + _n + 256) * 2;                              \
-      char *_nb = (char *)realloc(out, _ncap);                          \
-      if (!_nb) { free(out); regfree(&re); return -1; }                 \
-      out = _nb; cap = _ncap;                                           \
-    }                                                                   \
-    memcpy(out + w, _s, _n);                                             \
-    w += _n;                                                            \
-  } while (0)
 
   const char *cur = text;
   regmatch_t m;
+  int rc = 0;
   while (regexec(&re, cur, 1, &m, 0) == 0) {
     /* append prefix */
     size_t pre = (size_t)m.rm_so;
-    RE_APPEND(cur, pre);
+    rc = bbuf_append(&out, cur, pre);
     /* append replacement */
-    RE_APPEND(repl, strlen(repl));
+    if (rc == 0) rc = bbuf_append_cstr(&out, repl);
+    if (rc != 0) break;
     if (m.rm_eo == m.rm_so) {
       /* empty match (e.g. pattern "" or "a*"): the scan must still
          advance every iteration or the loop never ends. Copy the one
@@ -207,20 +190,24 @@ int host_re_replace(struct VM *vm, int argc, struct Value *args) {
          end of the text the loop stops with the tail append below. */
       if (cur[pre] == '\0')
         break;
-      RE_APPEND(cur + pre, 1);
+      rc = bbuf_append_ch(&out, (uint8_t)cur[pre]);
+      if (rc != 0) break;
       cur += pre + 1;
     } else {
       cur += m.rm_eo;
     }
   }
   /* append tail */
-  RE_APPEND(cur, strlen(cur) + 1);
-  w--; /* the trailing NUL is not part of the string */
+  if (rc == 0) rc = bbuf_append(&out, cur, strlen(cur) + 1);
   regfree(&re);
-#undef RE_APPEND
+  if (rc != 0) {
+    bbuf_free(&out);
+    return -1;
+  }
+  out.len--; /* the trailing NUL is not part of the string */
 
-  struct Value v = _bc_make_string(out, w);
-  free(out);
+  struct Value v = _bc_make_string((const char *)out.data, out.len);
+  bbuf_free(&out);
   return push_val(vm, v);
 #else
   (void)vm;

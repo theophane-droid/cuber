@@ -83,6 +83,7 @@ endif()
 
 set(BCVM_SOURCES
   src/value.c
+  src/bbuf.c
   src/bytecode.c
   src/host.c
   src/host_ffi.c
