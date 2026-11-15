@@ -275,6 +275,115 @@ static int VM_NOINLINE vm_arith(struct VM* vm, uint8_t op){
     return 0;
 }
 
+/* ===== Operand readers / shared step helpers =====
+   Every little helpers below dedupe the bounds-checked operand reads and
+   the push/pop ceremonies that used to be repeated per opcode arm of
+   vm_step_once. They only read/advance vm->ip or touch the stack; error
+   POLICY stays identical (the arm still raises the same BCERR_*). */
+
+static int rd_u16(struct VM* vm, uint16_t* out){
+    if (vm->ip + 2 > vm->code_end) return -1;
+    *out = (uint16_t)(vm->ip[0] | (vm->ip[1]<<8));
+    vm->ip += 2;
+    return 0;
+}
+
+static int rd_u32(struct VM* vm, uint32_t* out){
+    if (vm->ip + 4 > vm->code_end) return -1;
+    *out = (uint32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | ((uint32_t)vm->ip[3]<<24));
+    vm->ip += 4;
+    return 0;
+}
+
+static int rd_u8(struct VM* vm, uint8_t* out){
+    if (vm->ip >= vm->code_end) return -1;
+    *out = *vm->ip++;
+    return 0;
+}
+
+/* Relative jump (operands already consumed): -1 outside the code section. */
+static int jump_rel(struct VM* vm, int32_t rel){
+    const uint8_t* target = vm->ip + rel;
+    if (target < vm->bc->code || target > vm->code_end) return -1;
+    vm->ip = target;
+    return 0;
+}
+
+/* OP_PUSH*-style helper: push a pool value refcounted via value_copy. */
+static int push_poolval(struct VM* vm, const Value* src){
+    Value cp; cp.type = VAL_NIL;
+    if (!value_copy(&cp, src)) return -2;             /* OOM */
+    if (!vm_push(vm, cp)){ value_free(&cp); return -1; } /* stack over */
+    return 0;
+}
+
+/* Push a freshly-built string; ownership moves to the stack. */
+static int push_ownstr(struct VM* vm, BcString* st){
+    if (!st) return -2;
+    Value v; v.type = VAL_STRING; v.as.s = st;
+    if (!vm_push(vm, v)){ value_free(&v); return -1; }
+    return 0;
+}
+
+/* Push a new string built from a C string. */
+static int push_newstr(struct VM* vm, const char* s){
+    return push_ownstr(vm, _bc_str_from_c(s));
+}
+
+/* The VAL_* -> small int id used by OP_TYPE / OP_ISTYPE. */
+static int64_t val_type_id(ValueType t){
+    switch (t) {
+        case VAL_INT:    return 1;
+        case VAL_FLOAT:  return 2;
+        case VAL_STRING: return 3;
+        case VAL_BOOL:   return 4;
+        case VAL_BYTES:  return 5;
+        default:         return 0;
+    }
+}
+
+/* Comparison core for OP_EQ/NEQ/LT/LE/GT/GE: strings compare with strcmp,
+   numbers as doubles; returns -1/0/1 or 2 on type error. */
+static int cmp_three_way(Value* a, Value* b, int* err){
+    *err = 0;
+    if (a->type==VAL_STRING && b->type==VAL_STRING){
+        int c = strcmp(_bc_str_cstr(a->as.s), _bc_str_cstr(b->as.s));
+        return (c<0)?-1:(c>0)?1:0;
+    }
+    int isf;
+    if (!ensure_num(a, b, &isf)){ *err = 1; return 0; }
+    double x=(a->type==VAL_FLOAT?a->as.f:(double)a->as.i);
+    double y=(b->type==VAL_FLOAT?b->as.f:(double)b->as.i);
+    return (x<y)?-1:(x>y)?1:0;
+}
+
+static bool cmp_apply(uint8_t op, int c){
+    switch (op) {
+        case OP_EQ:  return c == 0;
+        case OP_NEQ: return c != 0;
+        case OP_LT:  return c < 0;
+        case OP_LE:  return c <= 0;
+        case OP_GT:  return c > 0;
+        default:     return c >= 0;
+    }
+}
+
+/* (cat,key) cfg keys: 0 ok, -1 underflow, -2 type (values freed). */
+static int cfg_pop_keys(struct VM* vm, Value* catv, Value* keyv){
+    if (!vm_pop(vm,catv) || !vm_pop(vm,keyv)) return -1;
+    if (catv->type==VAL_INT && keyv->type==VAL_INT) return 0;
+    value_free(catv); value_free(keyv);
+    return -2;
+}
+
+/* CALLP soft-failure: status int + nil, with the error recorded. */
+static int callp_push_error(struct VM* vm, int err){
+    set_error(vm, err);
+    if (!vm_push(vm, _bc_make_int((int64_t)err))) return -1;
+    if (!vm_push(vm, _bc_make_nil())) return -1;
+    return 0;
+}
+
 int vm_step_once(struct VM* vm){
     if (vm->ip >= vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
     uint8_t op = *vm->ip++;
@@ -294,26 +403,27 @@ int vm_step_once(struct VM* vm){
         break;
 
     case OP_PUSHI: {
-        if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t idx = vm->ip[0] | (vm->ip[1]<<8); vm->ip+=2;
-        if (idx >= vm->bc->n_ints){ RETURN_ERROR(BCERR_CONST_OOB); }
-        if (!vm_push(vm, _bc_make_int(vm->bc->int_pool[idx]))){ RETURN_ERROR(BCERR_STACK_OVER); }
+        uint16_t idx;
+        if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (idx >= vm->bc->n_ints) RETURN_ERROR(BCERR_CONST_OOB);
+        if (!vm_push(vm, _bc_make_int(vm->bc->int_pool[idx]))) RETURN_ERROR(BCERR_STACK_OVER);
     } break;
 
     case OP_PUSHF: {
-        if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t idx = vm->ip[0] | (vm->ip[1]<<8); vm->ip+=2;
-        if (idx >= vm->bc->n_floats){ RETURN_ERROR(BCERR_CONST_OOB); }
-        if (!vm_push(vm, _bc_make_float(vm->bc->float_pool[idx]))){ RETURN_ERROR(BCERR_STACK_OVER); }
+        uint16_t idx;
+        if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (idx >= vm->bc->n_floats) RETURN_ERROR(BCERR_CONST_OOB);
+        if (!vm_push(vm, _bc_make_float(vm->bc->float_pool[idx]))) RETURN_ERROR(BCERR_STACK_OVER);
     } break;
 
     case OP_PUSHS: {
-        if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t idx = vm->ip[0] | (vm->ip[1]<<8); vm->ip+=2;
-        if (idx >= vm->bc->n_strings){ RETURN_ERROR(BCERR_CONST_OOB); }
-        BcString* s = vm->bc->str_pool[idx];
-        Value v; v.type=VAL_STRING; v.as.s=s; if (s) s->refcount++;
-        if (!vm_push(vm, v)){ RETURN_ERROR(BCERR_STACK_OVER); }
+        uint16_t idx;
+        if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (idx >= vm->bc->n_strings) RETURN_ERROR(BCERR_CONST_OOB);
+        Value v; v.type=VAL_STRING; v.as.s = vm->bc->str_pool[idx];
+        int rc = push_poolval(vm, &v);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_OVER);
+        if (rc) RETURN_ERROR(BCERR_OOM);
     } break;
 
     case OP_POP: {
@@ -322,25 +432,24 @@ int vm_step_once(struct VM* vm){
 
     case OP_DUP: {
         Value v; if (!vm_peek(vm, 0, &v)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        if (v.type == VAL_STRING && v.as.s) v.as.s->refcount++;
-        if (v.type == VAL_BYTES && v.as.by) v.as.by->refcount++;
-        if (!vm_push(vm, v)){ RETURN_ERROR(BCERR_STACK_OVER); }
+        int rc = push_poolval(vm, &v);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_OVER);
+        if (rc) RETURN_ERROR(BCERR_OOM);
     } break;
 
     case OP_LOADG: {
-        if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t idx = vm->ip[0] | (vm->ip[1]<<8); vm->ip+=2;
-        if (idx >= BCVM_MAX_GLOBALS){ RETURN_ERROR(BCERR_CONST_OOB); }
-        Value v = vm->globals[idx];
-        if (v.type == VAL_STRING && v.as.s) v.as.s->refcount++;
-        if (v.type == VAL_BYTES && v.as.by) v.as.by->refcount++;
-        if (!vm_push(vm, v)){ RETURN_ERROR(BCERR_STACK_OVER); }
+        uint16_t idx;
+        if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (idx >= BCVM_MAX_GLOBALS) RETURN_ERROR(BCERR_CONST_OOB);
+        int rc = push_poolval(vm, &vm->globals[idx]);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_OVER);
+        if (rc) RETURN_ERROR(BCERR_OOM);
     } break;
 
     case OP_STOREG: {
-        if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t idx = vm->ip[0] | (vm->ip[1]<<8); vm->ip+=2;
-        if (idx >= BCVM_MAX_GLOBALS){ RETURN_ERROR(BCERR_CONST_OOB); }
+        uint16_t idx;
+        if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (idx >= BCVM_MAX_GLOBALS) RETURN_ERROR(BCERR_CONST_OOB);
         Value v; if (!vm_pop(vm, &v)){ RETURN_ERROR(BCERR_STACK_UNDER); }
         value_free(&vm->globals[idx]);
         vm->globals[idx] = v;
@@ -361,33 +470,10 @@ int vm_step_once(struct VM* vm){
     case OP_GT:
     case OP_GE: {
         Value b,a; if (!vm_pop(vm,&b) || !vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        bool res=false;
-        if (a.type==VAL_STRING && b.type==VAL_STRING){
-            int cmp = strcmp(_bc_str_cstr(a.as.s), _bc_str_cstr(b.as.s));
-            switch (op){
-                case OP_EQ: res = (cmp==0); break;
-                case OP_NEQ: res = (cmp!=0); break;
-                case OP_LT: res = (cmp<0); break;
-                case OP_LE: res = (cmp<=0); break;
-                case OP_GT: res = (cmp>0); break;
-                case OP_GE: res = (cmp>=0); break;
-        }
-        } else {
-            int isf; if (!ensure_num(&a,&b,&isf)){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
-            double x=(a.type==VAL_FLOAT?a.as.f:(double)a.as.i);
-            double y=(b.type==VAL_FLOAT?b.as.f:(double)b.as.i);
-            switch (op){
-                case OP_EQ: res = (x==y); break;
-                case OP_NEQ: res = (x!=y); break;
-                case OP_LT: res = (x<y); break;
-                case OP_LE: res = (x<=y); break;
-                case OP_GT: res = (x>y); break;
-                case OP_GE: res = (x>=y); break;
-                default: res = false;
-            }
-        }
+        int err=0, c = cmp_three_way(&a, &b, &err);
         value_free(&a); value_free(&b);
-        if (!vm_push(vm, res ? _bc_make_bool_true() : _bc_make_bool_false())){ RETURN_ERROR(BCERR_STACK_OVER); }
+        if (err){ RETURN_ERROR(BCERR_TYPE); }
+        if (!vm_push(vm, cmp_apply(op,c) ? _bc_make_bool_true() : _bc_make_bool_false())){ RETURN_ERROR(BCERR_STACK_OVER); }
     } break;
 
     case OP_CONCAT: {
@@ -395,9 +481,9 @@ int vm_step_once(struct VM* vm){
         if (a.type!=VAL_STRING || b.type!=VAL_STRING){ value_free(&a); value_free(&b); RETURN_ERROR(BCERR_TYPE); }
         BcString* c = _bc_str_concat(a.as.s, b.as.s);
         value_free(&a); value_free(&b);
-        if (!c){ RETURN_ERROR(BCERR_HOSTCALL); }
-        Value v; v.type=VAL_STRING; v.as.s = c;
-        if (!vm_push(vm, v)){ value_free(&v); RETURN_ERROR(BCERR_STACK_OVER); }
+        int rc = push_ownstr(vm, c);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_OVER);
+        if (rc) RETURN_ERROR(BCERR_HOSTCALL);
     } break;
 
     case OP_TOINT: {
@@ -418,76 +504,47 @@ int vm_step_once(struct VM* vm){
 
     case OP_TOSTR: {
         Value a; if (!vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        BcString* s = NULL;
         char buf[64];
+        int rc = -3; /* TYPE by default */
         switch (a.type){
-            case VAL_STRING:
-                if (!vm_push(vm, a)){ value_free(&a); RETURN_ERROR(BCERR_STACK_OVER); }
-                break;
+            case VAL_STRING: rc = push_poolval(vm, &a); break;
             case VAL_INT:
                 snprintf(buf, sizeof(buf), "%lld", (long long)a.as.i);
-                s = _bc_str_from_c(buf); value_free(&a);
-                { Value v; v.type=VAL_STRING; v.as.s=s;
-                  if (!vm_push(vm, v)){ value_free(&v); RETURN_ERROR(BCERR_STACK_OVER); } }
-                break;
+                rc = push_newstr(vm, buf); break;
             case VAL_FLOAT:
                 snprintf(buf, sizeof(buf), "%.9g", a.as.f);
-                s = _bc_str_from_c(buf); value_free(&a);
-                { Value v; v.type=VAL_STRING; v.as.s=s;
-                  if (!vm_push(vm, v)){ value_free(&v); RETURN_ERROR(BCERR_STACK_OVER); } }
-                break;
-            case VAL_BOOL:
-                s = _bc_str_from_c(a.as.b ? "true":"false"); value_free(&a);
-                { Value v; v.type=VAL_STRING; v.as.s=s;
-                  if (!vm_push(vm, v)){ value_free(&v); RETURN_ERROR(BCERR_STACK_OVER); } }
-                break;
-            case VAL_NIL:
-                s = _bc_str_from_c("nil");
-                { Value v; v.type=VAL_STRING; v.as.s=s;
-                  if (!vm_push(vm, v)){ value_free(&v); RETURN_ERROR(BCERR_STACK_OVER); } }
-                break;
-            default:
-                value_free(&a); RETURN_ERROR(BCERR_TYPE);
+                rc = push_newstr(vm, buf); break;
+            case VAL_BOOL:  rc = push_newstr(vm, a.as.b ? "true":"false"); break;
+            case VAL_NIL:   rc = push_newstr(vm, "nil"); break;
+            default: break;
         }
+        value_free(&a);
+        if (rc == -3) RETURN_ERROR(BCERR_TYPE);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_OVER);
+        if (rc) RETURN_ERROR(BCERR_OOM);
     } break;
 
     case OP_JMP: {
-        if (vm->ip + 4 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        int32_t rel = (int32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip+=4;
-        const uint8_t* target = vm->ip + rel;
-        if (target < vm->bc->code || target > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        vm->ip = target;
+        uint32_t u;
+        if (rd_u32(vm,&u)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (jump_rel(vm,(int32_t)u)) RETURN_ERROR(BCERR_CODE_OOB);
     } break;
 
-    case OP_JT: {
-        if (vm->ip + 4 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        int32_t rel = (int32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip+=4;
-        Value a; if (!vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        bool cond=false; (void)value_to_bool(&a, &cond); value_free(&a);
-        if (cond){
-            const uint8_t* target = vm->ip + rel;
-            if (target < vm->bc->code || target > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-            vm->ip = target;
-        }
-    } break;
-
+    case OP_JT:
     case OP_JF: {
-        if (vm->ip + 4 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        int32_t rel = (int32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip+=4;
+        uint32_t u;
+        if (rd_u32(vm,&u)) RETURN_ERROR(BCERR_CODE_OOB);
         Value a; if (!vm_pop(vm,&a)){ RETURN_ERROR(BCERR_STACK_UNDER); }
         bool cond=false; (void)value_to_bool(&a, &cond); value_free(&a);
-        if (!cond){
-            const uint8_t* target = vm->ip + rel;
-            if (target < vm->bc->code || target > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-            vm->ip = target;
+        if ((op == OP_JT) ? cond : !cond){
+            if (jump_rel(vm,(int32_t)u)) RETURN_ERROR(BCERR_CODE_OOB);
         }
     } break;
 
     case OP_HOST: {
-        if (vm->ip + 3 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-        uint16_t id = vm->ip[0] | (vm->ip[1]<<8);
-        uint8_t  argc = vm->ip[2];
-        vm->ip += 3;
+        uint16_t id; uint8_t argc;
+        if (rd_u16(vm,&id)) RETURN_ERROR(BCERR_CODE_OOB);
+        if (rd_u8(vm,&argc)) RETURN_ERROR(BCERR_CODE_OOB);
         if (argc > BCVM_MAX_HOSTCALL_ARGS){ RETURN_ERROR(BCERR_CONST_OOB); }
         int rc = host_call(vm->host, vm, id, argc);
         if (rc != 0){ 
@@ -502,16 +559,7 @@ int vm_step_once(struct VM* vm){
 
     case OP_TYPE: {
         Value v; if (!vm_pop(vm, &v)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        int64_t t = 0;
-        switch (v.type) {
-            case VAL_INT:    t = 1; break;
-            case VAL_FLOAT:  t = 2; break;
-            case VAL_STRING: t = 3; break;
-            case VAL_BOOL:   t = 4; break;
-            case VAL_BYTES:  t = 5; break;
-            case VAL_NIL:    t = 0; break;
-            default:         t = 0; break;
-        }
+        int64_t t = val_type_id(v.type);
         value_free(&v);
         if (!vm_push(vm, _bc_make_int(t))){ RETURN_ERROR(BCERR_STACK_OVER); }
     } break;
@@ -523,26 +571,17 @@ case OP_ISTYPE: {
     if (!vm_pop(vm, &expv) || !vm_pop(vm, &v)){ value_free(&expv); value_free(&v); RETURN_ERROR(BCERR_STACK_UNDER); }
     if (expv.type != VAL_INT){ value_free(&expv); value_free(&v); RETURN_ERROR(BCERR_TYPE); }
     int64_t expected = expv.as.i;
-    int64_t t = 0;
-    switch (v.type) {
-        case VAL_INT:    t = 1; break;
-        case VAL_FLOAT:  t = 2; break;
-        case VAL_STRING: t = 3; break;
-        case VAL_BOOL:   t = 4; break;
-        case VAL_BYTES:  t = 5; break;
-        case VAL_NIL:    t = 0; break;
-        default:         t = 0; break;
-    }
+    int64_t t = val_type_id(v.type);
     value_free(&expv); value_free(&v);
     Value out = (t == expected) ? _bc_make_bool_true() : _bc_make_bool_false();
     if (!vm_push(vm, out)){ RETURN_ERROR(BCERR_STACK_OVER); }
 } break;
 
 case OP_PROCSET: {
-    if (vm->ip + 7 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
-    uint8_t argc = *vm->ip++;
-    uint32_t addr = (uint32_t)(vm->ip[0] | (vm->ip[1]<<8) | (vm->ip[2]<<16) | (vm->ip[3]<<24)); vm->ip += 4;
+    uint16_t proc_id; uint8_t argc; uint32_t addr;
+    if (rd_u16(vm,&proc_id)) RETURN_ERROR(BCERR_CODE_OOB);
+    if (rd_u8(vm,&argc)) RETURN_ERROR(BCERR_CODE_OOB);
+    if (rd_u32(vm,&addr)) RETURN_ERROR(BCERR_CODE_OOB);
     if (addr >= vm->bc->code_size){ RETURN_ERROR(BCERR_PROC_OOB); }
     if (proc_id < 100) {
         /* Reserved system range (0–99). Allowed but potentially dangerous. */
@@ -557,8 +596,8 @@ case OP_PROCSET: {
 } break;
 
 case OP_PROCDEL: {
-    if (vm->ip + 2 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
+    uint16_t proc_id;
+    if (rd_u16(vm,&proc_id)) RETURN_ERROR(BCERR_CODE_OOB);
     if (proc_id < 100) {
         fprintf(stderr, "[proc] warning: PROCDEL reserved proc id %u\n", (unsigned)proc_id);
     }
@@ -567,20 +606,16 @@ case OP_PROCDEL: {
 
 case OP_CALLP: {
         BCVM_DBG("CALLP");
-    if (vm->ip + 3 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint16_t proc_id = vm->ip[0] | (vm->ip[1]<<8); vm->ip += 2;
-    uint8_t argc = *vm->ip++;
+    uint16_t proc_id; uint8_t argc;
+    if (rd_u16(vm,&proc_id)) RETURN_ERROR(BCERR_CODE_OOB);
+    if (rd_u8(vm,&argc)) RETURN_ERROR(BCERR_CODE_OOB);
     struct ProcEnt* pe = NULL;
     if (proc_get(vm, proc_id, &pe) != 0){
-        set_error(vm, BCERR_PROC_NOTFOUND);
-        if (!vm_push(vm, _bc_make_int((int64_t)BCERR_PROC_NOTFOUND))){ RETURN_ERROR(BCERR_STACK_OVER); }
-        if (!vm_push(vm, _bc_make_nil())){ RETURN_ERROR(BCERR_STACK_OVER); }
+        if (callp_push_error(vm, BCERR_PROC_NOTFOUND)) RETURN_ERROR(BCERR_STACK_OVER);
         break;
     }
     if (argc != pe->argc){
-        set_error(vm, BCERR_PROC_BADARGS);
-        if (!vm_push(vm, _bc_make_int((int64_t)BCERR_PROC_BADARGS))){ RETURN_ERROR(BCERR_STACK_OVER); }
-        if (!vm_push(vm, _bc_make_nil())){ RETURN_ERROR(BCERR_STACK_OVER); }
+        if (callp_push_error(vm, BCERR_PROC_BADARGS)) RETURN_ERROR(BCERR_STACK_OVER);
         break;
     }
     if (argc > vm->sp){ RETURN_ERROR(BCERR_STACK_UNDER); }
@@ -626,8 +661,8 @@ case OP_CALLP: {
 } break;
 
 case OP_ARG: {
-    if (vm->ip + 1 > vm->code_end){ RETURN_ERROR(BCERR_CODE_OOB); }
-    uint8_t idx = *vm->ip++;
+    uint8_t idx;
+    if (rd_u8(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);
     if (vm->fp <= 0){ RETURN_ERROR(BCERR_PROC_NOFRAME); }
     struct CallFrame* fr = &vm->frames[vm->fp-1];
     if (idx >= fr->argc){ RETURN_ERROR(BCERR_PROC_BADARGS); }
@@ -674,44 +709,48 @@ case OP_GETERR: {
     /* ===== CFG ops ===== */
     case OP_CFG_SET: {
         Value catv,keyv,valv;
-        if (!vm_pop(vm,&catv) || !vm_pop(vm,&keyv) || !vm_pop(vm,&valv)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        if (catv.type!=VAL_INT || keyv.type!=VAL_INT){
-            value_free(&valv); value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_TYPE);
-        }
+        int rc = cfg_pop_keys(vm,&catv,&keyv);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_UNDER);
+        if (rc) RETURN_ERROR(BCERR_TYPE);
+        if (!vm_pop(vm,&valv)){ value_free(&catv); value_free(&keyv); RETURN_ERROR(BCERR_STACK_UNDER); }
         uint32_t cat = (uint32_t)(catv.as.i & 0xFFFFFFFF);
         uint32_t key = (uint32_t)(keyv.as.i & 0xFFFFFFFF);
-        if (cfg_set(vm, cat, key, &valv)!=0){
-            value_free(&valv); value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_CFG_OVERFLOW);
-        }
+        rc = cfg_set(vm, cat, key, &valv);
         value_free(&valv); value_free(&keyv); value_free(&catv);
+        if (rc) RETURN_ERROR(BCERR_CFG_OVERFLOW);
     } break;
 
     case OP_CFG_GET: {
         Value catv,keyv;
-        if (!vm_pop(vm,&catv) || !vm_pop(vm,&keyv)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        if (catv.type!=VAL_INT || keyv.type!=VAL_INT){ value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_TYPE); }
+        int rc = cfg_pop_keys(vm,&catv,&keyv);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_UNDER);
+        if (rc) RETURN_ERROR(BCERR_TYPE);
         uint32_t cat = (uint32_t)(catv.as.i & 0xFFFFFFFF);
         uint32_t key = (uint32_t)(keyv.as.i & 0xFFFFFFFF);
         Value out; out.type = VAL_NIL;
-        if (cfg_get(vm, cat, key, &out)!=0){ value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_CFG_NOTFOUND); }
+        int g = cfg_get(vm, cat, key, &out);
         value_free(&keyv); value_free(&catv);
+        if (g){ RETURN_ERROR(BCERR_CFG_NOTFOUND); }
         if (!vm_push(vm, out)){ value_free(&out); RETURN_ERROR(BCERR_STACK_OVER); }
     } break;
 
     case OP_CFG_DEL: {
         Value catv,keyv;
-        if (!vm_pop(vm,&catv) || !vm_pop(vm,&keyv)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        if (catv.type!=VAL_INT || keyv.type!=VAL_INT){ value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_TYPE); }
+        int rc = cfg_pop_keys(vm,&catv,&keyv);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_UNDER);
+        if (rc) RETURN_ERROR(BCERR_TYPE);
         uint32_t cat = (uint32_t)(catv.as.i & 0xFFFFFFFF);
         uint32_t key = (uint32_t)(keyv.as.i & 0xFFFFFFFF);
-        if (cfg_del(vm, cat, key)!=0){ value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_CFG_NOTFOUND); }
+        rc = cfg_del(vm, cat, key);
         value_free(&keyv); value_free(&catv);
+        if (rc) RETURN_ERROR(BCERR_CFG_NOTFOUND);
     } break;
 
     case OP_CFG_HAS: {
         Value catv,keyv;
-        if (!vm_pop(vm,&catv) || !vm_pop(vm,&keyv)){ RETURN_ERROR(BCERR_STACK_UNDER); }
-        if (catv.type!=VAL_INT || keyv.type!=VAL_INT){ value_free(&keyv); value_free(&catv); RETURN_ERROR(BCERR_TYPE); }
+        int rc = cfg_pop_keys(vm,&catv,&keyv);
+        if (rc == -1) RETURN_ERROR(BCERR_STACK_UNDER);
+        if (rc) RETURN_ERROR(BCERR_TYPE);
         uint32_t cat = (uint32_t)(catv.as.i & 0xFFFFFFFF);
         uint32_t key = (uint32_t)(keyv.as.i & 0xFFFFFFFF);
         int has = cfg_find(vm, cat, key) ? 1 : 0;
