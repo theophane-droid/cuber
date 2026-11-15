@@ -29,17 +29,24 @@ class AgentCommandsMixin:
         plat = a.platform if a.platform in ("linux", "windows") else "linux"
         return REPO_ROOT / "agents" / "builtins" / plat / f"{name}.cube"
 
+    def _tpl_job(self, name: str, desc: str = "", **subs: str) -> None:
+        """The ceremony shared by every simple template builtin: compile
+        one agents/builtins/<platform> template, dispatch it to the
+        current agent and follow its output in the foreground."""
+        a = self._require_agent()
+        if not a:
+            return
+        label = desc or name
+        bc = _compile_template(self._tpl(a, name), **subs)
+        jid = a.enqueue_bc(bc, label)
+        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
+        self.do_fg(str(jid))
+
     def do_pwd(self, arg: str) -> None:
         """pwd
 
 Print current working directory (agent-side)."""
-        a = self._require_agent()
-        if not a:
-            return
-        bc = _compile_template(self._tpl(a, "pwd"))
-        jid = a.enqueue_bc(bc, "pwd")
-        print(f"{C.DIM}[job {jid}] pwd{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("pwd")
 
     def do_c2(self, arg: str) -> None:
         """c2 [show|set host <h>|set port <p>|set transport <tcp|http> [port]|set poll <ms>|set jitter <ms>]
@@ -62,10 +69,7 @@ host or port causes an immediate reconnect/beacon to the new endpoint.
         cmd = parts[0] if parts else "show"
 
         if cmd == "show":
-            bc = _compile_template(self._tpl(a, "c2get"))
-            jid = a.enqueue_bc(bc, "c2 show")
-            print(f"{C.DIM}[job {jid}] c2 show{C.RESET}")
-            self.do_fg(str(jid))
+            self._tpl_job("c2get", desc="c2 show")
             return
 
         if cmd == "jitter":
@@ -155,10 +159,7 @@ Print a whole file from the agent (full dump, no size cap)."""
         if not path:
             print("usage: cat <remote_path>")
             return
-        bc = _compile_template(self._tpl(a, "cat"), __PATH__=path)
-        jid = a.enqueue_bc(bc, f"cat {path}")
-        print(f"{C.DIM}[job {jid}] cat {path}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("cat", desc=f"cat {path}", __PATH__=path)
 
     def do_id(self, arg: str) -> None:
         """id
@@ -168,10 +169,7 @@ GetUserNameW on Windows) - zero fork."""
         a = self._require_agent()
         if not a:
             return
-        bc = _compile_template(self._tpl(a, "id"))
-        jid = a.enqueue_bc(bc, "id")
-        print(f"{C.DIM}[job {jid}] id{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("id")
 
     def do_uptime(self, arg: str) -> None:
         """uptime
@@ -180,10 +178,7 @@ Print uptime and load average (Linux: /proc, Windows: GetTickCount64)."""
         a = self._require_agent()
         if not a:
             return
-        bc = _compile_template(self._tpl(a, "uptime"))
-        jid = a.enqueue_bc(bc, "uptime")
-        print(f"{C.DIM}[job {jid}] uptime{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("uptime")
 
     def do_netstat(self, arg: str) -> None:
         """netstat
@@ -193,10 +188,7 @@ Linux: /proc/net/tcp{,6}, Windows: GetExtendedTcpTable."""
         a = self._require_agent()
         if not a:
             return
-        bc = _compile_template(self._tpl(a, "netstat"))
-        jid = a.enqueue_bc(bc, "netstat")
-        print(f"{C.DIM}[job {jid}] netstat{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("netstat")
 
     def do_grep(self, arg: str) -> None:
         """grep <pattern> <remote_path>
@@ -215,11 +207,8 @@ Print the lines of a remote file matching a POSIX regex. Zero fork
             print("usage: grep <pattern> <remote_path>")
             return
         pattern, path = parts
-        bc = _compile_template(self._tpl(a, "grep"),
-                               __PATTERN__=pattern, __PATH__=path)
-        jid = a.enqueue_bc(bc, f"grep {pattern} {path}")
-        print(f"{C.DIM}[job {jid}] grep {pattern} {path}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("grep", desc=f"grep {pattern} {path}",
+                      __PATTERN__=pattern, __PATH__=path)
 
     # ---- network / directory recon builtins (templates in builtins/) ---
 
@@ -254,12 +243,9 @@ SRV records are the AD recon primitive (_ldap._tcp.dc._msdcs.<domain>)."""
                     server = parts[2]
             else:
                 server = parts[1]
-        bc = _compile_template(self._tpl(a, "dns"),
-                               __NAME__=name, __TYPE__=rtype, __SERVER__=server)
         label = f"dns {name} {rtype}".strip() + (f" {server}" if server else "")
-        jid = a.enqueue_bc(bc, label)
-        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("dns", desc=label,
+                      __NAME__=name, __TYPE__=rtype, __SERVER__=server)
 
     def complete_ad(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
         return [t for t in ("dc", "users", "groups", "localgroups",
@@ -290,11 +276,8 @@ On Linux the command reports the host's own domain-join configuration
             return
         what = parts[0] if parts else "dc"
         who = parts[1] if len(parts) > 1 else ""
-        bc = _compile_template(self._tpl(a, "ad"), __WHAT__=what, __ARG__=who)
         label = f"ad {what}".strip() + (f" {who}" if who else "")
-        jid = a.enqueue_bc(bc, label)
-        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("ad", desc=label, __WHAT__=what, __ARG__=who)
 
     def complete_vm(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
         return [t for t in ("stat", "procs", "globals", "mem", "socks",
@@ -313,10 +296,7 @@ Debug a beacon that has been running for days straight from the console."""
         if not a:
             return
         what = arg.strip() or "stat"
-        bc = _compile_template(self._tpl(a, "vm"), __WHAT__=what)
-        jid = a.enqueue_bc(bc, f"vm {what}")
-        print(f"{C.DIM}[job {jid}] vm {what}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("vm", desc=f"vm {what}", __WHAT__=what)
 
     def do_ldap(self, arg: str) -> None:
         """ldap <base> [<filter>] [host=<host:port>] [bind=<dn>] [pass=<pw>]
@@ -364,14 +344,11 @@ legit user session - no child process for the EDR to watch."""
         if not base:
             print("usage: ldap <base> [<filter>] [host=<h:port>] [bind=<dn>] [pass=<pw>]")
             return
-        bc = _compile_template(self._tpl(a, "ldap"),
-                               __HOST__=host, __PORT__=port, __BASE__=base,
-                               __FILTER__=" ".join(filt_tokens),
-                               __BIND__=bind, __PASS__=pw)
         label = f"ldap {base}" + (f" {' '.join(filt_tokens)}" if filt_tokens else "")
-        jid = a.enqueue_bc(bc, label)
-        print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("ldap", desc=label,
+                      __HOST__=host, __PORT__=port, __BASE__=base,
+                      __FILTER__=" ".join(filt_tokens),
+                      __BIND__=bind, __PASS__=pw)
 
     def do_modules(self, arg: str) -> None:
         """modules
@@ -380,10 +357,7 @@ List loaded kernel modules (Linux /proc/modules; notice on Windows)."""
         a = self._require_agent()
         if not a:
             return
-        bc = _compile_template(self._tpl(a, "modules"))
-        jid = a.enqueue_bc(bc, "modules")
-        print(f"{C.DIM}[job {jid}] modules{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("modules")
 
 
     def complete_c2(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
@@ -411,10 +385,7 @@ Notes:
         mode = parts[0]
         root = parts[1] if len(parts) > 1 else ""
         name = "fs_on" if mode == "on" else "fs_off"
-        bc = _compile_template(self._tpl(a, name), __ROOT__=root)
-        jid = a.enqueue_bc(bc, f"fs {mode}")
-        print(f"{C.DIM}[job {jid}] fs {mode}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job(name, desc=f"fs {mode}", __ROOT__=root)
 
     def do_cd(self, arg: str) -> None:
         """cd <path>
@@ -429,10 +400,7 @@ Change directory on the agent."""
             return
         if path.startswith("'") and path.endswith("'") and len(path) >= 2:
             path = path[1:-1]
-        bc = _compile_template(self._tpl(a, "cd"), __PATH__=path)
-        jid = a.enqueue_bc(bc, f"cd {path}")
-        print(f"{C.DIM}[job {jid}] cd {path}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("cd", desc=f"cd {path}", __PATH__=path)
 
     def do_ls(self, arg: str) -> None:
         """ls [path]
@@ -442,10 +410,7 @@ List a directory on the agent."""
         if not a:
             return
         path = arg.strip().strip('"') or "."
-        bc = _compile_template(self._tpl(a, "ls"), __PATH__=path)
-        jid = a.enqueue_bc(bc, f"ls {path}")
-        print(f"{C.DIM}[job {jid}] ls {path}{C.RESET}")
-        self.do_fg(str(jid))
+        self._tpl_job("ls", desc=f"ls {path}", __PATH__=path)
 
     def do_upload(self, arg: str) -> None:
         """upload <local_path> <remote_path>
