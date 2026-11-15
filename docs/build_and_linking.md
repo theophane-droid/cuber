@@ -93,6 +93,30 @@ Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
 features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
 hundred KiB because of its dependency tree.
 
+## Portable builds (running without the destination's libs)
+
+The default runner wants the build host's glibc (symbol versions) on the
+target. When the destination might not have the adequate libraries (older
+distro, no libcurl, missing loader), use `tools/build_portable.sh`:
+
+```sh
+bash tools/build_portable.sh   # artifacts land in build_portable/
+```
+
+- `cuber-musl`: fully static musl build (~186 KB), produced in an Alpine
+  container when docker is available. No shared-library dependency at all;
+  runs on any x86-64 Linux regardless of the distro's libc.
+- `cuber-static`: fully static glibc build (~1.3 MB), always built locally.
+  Same guarantee without any container.
+
+Both are stripped and verified by the script itself: the regression suite
+asserts the static runner is `not a dynamic executable` and still executes
+bytecode, and that the minimal SIZEOPT profile stays under the 100 KB
+operator exigence.
+
+Windows builds are already portable by construction: the MinGW cross-build
+links only system DLLs (KERNEL32, WS2_32, ...), which every Windows box has.
+
 Windows networking often requires linking `ws2_32` (handled in the CMake configuration).
 
 ## CLI

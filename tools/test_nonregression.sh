@@ -82,6 +82,41 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   python3 tools/check_mem_seal.py
 fi
 
+# Size exigence: the minimal operator build stays under 100 KB.
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  say "small profile build (SIZEOPT): size exigence < 100 KB"
+  rm -rf build_small
+  cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release -DBCVM_SIZEOPT=ON \
+        -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
+        -DBCVM_ENABLE_DEBUG_API=OFF >/dev/null
+  cmake --build build_small -j 2 >/dev/null 2>&1
+  sz=$(stat -c %s build_small/cuber)
+  if (( sz >= 102400 )); then
+    echo "[size] FAIL: build_small/cuber is ${sz} bytes (exigence: < 102400)"
+    exit 1
+  fi
+  echo "[size] OK: build_small/cuber is ${sz} bytes (< 100 KB)"
+fi
+
+# Portability exigence: a runner flavor with NO shared-library dependency,
+# so it executes on a destination that lacks the build host's libs
+# (older glibc, no libcurl, no loader quirks). glibc -static here;
+# tools/build_portable.sh additionally builds the 186 KB musl flavor.
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  say "portable build: fully static runner (no shared libs)"
+  rm -rf build_static
+  cmake -S . -B build_static -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_EXE_LINKER_FLAGS=-static >/dev/null
+  cmake --build build_static -j 2 >/dev/null 2>&1
+  ldd_out=$(ldd build_static/cuber 2>&1 || true)
+  if ! grep -qE "statically linked|not a dynamic executable" <<<"$ldd_out"; then
+    echo "[portable] FAIL: static runner still has shared deps:"; echo "$ldd_out"
+    exit 1
+  fi
+  ./build_static/cuber examples/arith.bc >/dev/null
+  echo "[portable] OK: build_static/cuber runs bytecode, zero shared libs"
+fi
+
 # Server feature battery (needs a working python3 and the sqlite3 module):
 # dynamic listeners, state db persistence/restore, client bake, completion.
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]] \
