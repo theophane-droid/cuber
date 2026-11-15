@@ -61,12 +61,9 @@ static char *str_replace_all(const char *hay, const char *needle,
 }
 
 int host_str_replace(struct VM *vm, int argc, struct Value *args) {
-  if (argc != 3 || args[0].type != VAL_STRING || args[1].type != VAL_STRING ||
-      args[2].type != VAL_STRING)
+  const char *hay = NULL, *needle = NULL, *repl = NULL;
+  if (hargs(argc, args, "sss", &hay, NULL, &needle, NULL, &repl, NULL))
     return -1;
-  const char *hay = _bc_str_cstr(args[0].as.s);
-  const char *needle = _bc_str_cstr(args[1].as.s);
-  const char *repl = _bc_str_cstr(args[2].as.s);
   char *out = str_replace_all(hay, needle, repl);
   if (!out)
     return -1;
@@ -75,48 +72,37 @@ int host_str_replace(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, v);
 }
 int host_str_contains(struct VM *vm, int argc, struct Value *args) {
-  (void)vm;
-  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
+  const char *hay = NULL, *needle = NULL;
+  if (hargs(argc, args, "ss", &hay, NULL, &needle, NULL))
     return -1;
-  const char *hay = _bc_str_cstr(args[0].as.s);
-  const char *needle = _bc_str_cstr(args[1].as.s);
   int64_t res = (strstr(hay, needle) != NULL) ? 1 : 0;
   return push_val(vm, _bc_make_int(res));
 }
 
-int host_str_startswith(struct VM *vm, int argc, struct Value *args) {
-  (void)vm;
-  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
+/* startswith/endswith share the edge compare: suffix=0 compares the head,
+   suffix=1 compares the tail. */
+static int str_edge(struct VM *vm, int argc, struct Value *args, int suffix) {
+  const char *s = NULL, *edge = NULL;
+  if (hargs(argc, args, "ss", &s, NULL, &edge, NULL))
     return -1;
-  const char *s = _bc_str_cstr(args[0].as.s);
-  const char *prefix = _bc_str_cstr(args[1].as.s);
-  size_t ls = strlen(s), lp = strlen(prefix);
-  int64_t res = (ls >= lp && strncmp(s, prefix, lp) == 0) ? 1 : 0;
-  return push_val(vm, _bc_make_int(res));
+  size_t ls = strlen(s), le = strlen(edge);
+  if (ls < le) return push_val(vm, _bc_make_int(0));
+  const char *at = suffix ? s + (ls - le) : s;
+  return push_val(vm, _bc_make_int(strncmp(at, edge, le) == 0));
+}
+
+int host_str_startswith(struct VM *vm, int argc, struct Value *args) {
+  return str_edge(vm, argc, args, 0);
 }
 
 int host_str_endswith(struct VM *vm, int argc, struct Value *args) {
-  (void)vm;
-  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
-    return -1;
-  const char *s = _bc_str_cstr(args[0].as.s);
-  const char *suffix = _bc_str_cstr(args[1].as.s);
-  size_t ls = strlen(s), lp = strlen(suffix);
-  int64_t res = 0;
-  if (ls >= lp) {
-    res = (strncmp(s + (ls - lp), suffix, lp) == 0) ? 1 : 0;
-  }
-  return push_val(vm, _bc_make_int(res));
+  return str_edge(vm, argc, args, 1);
 }
 
 int host_str_between(struct VM *vm, int argc, struct Value *args) {
-  (void)vm;
-  if (argc != 3 || args[0].type != VAL_STRING ||
-      args[1].type != VAL_STRING || args[2].type != VAL_STRING)
+  const char *s = NULL, *l = NULL, *r = NULL;
+  if (hargs(argc, args, "sss", &s, NULL, &l, NULL, &r, NULL))
     return -1;
-  const char *s = _bc_str_cstr(args[0].as.s);
-  const char *l = _bc_str_cstr(args[1].as.s);
-  const char *r = _bc_str_cstr(args[2].as.s);
   const char *p = strstr(s, l);
   if (!p) {
     return push_val(vm, _bc_make_string("", 0));
@@ -134,13 +120,14 @@ int host_str_between(struct VM *vm, int argc, struct Value *args) {
 
 int host_re_match(struct VM *vm, int argc, struct Value *args) {
 #ifndef _WIN32
-  if (argc != 2 || args[0].type != VAL_STRING || args[1].type != VAL_STRING)
+  const char *pat = NULL, *text = NULL;
+  if (hargs(argc, args, "ss", &pat, NULL, &text, NULL))
     return -1;
   regex_t re;
-  int rc = regcomp(&re, _bc_str_cstr(args[0].as.s), REG_EXTENDED | REG_NOSUB);
+  int rc = regcomp(&re, pat, REG_EXTENDED | REG_NOSUB);
   if (rc != 0)
     return -1;
-  rc = regexec(&re, _bc_str_cstr(args[1].as.s), 0, NULL, 0);
+  rc = regexec(&re, text, 0, NULL, 0);
   regfree(&re);
   return push_val(vm, _bc_make_int(rc == 0 ? 1 : 0));
 #else

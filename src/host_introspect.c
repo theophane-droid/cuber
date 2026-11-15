@@ -99,8 +99,6 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
             mu, mb, h->mem_scope, (int)ib_count_socks(h), BCVM_MAX_SOCKETS);
     ib_line(&b, "vm: ffi_symbols=%d/256 hooks=%d config_entries=%d last_error=%d\n",
             fsyms, hkn, cfgn, vm->last_error);
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 1) { /* loaded procedures */
     for (int i = 0; i < BCVM_MAX_PROCS; i++) {
@@ -125,8 +123,6 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
       ib_str(&b, e->owned_bc ? " imported" : "");
       ib_str(&b, "\n");
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 2) { /* managed memory blocks */
     for (int i = 0; i < BCVM_MAX_MEM_HANDLES; i++) {
@@ -135,16 +131,12 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
       ib_line(&b, "mem %d off=%zu len=%zu persist=%d scope=%d\n",
               i, e->off, e->len, e->persistent, e->scope);
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 3) { /* sockets */
     for (int i = 0; i < BCVM_MAX_SOCKETS; i++) {
       if (!h->sockets[i].in_use) continue;
       ib_line(&b, "sock %d fd=%d open\n", i, (int)h->sockets[i].s);
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 4) { /* config store entries */
     for (struct CfgEnt* e = vm->cfg_head; e; e = e->next) {
@@ -161,8 +153,6 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
       else
         ib_str(&b, " nil\n");
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 5) { /* non-nil globals, with a short preview */
     for (int i = 0; i < BCVM_MAX_GLOBALS; i++) {
@@ -187,8 +177,6 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
         ib_line(&b, "glb %d float=%g\n", i, g->as.f);
       }
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 6) { /* resolved FFI symbols */
     for (int i = 0; i < 256; i++) {
@@ -198,8 +186,6 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
                             ? h->ffi_libs[s->lib_idx].name : "?";
       ib_line(&b, "ffi %d %s:%s\n", i, lib, s->name ? s->name : "?");
     }
-    ib_finish(vm, &b);
-    return 0;
   }
   if (what == 7) { /* installed FFI dispatch hooks */
     for (int i = 0; i < BCVM_MAX_HOOKS; i++) {
@@ -213,10 +199,12 @@ int host_vm_introspect(struct VM* vm, int argc, struct Value* args) {
       ib_line(&b, "hook %d %s:%s -> proc %u depth=%d\n", i + 1, lib,
               k->name ? k->name : "?", (unsigned)k->proc_id, k->depth);
     }
-    ib_finish(vm, &b);
-    return 0;
   }
-  return -1;
+  /* the eight report scopes are numbered 0..7; anything else is a bad call */
+  if (what < 0 || what > 7)
+    return -1;
+  ib_finish(vm, &b);
+  return 0;
 }
 
 /* ===== VM checkpoints ===== */

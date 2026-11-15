@@ -210,10 +210,8 @@ int pop_args(struct VM *vm, int argc, struct Value *out) {
 }
 
 int push_val(struct VM *vm, struct Value v) {
-  if (vm->sp >= BCVM_MAX_STACK)
-    return -1;
-  vm->stack[vm->sp++] = v;
-  return 0;
+  /* same store as vm_push, int-returning hostcall contract */
+  return vm_push(vm, v) ? 0 : -1;
 }
 
 struct ProcEnt* find_proc(struct VM* vm, uint16_t proc_id) {

@@ -58,7 +58,9 @@ int bc_proc_name_idx(const Bytecode* bc, uint16_t proc_id, uint16_t* out_str) {
 }
 
 bool bc_load_file(const char* path, Bytecode* out) {
-    memset(out, 0, sizeof(*out));
+    /* The whole file becomes a private image buffer, parsed by the shared
+       loader; the image is wiped after the parse (sealed-load contract),
+       success or failure alike. */
     FILE* f = fopen(path, "rb");
     if (!f) {
         fprintf(stderr, "bc_load_file: cannot open %s\n", path);
@@ -73,59 +75,9 @@ bool bc_load_file(const char* path, Bytecode* out) {
     if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { _bc_wipe_free(buf, (size_t)sz); fclose(f); return false; }
     fclose(f);
 
-    const uint8_t* p = buf;
-    const uint8_t* end = buf + sz;
-
-    uint32_t magic;
-    if (!rd_u32(&p, end, &magic) || magic != BCVM_MAGIC) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    out->magic = magic;
-    if (!rd_u8(&p, end, &out->version)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u8(&p, end, &out->flags)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u16(&p, end, &out->n_ints)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u16(&p, end, &out->n_floats)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u16(&p, end, &out->n_strings)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u16(&p, end, &out->n_globals)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    if (!rd_u32(&p, end, &out->code_size)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-
-    out->int_pool = NULL; out->float_pool = NULL; out->str_pool = NULL; out->code = NULL;
-
-    if (out->n_ints) {
-        out->int_pool = (int64_t*)calloc(out->n_ints, sizeof(int64_t));
-        if (!out->int_pool) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        for (uint16_t i=0;i<out->n_ints;i++){
-            if (!rd_i64(&p, end, &out->int_pool[i])) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        }
-    }
-    if (out->n_floats) {
-        out->float_pool = (double*)calloc(out->n_floats, sizeof(double));
-        if (!out->float_pool) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        for (uint16_t i=0;i<out->n_floats;i++){
-            if (!rd_f64(&p, end, &out->float_pool[i])) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        }
-    }
-    if (out->n_strings) {
-        out->str_pool = (BcString**)calloc(out->n_strings, sizeof(BcString*));
-        if (!out->str_pool) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        for (uint16_t i=0;i<out->n_strings;i++){
-            BcString* s = str_from_file(&p, end);
-            if (!s) { _bc_wipe_free(buf, (size_t)sz); return false; }
-            out->str_pool[i] = s;
-        }
-    }
-
-    if (out->code_size) {
-        if (p + out->code_size > end) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        out->code = (uint8_t*)malloc(out->code_size);
-        if (!out->code) { _bc_wipe_free(buf, (size_t)sz); return false; }
-        memcpy(out->code, p, out->code_size);
-        p += out->code_size;
-    }
-    if (out->version >= 2) {
-        if (!load_name_section(&p, end, out)) { _bc_wipe_free(buf, (size_t)sz); return false; }
-    }
-
+    bool ok = bc_load_mem(buf, (size_t)sz, out);
     _bc_wipe_free(buf, (size_t)sz);
-    return true;
+    return ok;
 }
 
 bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out){

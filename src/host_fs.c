@@ -61,6 +61,19 @@ static int path_allowed(struct VM *vm, const char *path) {
   return -1;
 }
 
+/* Single-path hostcall prologue: string arg + FS policy + jail check.
+   Returns the jailed path, or NULL (caller returns -1). */
+static const char *jailed_path(struct VM *vm, int argc, struct Value *args) {
+  if (argc != 1 || args[0].type != VAL_STRING)
+    return NULL;
+  if (check_policy_fs(vm) != 0)
+    return NULL;
+  const char *path = _bc_str_cstr(args[0].as.s);
+  if (path_allowed(vm, path) != 0)
+    return NULL;
+  return path;
+}
+
 int host_file_read(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_fs(vm) != 0)
     return -1;
@@ -137,12 +150,8 @@ int host_file_write(struct VM *vm, int argc, struct Value *args) {
 
 /* --- File helpers --- */
 int host_file_create(struct VM *vm, int argc, struct Value *args) {
-  if (check_policy_fs(vm) != 0)
-    return -1;
-  if (argc != 1 || args[0].type != VAL_STRING)
-    return -1;
-  const char *path = _bc_str_cstr(args[0].as.s);
-  if (path_allowed(vm, path) != 0)
+  const char *path = jailed_path(vm, argc, args);
+  if (!path)
     return -1;
   FILE *f = fopen(path, "wb");
   if (!f)
@@ -151,12 +160,8 @@ int host_file_create(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, _bc_make_int(1));
 }
 int host_file_exists(struct VM *vm, int argc, struct Value *args) {
-  if (check_policy_fs(vm) != 0)
-    return -1;
-  if (argc != 1 || args[0].type != VAL_STRING)
-    return -1;
-  const char *path = _bc_str_cstr(args[0].as.s);
-  if (path_allowed(vm, path) != 0)
+  const char *path = jailed_path(vm, argc, args);
+  if (!path)
     return -1;
 #ifdef _WIN32
   DWORD attr = GetFileAttributesA(path);
@@ -167,12 +172,8 @@ int host_file_exists(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, _bc_make_int(ok ? 1 : 0));
 }
 int host_file_stat(struct VM *vm, int argc, struct Value *args) {
-  if (check_policy_fs(vm) != 0)
-    return -1;
-  if (argc != 1 || args[0].type != VAL_STRING)
-    return -1;
-  const char *path = _bc_str_cstr(args[0].as.s);
-  if (path_allowed(vm, path) != 0)
+  const char *path = jailed_path(vm, argc, args);
+  if (!path)
     return -1;
 #ifdef _WIN32
   WIN32_FILE_ATTRIBUTE_DATA fad;
@@ -280,10 +281,8 @@ int host_cwd(struct VM *vm, int argc, struct Value *args) {
 
 // CHDIR(path:string) -> int 1 on success, 0 on failure
 int host_chdir(struct VM *vm, int argc, struct Value *args) {
-  if (argc != 1 || args[0].type != VAL_STRING) return -1;
-  if (check_policy_fs(vm) != 0) return -1;
-  const char *path = _bc_str_cstr(args[0].as.s);
-  if (path_allowed(vm, path) != 0) return -1;
+  const char *path = jailed_path(vm, argc, args);
+  if (!path) return -1;
 #ifdef _WIN32
   int rc = _chdir(path);
 #else
@@ -294,10 +293,8 @@ int host_chdir(struct VM *vm, int argc, struct Value *args) {
 
 // DIR_LIST(path:string) -> string (one entry per line)
 int host_dir_list(struct VM *vm, int argc, struct Value *args) {
-  if (argc != 1 || args[0].type != VAL_STRING) return -1;
-  if (check_policy_fs(vm) != 0) return -1;
-  const char *path = _bc_str_cstr(args[0].as.s);
-  if (path_allowed(vm, path) != 0) return -1;
+  const char *path = jailed_path(vm, argc, args);
+  if (!path) return -1;
 
   BBuf out = {0};
 
