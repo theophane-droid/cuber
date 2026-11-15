@@ -25,13 +25,20 @@ binaries land on the operator machine.
 from __future__ import annotations
 
 import os
-import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Dict, Optional
 
 from cube_core import REPO_ROOT, compile_cube_source, _push_dir
+
+# tools/bake_c2.py holds the single C2-profile rewrite rule (embed_build.sh
+# uses it as a CLI too); import it in-process instead of re-implementing.
+_TOOLS_DIR = str(REPO_ROOT / "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
+import bake_c2  # noqa: E402
 
 _BAKE_KEYS = {
     "host": "HOST", "port": "PORT", "transport": "TRAN",
@@ -39,32 +46,6 @@ _BAKE_KEYS = {
     "link_port": "LNKP", "link_host": "LNKH",
 }
 
-
-def _bake_key(src: str, key: str, val: str) -> str:
-    """One config.set("C2", "<KEY>", <default>) rewrite (bake_c2.py rules).
-
-    Only the first DEFAULT assignment is targeted; the agent source also
-    assigns the same keys from runtime args (config.set("C2", "HOST",
-    args.get(0))) further down, and those must not be touched.
-    """
-    pat = re.compile(
-        r'(config\.set\(\s*"C2"\s*,\s*"' + re.escape(key) + r'"\s*,)\s*[^)\n]*\)')
-    numeric = key in ("POLL", "JITR") and val.lstrip("-").isdigit()
-    lit = val if numeric else '"%s"' % val.replace('"', '\\"')
-
-    hits = 0
-
-    def repl(m: "re.Match[str]") -> str:
-        nonlocal hits
-        hits += 1
-        if hits > 1:
-            return m.group(0)  # keep the runtime-args override as-is
-        return m.group(1) + " " + lit + ")"
-
-    new = pat.sub(repl, src)
-    if hits < 1:
-        raise RuntimeError(f"no C2 key {key!r} found in the agent source")
-    return new
 
 
 class OperatorCommandsMixin:
@@ -207,8 +188,8 @@ format (bc = bytecode only, exe = self-contained cuber runner)."""
         try:
             for opt, key in _BAKE_KEYS.items():
                 if opt in opts:
-                    src = _bake_key(src, key, opts[opt])
-        except RuntimeError as e:
+                    src = bake_c2.bake_key(src, key, opts[opt], first_only=True)
+        except ValueError as e:
             print(f"bake: {e}")
             return
 
