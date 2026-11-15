@@ -86,7 +86,7 @@ def _ad_argptr():
     # WHO as an argument pointer: UTF-16LEZ bytes, or NULL(0) when empty
     if WHO == "":
         return 0
-    return host("STR_TO_UTF16LEZ", WHO)
+    return enc.utf16lez(WHO)
 
 
 def _ad_list_names(ls_base, ls_n):

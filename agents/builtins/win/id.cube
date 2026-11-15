@@ -25,13 +25,13 @@ def _id_name_of(id_file, id_number, id_field):
     # name whose <id_field>-th : field is id_number (passwd: 2, group: 2)
     id_pw = enc.utf8_to_str(fs.read(id_file, 1))
     id_needle = ":" + id_number + ":"
-    id_nl = host("STR_FIND", id_pw, "\n", 0)
+    id_nl = text.find(id_pw, "\n", 0)
     while id_nl >= 0:
         id_line = _id_slice(id_pw, 0, id_nl)
-        if host("STR_CONTAINS", id_line, id_needle) != 0:
-            return host("STR_BETWEEN", id_line, "", ":")
-        id_pw = _id_slice(id_pw, id_nl + 1, host("STRLEN", id_pw))
-        id_nl = host("STR_FIND", id_pw, "\n", 0)
+        if text.contains(id_line, id_needle) != 0:
+            return text.between(id_line, "", ":")
+        id_pw = _id_slice(id_pw, id_nl + 1, len(id_pw))
+        id_nl = text.find(id_pw, "\n", 0)
     return id_number
 
 

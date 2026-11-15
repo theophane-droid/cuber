@@ -4,7 +4,7 @@
 TARGET = "__PATH__"
 
 def main():
-    print(host("DIR_LIST", TARGET))
+    print(fs.list(TARGET))
     return 0
 
 

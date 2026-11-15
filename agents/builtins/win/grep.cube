@@ -7,17 +7,17 @@ def main():
     if gr_txt == "":
         print("(no such file / empty)")
         return 0
-    if host("STR_ENDSWITH", gr_txt, "\n") == 0:
+    if text.endswith(gr_txt, "\n") == 0:
         gr_txt = gr_txt + "\n"
-    gr_nl = host("STR_FIND", gr_txt, "\n", 0)
+    gr_nl = text.find(gr_txt, "\n", 0)
     while gr_nl >= 0:
         gr_line = _gr_slice(gr_txt, 0, gr_nl)
-        if host("RE_MATCH", "__PATTERN__", gr_line) != 0:
+        if text.re_match("__PATTERN__", gr_line) != 0:
             print(gr_line)
-        gr_txt = _gr_slice(gr_txt, gr_nl + 1, host("STRLEN", gr_txt))
-        gr_nl = host("STR_FIND", gr_txt, "\n", 0)
+        gr_txt = _gr_slice(gr_txt, gr_nl + 1, len(gr_txt))
+        gr_nl = text.find(gr_txt, "\n", 0)
     if gr_txt != "":
-        if host("RE_MATCH", "__PATTERN__", gr_txt) != 0:
+        if text.re_match("__PATTERN__", gr_txt) != 0:
             print(gr_txt)
     return 0
 

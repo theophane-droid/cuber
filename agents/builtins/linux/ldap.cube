@@ -122,7 +122,7 @@ def main():
     # connect: ldap://host:port
     mi_url = "ldap://" + LH + ":" + LP
     mi_ldb = mem.new(8)
-    mi_rc = ffi.call(li_init, mem.ptr(mi_ldb), host("STR_TO_CSTRZ", mi_url))
+    mi_rc = ffi.call(li_init, mem.ptr(mi_ldb), enc.cstrz(mi_url))
     if mi_rc != 0:
         print("ldap: ldap_initialize rc=" + str(mi_rc))
         return 0
@@ -135,8 +135,8 @@ def main():
 
     # bind (anonymous when no credentials given)
     if LW != "":
-        mi_rc = ffi.call(li_bind, mi_ld, host("STR_TO_CSTRZ", LW),
-                         host("STR_TO_CSTRZ", LPW))
+        mi_rc = ffi.call(li_bind, mi_ld, enc.cstrz(LW),
+                         enc.cstrz(LPW))
     else:
         mi_rc = ffi.call(li_bind, mi_ld, 0, 0)
     if mi_rc != 0:
@@ -146,14 +146,14 @@ def main():
 
     # search (scope sub=2, all attributes, no client limit)
     if LF == "":
-        af_filt = host("STR_TO_CSTRZ", "(objectClass=*)")
+        af_filt = enc.cstrz("(objectClass=*)")
     else:
-        af_filt = host("STR_TO_CSTRZ", LF)
+        af_filt = enc.cstrz(LF)
     mi_res = mem.new(8)
     # NOTE: ffi.call marshals at most 10 arguments, hence the legacy
     # ldap_search_s (7 args: base, scope, filter, attrs NULL = all,
     # attrsonly 0, res out) instead of ldap_search_ext_s (11 args)
-    mi_rc = ffi.call(li_srch, mi_ld, host("STR_TO_CSTRZ", LB), 2, af_filt,
+    mi_rc = ffi.call(li_srch, mi_ld, enc.cstrz(LB), 2, af_filt,
                      0, 0, mem.ptr(mi_res))
     if mi_rc != 0:
         print("ldap: search rc=" + str(mi_rc) + " " + _ld_astr(ffi.call(li_err2s, mi_rc)))

@@ -4,11 +4,11 @@
 TARGET = "__PATH__"
 
 def main():
-    ok = host("CHDIR", TARGET)
+    ok = sys.chdir(TARGET)
     if ok == 0:
         print("cd: failed")
         return 0
-    print(host("CWD"))
+    print(sys.cwd())
     return 0
 
 

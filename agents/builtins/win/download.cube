@@ -4,7 +4,7 @@
 REMOTE = "__REMOTE__"
 
 def main():
-    b = host("FILE_READ", REMOTE)
+    b = fs.read(REMOTE)
     hx = bytes.to_hex(b)
     # Special frame: the server consumes this from a binary queue (not printed)
     print("__BINHEX__" + hx)

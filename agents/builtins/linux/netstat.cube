@@ -21,10 +21,10 @@ def _ns_slice(ns_s, ns_start, ns_end):
 def _ns_after(na_s, na_sep):
     # substring after the first na_sep ("to end of string" is not
     # expressible with STR_BETWEEN)
-    na_i = host("STR_FIND", na_s, na_sep, 0)
+    na_i = text.find(na_s, na_sep, 0)
     if na_i < 0:
         return ""
-    return _ns_slice(na_s, na_i + host("STRLEN", na_sep), host("STRLEN", na_s))
+    return _ns_slice(na_s, na_i + len(na_sep), len(na_s))
 
 
 def _ns_dec(ns_hex):
@@ -69,28 +69,28 @@ def _ns_state(ns_hex):
 
 def _ns_proc_table(ns_path, ns_proto):
     ns_txt = enc.utf8_to_str(fs.read(ns_path, 1))
-    ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+    ns_nl = text.find(ns_txt, "\n", 0)
     if ns_nl < 0:
         return 0
-    ns_txt = _ns_slice(ns_txt, ns_nl + 1, host("STRLEN", ns_txt))
-    ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+    ns_txt = _ns_slice(ns_txt, ns_nl + 1, len(ns_txt))
+    ns_nl = text.find(ns_txt, "\n", 0)
     while ns_nl >= 0:
         ns_line = _ns_slice(ns_txt, 0, ns_nl)
         # line format: "  <sl>: <local> <remote> <st> ..."
-        ns_loc = host("STR_BETWEEN", ns_line, ": ", " ")
-        ns_m1 = host("STR_FIND", ns_line, ": " + ns_loc + " ", 0) + host("STRLEN", ": ") + host("STRLEN", ns_loc) + 1
-        ns_seg = _ns_slice(ns_line, ns_m1, host("STRLEN", ns_line))
-        ns_rem = host("STR_BETWEEN", ns_seg, "", " ")
-        ns_m2 = host("STRLEN", ns_rem) + 1
-        ns_seg2 = _ns_slice(ns_seg, ns_m2, host("STRLEN", ns_seg))
-        ns_st = host("STR_BETWEEN", ns_seg2, "", " ")
-        print(ns_proto + "  " + _ns_dec(host("STR_BETWEEN", ns_loc, "", ":")) \
+        ns_loc = text.between(ns_line, ": ", " ")
+        ns_m1 = text.find(ns_line, ": " + ns_loc + " ", 0) + len(": ") + len(ns_loc) + 1
+        ns_seg = _ns_slice(ns_line, ns_m1, len(ns_line))
+        ns_rem = text.between(ns_seg, "", " ")
+        ns_m2 = len(ns_rem) + 1
+        ns_seg2 = _ns_slice(ns_seg, ns_m2, len(ns_seg))
+        ns_st = text.between(ns_seg2, "", " ")
+        print(ns_proto + "  " + _ns_dec(text.between(ns_loc, "", ":")) \
               + ":" + _ns_p(_ns_after(ns_loc, ":")) \
-              + "  " + _ns_dec(host("STR_BETWEEN", ns_rem, "", ":")) \
+              + "  " + _ns_dec(text.between(ns_rem, "", ":")) \
               + ":" + _ns_p(_ns_after(ns_rem, ":")) \
               + "  " + _ns_state(ns_st))
-        ns_txt = _ns_slice(ns_txt, ns_nl + 1, host("STRLEN", ns_txt))
-        ns_nl = host("STR_FIND", ns_txt, "\n", 0)
+        ns_txt = _ns_slice(ns_txt, ns_nl + 1, len(ns_txt))
+        ns_nl = text.find(ns_txt, "\n", 0)
     return 0
 
 

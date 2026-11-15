@@ -6,7 +6,7 @@ DATA_HEX = "__DATA_HEX__"
 
 def main():
     b = bytes.from_hex(DATA_HEX)
-    n = host("FILE_WRITE", REMOTE, b)
+    n = fs.write(REMOTE, b)
     print("upload: wrote=", n)
     return 0
 

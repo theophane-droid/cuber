@@ -46,15 +46,15 @@ def _dn_server():
     rs_txt = enc.utf8_to_str(fs.read("/etc/resolv.conf", 1))
     if rs_txt == "":
         return ""
-    if host("STR_ENDSWITH", rs_txt, "\n") == 0:
+    if text.endswith(rs_txt, "\n") == 0:
         rs_txt = rs_txt + "\n"
-    rs_nl = host("STR_FIND", rs_txt, "\n", 0)
+    rs_nl = text.find(rs_txt, "\n", 0)
     while rs_nl >= 0:
         rs_line = _dn_slice(rs_txt, 0, rs_nl)
-        if host("STR_STARTSWITH", rs_line, "nameserver ") != 0:
-            return _dn_slice(rs_line, 11, host("STRLEN", rs_line))
-        rs_txt = _dn_slice(rs_txt, rs_nl + 1, host("STRLEN", rs_txt))
-        rs_nl = host("STR_FIND", rs_txt, "\n", 0)
+        if text.startswith(rs_line, "nameserver ") != 0:
+            return _dn_slice(rs_line, 11, len(rs_line))
+        rs_txt = _dn_slice(rs_txt, rs_nl + 1, len(rs_txt))
+        rs_nl = text.find(rs_txt, "\n", 0)
     return ""
 
 
@@ -82,12 +82,12 @@ def _dn_ip(di_s):
     di_rest = di_s
     di_i = 0
     while di_i < 4:
-        di_dot = host("STR_FIND", di_rest, ".", 0)
+        di_dot = text.find(di_rest, ".", 0)
         if di_i < 3:
             if di_dot < 0:
                 return bytes.new(0)
             di_lab = _dn_slice(di_rest, 0, di_dot)
-            di_rest = _dn_slice(di_rest, di_dot + 1, host("STRLEN", di_rest))
+            di_rest = _dn_slice(di_rest, di_dot + 1, len(di_rest))
         else:
             if di_dot >= 0:
                 return bytes.new(0)
@@ -119,14 +119,14 @@ def _dn_qwire():
     q = bytes.append_le(q, 1, 0)
     # question: qname labels, then qtype/qclass
     dw_rest = QNAME
-    while host("STRLEN", dw_rest) > 0:
-        dw_dot = host("STR_FIND", dw_rest, ".", 0)
+    while len(dw_rest) > 0:
+        dw_dot = text.find(dw_rest, ".", 0)
         if dw_dot < 0:
             dw_lab = dw_rest
             dw_rest = ""
         else:
             dw_lab = _dn_slice(dw_rest, 0, dw_dot)
-            dw_rest = _dn_slice(dw_rest, dw_dot + 1, host("STRLEN", dw_rest))
+            dw_rest = _dn_slice(dw_rest, dw_dot + 1, len(dw_rest))
         dw_b = enc.utf8_bytes(dw_lab)
         q = bytes.append_le(q, 1, bytes.len(dw_b))
         q = bytes.concat(q, dw_b)

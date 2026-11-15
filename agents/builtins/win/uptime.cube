@@ -6,8 +6,8 @@ lib("kernel32.dll")
 extern("ULONGLONG WINAPI GetTickCount64()")
 
 def _up_linux():
-    print("uptime_s " + host("STR_BETWEEN", enc.utf8_to_str(fs.read("/proc/uptime")), "", " "))
-    print("load    " + host("STR_BETWEEN", enc.utf8_to_str(fs.read("/proc/loadavg")), "", "\n"))
+    print("uptime_s " + text.between(enc.utf8_to_str(fs.read("/proc/uptime")), "", " "))
+    print("load    " + text.between(enc.utf8_to_str(fs.read("/proc/loadavg")), "", "\n"))
     return 0
 
 
