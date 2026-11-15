@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-CUBER = REPO / "build_rel" / "cuber"
+CUBER = REPO / "build_small" / "cuber"
 SENTINEL = "TARNIS-SEAL-SENTINEL-864213"
 
 
@@ -35,7 +35,7 @@ def fail(msg: str):
 
 def main():
     if not CUBER.exists():
-        print("[mem-seal] skipped (no build_rel/cuber)")
+        print("[mem-seal] skipped (no build_small/cuber)")
         return
     if sys.platform != "linux":
         print("[mem-seal] skipped (linux-only)")

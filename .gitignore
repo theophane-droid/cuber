@@ -6,3 +6,4 @@ lib/
 site/public/
 *.o
 *.a
+cube_state.db*

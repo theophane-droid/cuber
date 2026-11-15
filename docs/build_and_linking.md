@@ -96,26 +96,23 @@ Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
 features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
 hundred KiB because of its dependency tree.
 
-## Portable builds (running without the destination's libs)
+## Build profiles (only two are maintained)
 
-The default runner wants the build host's glibc (symbol versions) on the
-target. When the destination might not have the adequate libraries (older
-distro, no libcurl, missing loader), use `tools/build_portable.sh`:
+- `build/` — Debug: dev/debugger API, all hostcalls, example suite. Build with
+  `-DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON`.
+- `build_small/` — the delivery profile, the one the operator exigence of
+  < 100 KB is enforced on:
 
 ```sh
-bash tools/build_portable.sh   # artifacts land in build_portable/
+CC=clang cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release \
+    -DBCVM_SIZEOPT=ON -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
+    -DBCVM_ENABLE_DEBUG_API=OFF
+cmake --build build_small -j
 ```
 
-- `cuber-musl`: fully static musl build (~174 KB), produced in an Alpine
-  container when docker is available. No shared-library dependency at all;
-  runs on any x86-64 Linux regardless of the distro's libc.
-- `cuber-static`: fully static glibc build (~1.3 MB), always built locally.
-  Same guarantee without any container.
-
-Both are stripped and verified by the script itself: the regression suite
-asserts the static runner is `not a dynamic executable` and still executes
-bytecode, and that the minimal SIZEOPT profile stays under the 100 KB
-operator exigence.
+Other flavors (plain Release, fully static, musl-in-container) are no longer
+produced; the only two binaries the regression suite builds and runs are
+`build/cuber` (Debug) and `build_small/cuber` (delivery).
 
 Windows builds are already portable by construction: the MinGW cross-build
 links only system DLLs (KERNEL32, WS2_32, ...), which every Windows box has.

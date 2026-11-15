@@ -8,7 +8,7 @@
 #   - Yara-Rules/rules             (community index incl. capability rules)
 #
 # Usage: bash tools/yara_audit.sh [artifact ...]
-#   artifacts default to build_rel/cuber, build_small/cuber, build-win64/cuber.exe
+#   artifacts default to build/cuber, build_small/cuber
 # Requires: git, yara (package "yara").
 #
 # Reading the report:
@@ -36,7 +36,7 @@ if [ ! -d "$CORPUS/elastic" ]; then
 fi
 
 ARTS=("$@")
-[ ${#ARTS[@]} -eq 0 ] && ARTS=("$ROOT/build_rel/cuber" "$ROOT/build_small/cuber" "$ROOT/build-win64/cuber.exe")
+[ ${#ARTS[@]} -eq 0 ] && ARTS=("$ROOT/build/cuber" "$ROOT/build_small/cuber")
 export ARTS
 
 # ${art} placeholders handled per-artifact loop inside one bash -c per rule
