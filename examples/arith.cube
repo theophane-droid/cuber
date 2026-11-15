@@ -1,0 +1,4 @@
+# Add two ints and print the result
+def main():
+    print(5 + 7)
+    return 0

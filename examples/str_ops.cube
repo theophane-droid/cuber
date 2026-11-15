@@ -1,0 +1,6 @@
+# find/replace substring
+def main():
+    s = "the quick brown fox"
+    print(text.find(s, "brown"))      # -> 10
+    print(text.replace(s, "brown", "red"))
+    return 0

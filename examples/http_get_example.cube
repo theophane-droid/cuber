@@ -1,0 +1,7 @@
+# HTTP GET (https); needs a curl-enabled build (BCVM_ENABLE_CURL=ON)
+def main():
+    status = http.request_status("GET", "https://example.com")
+    body = http.request_body("GET", "https://example.com")
+    print(status)
+    print(body)
+    return 0

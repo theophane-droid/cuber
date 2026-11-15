@@ -1,0 +1,6 @@
+# Tune the policy from bytecode: allow insecure TLS, then HTTPS GET.
+def main():
+    config.set("POLY", "TLSI", 1)
+    body = http.request_body("GET", "https://expired.badssl.com/")
+    print(body)
+    return 0

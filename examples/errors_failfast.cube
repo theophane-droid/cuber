@@ -1,0 +1,10 @@
+# FAIL-FAST demo (the default policy): the first error kills the run.
+# Expected: "before" then `cuber: runtime error 7 (division by zero)`.
+def bad_div(a, b):
+    return a / b
+
+def main():
+    print("before")
+    r = bad_div(1, 0)
+    print("never reached:", r)
+    return 0

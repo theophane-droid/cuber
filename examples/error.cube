@@ -1,0 +1,20 @@
+# Error handling the cube way: a failed call unwinds as a status,
+# calltry() keeps the run alive and geterr() reports the code.
+def bad_div(a, b):
+    return a / b
+
+def bad_type():
+    x = "a" + 1
+    return x
+
+def missing_cfg():
+    return config.get("QQQQ", "ZZZZ")
+
+def main():
+    r = calltry(bad_div, 1, 0)
+    print("div ->", r, "err:", geterr())          # 7 (division by zero)
+    r = calltry(bad_type)
+    print("type ->", r, "err:", geterr())         # 6 (type)
+    r = calltry(missing_cfg)
+    print("cfg  ->", r, "err:", geterr())        # 50 (config entry not found)
+    return 0

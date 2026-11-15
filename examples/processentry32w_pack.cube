@@ -1,0 +1,29 @@
+# Build a PROCESSENTRY32W struct in BYTES (layout depends on pointer size),
+# write dwSize, th32ProcessID, th32DefaultHeapID and szExeFile,
+# then read szExeFile back (UTF-16LEZ -> UTF-8 string).
+def main():
+    ps = sys.ptr_size()
+    if ps == 8:
+        struct_size = 568
+        heapoff = 16
+        szoff = 44
+    else:
+        struct_size = 556
+        heapoff = 12
+        szoff = 36
+
+    pe = bytes.new(struct_size)
+    pe = bytes.set_le(pe, 0, 4, struct_size)        # dwSize
+    pe = bytes.set_le(pe, 8, 4, 1337)              # th32ProcessID
+    if ps == 8:
+        pe = bytes.set_le(pe, heapoff, 8, 0x1122334455667788)
+    else:
+        pe = bytes.set_le(pe, heapoff, 4, 0x11223344)
+
+    name_utf16 = enc.utf16lez("notepad.exe")
+    name_len = len(name_utf16)
+    pe = bytes.copy(pe, szoff, name_utf16, 0, name_len)   # szExeFile
+
+    print(enc.utf16lez_to_str(pe, szoff, 260))
+    print("heap=", bytes.get_le(pe, heapoff, ps))
+    return 0

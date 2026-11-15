@@ -1,0 +1,7 @@
+# Functions are procedures: CALLP under the hood, result + status
+def add(a, b):
+    return a + b
+
+def main():
+    print(add(40, 2))    # result
+    return 0

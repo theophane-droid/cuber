@@ -1,0 +1,5 @@
+# process.capture runs a command and returns its output.
+# Requires the process policy: BCVM_ALLOW_PROCESS=1 (or cuber -p)
+def main():
+    print(process.capture("echo", "cube-process-demo"))
+    return 0

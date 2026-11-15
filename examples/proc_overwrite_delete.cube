@@ -1,0 +1,10 @@
+# Dynamic import lifecycle (the agent convention: job entry at id 250):
+# import, run, clear the range, observe the gone procedure.
+def main():
+    proc.import_file(250, 0, "examples/remote_add_module.bc")
+    print(calltry(250))                    # runs the module entry
+
+    proc.clear(250, 250)
+    print("after clear:", calltry(250))    # nil: the procedure is gone
+    print("err:", geterr())
+    return 0

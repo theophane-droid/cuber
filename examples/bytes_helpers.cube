@@ -1,0 +1,9 @@
+# Demonstration of the BYTES helpers
+def main():
+    a = bytes.from_hex("01020304")
+    b = bytes.pack_le(4, 0x04030201)   # little-endian -> 01 02 03 04
+    print("eq=", bytes.eq(a, b))
+    print("idx03=", bytes.find_byte(a, 0x03))
+    c = bytes.append_le(a, 2, 0xBEEF)  # -> ...ef be
+    print("c_hex=", bytes.to_hex(c))
+    return 0

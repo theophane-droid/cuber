@@ -1,0 +1,7 @@
+# A payload module for cuber --program: the runner imports it as proc 1
+# (argc 0) and the embedded bootstrap calls it.
+def proc_3000():
+    print("Hello from payload module")
+    return 0
+
+proc_3000()

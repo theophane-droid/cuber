@@ -1,0 +1,17 @@
+# Simple echo server on 127.0.0.1:9000 (one client, one round trip).
+# Listeners are non-blocking, so accept is polled until a client lands.
+def main():
+    listener = net.listen("127.0.0.1", 9000)
+    print("listening")
+    client = -1
+    while True:
+        client = net.accept(listener)
+        if client >= 0:
+            break
+        time.sleep(0.05)
+    net.poll(client, 3000)          # non-blocking sockets: wait for data
+    data = net.recv(client, 1024)
+    print(data)
+    net.send(client, data)
+    net.close(client)
+    return 0

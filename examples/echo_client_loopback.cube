@@ -1,0 +1,10 @@
+# Connect to 127.0.0.1:9000, send "ping", receive the echo.
+# Start echo_server_loopback first.
+def main():
+    print("Test of" + " network client")
+    s = net.connect("127.0.0.1", 9000)
+    net.send(s, "ping")
+    net.poll(s, 3000)          # non-blocking sockets: wait for data
+    print(net.recv(s, 1024))
+    net.close(s)
+    return 0

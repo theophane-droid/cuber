@@ -1,0 +1,8 @@
+# Fetch a module over HTTP, import it as a proc, run it.
+# Needs a curl-enabled build, network allowed, and something serving
+# examples/remote_add_module.bc at http://127.0.0.1:8000/
+def main():
+    body = http.request_body("GET", "http://127.0.0.1:8000/remote_add_module.bc")
+    proc.import_(250, 0, body)
+    calltry(250)
+    return 0

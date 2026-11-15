@@ -1,0 +1,8 @@
+# Behind every call there is a (status, result) pair; the compiler
+# manages the unwrapping - this is what callp() exposes directly.
+def add(a, b):
+    return a + b
+
+def main():
+    print(callp(add, 3, 4))     # result, raises on nonzero status
+    return 0

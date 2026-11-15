@@ -1,0 +1,6 @@
+# HTTPS with an invalid certificate: requires insecure TLS.
+# Run: BCVM_INSECURE_TLS=1 ./build/cuber examples/http_insecure_tls.bc
+def main():
+    body = http.request_body("GET", "https://expired.badssl.com/")
+    print(body)
+    return 0

@@ -1,0 +1,21 @@
+# Errors inside a procedure don't crash the VM: CALLP errors don't
+# unwind the interpreter, they come back to the caller.
+# div(10,0) triggers a division-by-zero -> calltry returns nil,
+# geterr() shows the error, execution keeps going.
+
+def div(a, b):
+    return a / b
+
+def main():
+    r = calltry(div, 10, 2)
+    print("ok:", r)
+
+    r = calltry(div, 10, 0)
+    print("nil:", r)
+    print("err:", geterr())
+
+    print("still alive")
+    return 0
+
+
+main()

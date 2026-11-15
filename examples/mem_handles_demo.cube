@@ -1,0 +1,26 @@
+# MEM handles vs BYTES: native blocks, stable pointers,
+# pointer fields inside another block, and UTF-16LEZ decoding.
+def main():
+    ps = sys.ptr_size()
+    print("ptr_size=", ps)
+
+    mem.scope_push()
+    h_child = mem.new(128)
+    utf16 = enc.utf16lez("HelloMEM")
+    child_ptr = mem.ptr(h_child)
+    print("child_ptr=", child_ptr)
+
+    # write the UTF-16LEZ bytes into the child block
+    mem.write(h_child, 0, utf16)
+
+    # a "parent" struct holding a pointer to the child
+    h_parent = mem.new(64)
+    mem.set_le(h_parent, 0, 4, 64)          # dwSize-like field
+    mem.set_le(h_parent, 8, ps, child_ptr)  # pointer field
+
+    # read the child back through the parent-stored pointer
+    tmp = mem.read(h_child, 0, 64)
+    print(enc.utf16lez_to_str(tmp, 0, 32))
+
+    mem.scope_pop()   # frees non-persistent handles
+    return 0

@@ -1,0 +1,8 @@
+# Typed config values + type()/istype()
+def main():
+    config.set("TEST", "INT1", 1337)
+    v = config.get("TEST", "INT1")
+    print(v)             # 1337
+    print(type(v))       # 1 (int)
+    print(istype(v, 1))  # true
+    return 0

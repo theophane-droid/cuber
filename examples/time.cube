@@ -1,0 +1,8 @@
+# epoch time: ms, float seconds, and a sleep
+def main():
+    t = time.time_ms()
+    print("now:", t)
+    t0 = time.time()
+    time.sleep(0.05)
+    print("slept:", time.time() - t0)
+    return 0

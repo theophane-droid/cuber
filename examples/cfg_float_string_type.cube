@@ -1,0 +1,9 @@
+# Float and string config values, with type checks
+def main():
+    config.set("TEST", "FLT1", 3.14)
+    config.set("TEST", "STR1", "hello")
+    f = config.get("TEST", "FLT1")
+    print(f, type(f))            # 3.14 2
+    s = config.get("TEST", "STR1")
+    print(s, istype(s, 3))      # hello true
+    return 0

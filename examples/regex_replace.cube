@@ -1,0 +1,4 @@
+# POSIX regex replace (Windows/MSVC builds do not ship regex)
+def main():
+    print(text.re_replace("colou?r", "color colour colr", "COLOR"))
+    return 0

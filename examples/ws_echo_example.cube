@@ -1,0 +1,8 @@
+# WebSocket echo client (needs a ws echo server at ws://127.0.0.1:12345/)
+def main():
+    w = ws.connect("ws://127.0.0.1:12345/")
+    sent = ws.send(w, "hello")
+    print("sent:", sent)
+    print(ws.recv(w))
+    ws.close(w)
+    return 0

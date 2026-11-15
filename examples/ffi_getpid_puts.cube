@@ -1,0 +1,9 @@
+# Dynamic FFI: resolve getpid and puts in libc, call both.
+# Requires enabling FFI: BCVM_ALLOW_FFI=1
+def main():
+    fn_getpid = ffi.import_("libc.so.6", "getpid")
+    fn_puts = ffi.import_("libc.so.6", "puts")
+    pid = ffi.call(fn_getpid)
+    print("pid=", pid)
+    ffi.call(fn_puts, enc.cstrz("Hello from cube FFI"))
+    return 0

@@ -1,0 +1,6 @@
+# Write then read a file (inside FS_ROOT when the policy sets one)
+def main():
+    n = fs.write("examples/out_file_io.txt", "hello file")
+    print("written:", n)
+    print(fs.read("examples/out_file_io.txt"))
+    return 0

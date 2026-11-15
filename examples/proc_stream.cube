@@ -1,0 +1,12 @@
+# Stream a subprocess output line by line (needs BCVM_ALLOW_PROCESS=1)
+def main():
+    h = process.stream_open("sh", "-c", "for i in 1 2 3 4 5; do echo tick $i; done")
+    while True:
+        chunk = process.stream_read(h, 4096, 1200)
+        if type(chunk) == 1:      # int: status code, the stream ended
+            break
+        if len(chunk) == 0:
+            break
+        print(chunk)
+    process.stream_close(h)
+    return 0

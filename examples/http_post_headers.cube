@@ -1,0 +1,10 @@
+# HTTP POST with custom headers + JSON body (curl-enabled build)
+def main():
+    body = http.request_body(
+        "POST",
+        "https://postman-echo.com/post",
+        "{\"hello\":\"world\"}",
+        "Content-Type: application/json\nX-CUBE-Test: 1\n",
+    )
+    print(body)
+    return 0

@@ -1,0 +1,4 @@
+# Concat two strings and print
+def main():
+    print("Hello" + " world")
+    return 0

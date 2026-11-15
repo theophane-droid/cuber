@@ -1,0 +1,12 @@
+# config store: set / has / get / delete
+def missing():
+    return config.get("AABB", "KEY1")   # after delete: not found (50)
+
+def main():
+    config.set("AABB", "KEY1", "this is a configuration value")
+    print(config.has("AABB", "KEY1"))   # 1
+    print(config.get("AABB", "KEY1"))   # the value
+    config.delete("AABB", "KEY1")
+    r = calltry(missing)
+    print("get after delete ->", r, "err:", geterr())   # 50
+    return 0

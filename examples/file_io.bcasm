@@ -1,9 +1,0 @@
-# Write then read a file within FS_ROOT
-PUSHS "sandbox/test.txt"
-PUSHS "hello file"
-HOST FILE_WRITE 2
-POP
-PUSHS "sandbox/test.txt"
-HOST FILE_READ 1
-HOST PRINT 1
-HALT

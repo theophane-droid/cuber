@@ -1,7 +1,0 @@
-# POSIX regex replace (Linux/Mac; Windows/MSVC not supported in this minimal build)
-PUSHS "colou?r"
-PUSHS "color colour colr"
-PUSHS "COLOR"
-HOST RE_REPLACE 3
-HOST PRINT 1
-HALT

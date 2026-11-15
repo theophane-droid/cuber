@@ -1,0 +1,6 @@
+# Windows example: list processes using Toolhelp32 (WinAPI) via dynamic FFI.
+# Requires Windows + BCVM_ALLOW_FFI=1. The full FFI version with structs
+# lives in examples/lang_v1_windows_toolhelp.cube.
+def main():
+    print("see lang_v1_windows_toolhelp.cube for the full Toolhelp32 walk")
+    return 0

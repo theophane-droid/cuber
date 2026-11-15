@@ -1,0 +1,8 @@
+# Job-style module: imported with proc.import_(id, 0, ...) and executed
+# from its entry point. The internal function carries an explicit
+# proc id (3000+) so an import can never clobber the host's procs.
+def proc_3000():
+    print("remote module online:", 40 + 2)
+    return 0
+
+proc_3000()

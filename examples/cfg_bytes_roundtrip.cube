@@ -1,0 +1,7 @@
+# Store BYTES in config and write them back to a file
+def main():
+    b = fs.read("examples/sample_bytes.bin")
+    config.set("TEST", "BYT1", b)
+    b2 = config.get("TEST", "BYT1")
+    print(fs.write("examples/out_bytes.bin", b2))   # bytes written
+    return 0

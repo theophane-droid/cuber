@@ -1,0 +1,10 @@
+# NOFAIL demo: flip the VMRT configuration and survive errors,
+# inspecting them with geterr().
+def main():
+    config.set("VMRT", "NOFL", "1")
+    print("nofail enabled")
+    raise(7)                         # stops the run in failfast mode
+    print("survived raise, err:", geterr())     # 7
+    config.set("VMRT", "NOFL", "0")
+    print("back to failfast")
+    return 0
