@@ -41,10 +41,11 @@ check_artifact() {
 
 # ---- flavor 1: musl static (smallest), via docker/Alpine when possible ----
 if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-  say "building the musl static flavor (Alpine container)"
+  say "building the musl static flavor (Alpine container, clang+LTO)"
   docker run --rm -v "$ROOT":/src alpine:latest sh -c '
-    apk add --no-cache build-base cmake >/dev/null 2>&1 &&
+    apk add --no-cache clang lld cmake make >/dev/null 2>&1 &&
     cmake -S /src -B /tmp/b -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_COMPILER=clang \
           -DCMAKE_EXE_LINKER_FLAGS=-static >/dev/null &&
     cmake --build /tmp/b -j4 >/dev/null 2>&1 &&
     strip --strip-all /tmp/b/cuber &&

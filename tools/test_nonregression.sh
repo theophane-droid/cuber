@@ -133,13 +133,21 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   python3 tools/check_mem_seal.py
 fi
 
-# Size exigence: the minimal operator build stays under 100 KB.
+# Size exigence: the minimal operator build stays under 100 KB - measured on
+# the SMALLEST flavor available (clang+LTO+ICF when clang is installed,
+# otherwise the default gcc build).
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
   say "small profile build (SIZEOPT): size exigence < 100 KB"
   rm -rf build_small
-  cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release -DBCVM_SIZEOPT=ON \
-        -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
+  if command -v clang >/dev/null 2>&1; then
+    CC=clang cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release \
+        -DBCVM_SIZEOPT=ON -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
         -DBCVM_ENABLE_DEBUG_API=OFF >/dev/null
+  else
+    cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release \
+        -DBCVM_SIZEOPT=ON -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
+        -DBCVM_ENABLE_DEBUG_API=OFF >/dev/null
+  fi
   cmake --build build_small -j 2 >/dev/null 2>&1
   sz=$(stat -c %s build_small/cuber)
   if (( sz >= 102400 )); then

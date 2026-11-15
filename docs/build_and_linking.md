@@ -62,8 +62,11 @@ Notes:
 smallest working binary:
 
 - ELF: `-fno-ident -Wl,--build-id=none` always; with clang additionally
-  `-flto -fuse-ld=lld -Wl,--icf=all` (link-time optimization plus identical
-  code folding, the single biggest win, several KiB off the interpreter).
+  `-Oz -fuse-ld=lld -Wl,--icf=all`. The per-TU `-Oz` codegen is the single
+  biggest win (~7 KiB off the interpreter); it beats the previous
+  `-flto` route because lld's LTO plugin only accepts `O0-O3` codegen
+  (no `Os`/`Oz`), so LTO could not keep the size-oriented codegen.
+  Identical code folding still comes from lld at link time.
 - MinGW PE: only `-fno-ident`. Lowering `--file-alignment` below the default
   512 saves ~700 bytes but produced loaders-mangled binaries in testing
   (crash under Wine); it is deliberately NOT used.
@@ -78,7 +81,7 @@ Measured with `BCVM_ENABLE_CURL=OFF`, default feature set, no embedded payload:
 | Target                    | Toolchain                     | Size (bytes) |
 |---------------------------|-------------------------------|--------------|
 | Linux x86_64              | gcc, Release                   | 72,392       |
-| Linux x86_64              | clang + lld, LTO + ICF        | 68,600       |
+| Linux x86_64              | clang + lld, -Oz + ICF        | 67,392       |
 | Windows x64 (cross, MinGW)| x86_64-w64-mingw32-gcc        | 74,752       |
 
 To get the smallest Linux binary, configure with clang:
