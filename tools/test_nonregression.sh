@@ -21,6 +21,57 @@ cmake --build build -j 2 >/dev/null
 say "run cube example suite (Debug)"
 ./tools/test_cube_examples.sh >/dev/null
 
+say "fs jail boundary + re_replace empty-pattern regressions"
+if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
+  jt="$(mktemp -d)"
+  mkdir -p "$jt/jail" "$jt/jailsibling"
+  echo INSIDE > "$jt/jail/ok.txt"
+  echo ESCAPED > "$jt/jailsibling/evil.txt"
+  cat > "$jt/read.cube" <<'CAKE'
+def main():
+    b = fs.read(args.get(0))
+    print(enc.utf8_to_str(b))
+    return 0
+CAKE
+  python3 tools/cube_lang.py "$jt/read.cube" -o "$jt/read.bc" >/dev/null
+  # same-prefix sibling directory (jail vs jailsibling) must be DENIED
+  if env -u LD_LIBRARY_PATH BCVM_FS_ROOT="$jt/jail" ./build/cuber \
+       "$jt/read.bc" "$jt/jailsibling/evil.txt" >"$jt/evil.out" 2>&1; then
+    echo "[jail] FAIL: sibling-prefix path escaped the fs root"
+    exit 1
+  fi
+  if ! grep -q "outside FS_ROOT" "$jt/evil.out"; then
+    echo "[jail] FAIL: sibling-prefix path failed for another reason:"; cat "$jt/evil.out"
+    exit 1
+  fi
+  # inside the jail still works
+  out=$(env -u LD_LIBRARY_PATH BCVM_FS_ROOT="$jt/jail" ./build/cuber \
+        "$jt/read.bc" "$jt/jail/ok.txt")
+  if [[ "$out" != *INSIDE* ]]; then
+    echo "[jail] FAIL: in-jail read broken: $out"
+    exit 1
+  fi
+  # RE_REPLACE with an empty pattern must terminate (used to loop forever)
+  cat > "$jt/recase.bcasm" <<'ASM'
+; empty-pattern RE_REPLACE must terminate, not hang
+PUSHS ""
+PUSHS "hello"
+PUSHS "X"
+HOST RE_REPLACE 3
+HOST PRINT 1
+HALT
+ASM
+  python3 tools/bcasm.py "$jt/recase.bcasm" -o "$jt/recase.bc" >/dev/null
+  out=$(timeout 5 ./build/cuber "$jt/recase.bc")
+  if [[ "$out" != "XhXeXlXlXoX" ]]; then
+    echo "[re] FAIL: empty-pattern RE_REPLACE output: $out"
+    exit 1
+  fi
+  echo "[jail] OK: sibling prefix denied, in-jail read ok"
+  echo "[re] OK: empty-pattern RE_REPLACE terminates"
+  rm -rf "$jt"
+fi
+
 say "run nativeffi pack suite (Debug)"
 bash ./tools/test_nativeffi_pack.sh >/dev/null
 

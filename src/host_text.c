@@ -175,49 +175,49 @@ int host_re_replace(struct VM *vm, int argc, struct Value *args) {
   }
   size_t w = 0;
 
+  /* Append slen bytes of src to out, growing exactly once when needed.
+     On OOM the caller's buffer is freed here (realloc keeps the old block
+     alive on failure), so the return is a clean hostcall error. */
+#define RE_APPEND(src, slen)                                            \
+  do {                                                                  \
+    const char *_s = (src);                                             \
+    size_t _n = (slen);                                                 \
+    if (w + _n + 1 > cap) {                                             \
+      size_t _ncap = (cap + _n + 256) * 2;                              \
+      char *_nb = (char *)realloc(out, _ncap);                          \
+      if (!_nb) { free(out); regfree(&re); return -1; }                 \
+      out = _nb; cap = _ncap;                                           \
+    }                                                                   \
+    memcpy(out + w, _s, _n);                                             \
+    w += _n;                                                            \
+  } while (0)
+
   const char *cur = text;
   regmatch_t m;
   while (regexec(&re, cur, 1, &m, 0) == 0) {
     /* append prefix */
     size_t pre = (size_t)m.rm_so;
-    if (w + pre + 1 > cap) {
-      cap = (cap + pre + 256) * 2;
-      out = (char *)realloc(out, cap);
-      if (!out) {
-        regfree(&re);
-        return -1;
-      }
-    }
-    memcpy(out + w, cur, pre);
-    w += pre;
+    RE_APPEND(cur, pre);
     /* append replacement */
-    size_t rl = strlen(repl);
-    if (w + rl + 1 > cap) {
-      cap = (cap + rl + 256) * 2;
-      out = (char *)realloc(out, cap);
-      if (!out) {
-        regfree(&re);
-        return -1;
-      }
+    RE_APPEND(repl, strlen(repl));
+    if (m.rm_eo == m.rm_so) {
+      /* empty match (e.g. pattern "" or "a*"): the scan must still
+         advance every iteration or the loop never ends. Copy the one
+         byte the match consumed a position on and step past it; at the
+         end of the text the loop stops with the tail append below. */
+      if (cur[pre] == '\0')
+        break;
+      RE_APPEND(cur + pre, 1);
+      cur += pre + 1;
+    } else {
+      cur += m.rm_eo;
     }
-    memcpy(out + w, repl, rl);
-    w += rl;
-    cur += m.rm_eo;
   }
   /* append tail */
-  size_t tail = strlen(cur);
-  if (w + tail + 1 > cap) {
-    cap = w + tail + 1;
-    out = (char *)realloc(out, cap);
-    if (!out) {
-      regfree(&re);
-      return -1;
-    }
-  }
-  memcpy(out + w, cur, tail);
-  w += tail;
-  out[w] = '\0';
+  RE_APPEND(cur, strlen(cur) + 1);
+  w--; /* the trailing NUL is not part of the string */
   regfree(&re);
+#undef RE_APPEND
 
   struct Value v = _bc_make_string(out, w);
   free(out);

@@ -26,7 +26,10 @@ static int _root_prefix_ok(struct VM *vm, const char *real, const char *root) {
 #endif
   size_t rl = strlen(root);
   if (rl > 0 && root[rl-1] == '/') rl--;
-  if (strncmp(real, root, rl) == 0)
+  /* The prefix must end at a path boundary: "/srv/jail" must not admit
+     "/srv/jailX" (a sibling that merely shares the prefix). */
+  if (strncmp(real, root, rl) == 0 &&
+      (real[rl] == '\0' || real[rl] == '/'))
     return 0;
   return -1;
 }

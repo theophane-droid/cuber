@@ -222,12 +222,18 @@ class Agent:
                     return j
         return None
 
-    def mark_done(self) -> None:
+    def mark_done(self) -> Optional["Job"]:
+        """Mark the single running job done and return it (None if the
+        agent somehow reported DONE with nothing running). The finished
+        Job is returned so callers record the REAL jid: using
+        next_jid-1 misattributes history whenever another console queued
+        a job while this one was running."""
         with self.lock:
             for j in self.jobs:
                 if j.state == "running":
                     j.state = "done"
-                    return
+                    return j
+        return None
 
     def is_done(self, jid: int) -> bool:
         with self.lock:
@@ -421,10 +427,10 @@ def process_agent_line(st: "ServerState", agent: Agent, line: str,
         return
 
     if line == "DONE\n":
-        agent.mark_done()
+        finished = agent.mark_done()
         db = getattr(st, "db", None)
-        if db is not None and agent.run_desc is not None:
-            db.job_record(agent.aid, agent.next_jid - 1, agent.run_desc,
+        if db is not None and finished is not None and agent.run_desc is not None:
+            db.job_record(agent.aid, finished.jid, agent.run_desc,
                           "done", "".join(agent.run_out))
             agent.run_desc = None
         return
