@@ -270,9 +270,7 @@ hooks. Any other value fails the host call (a runtime error). Used by the
 ### `time.*`: python-parity clock
 
 - `time.time()` -> epoch seconds as a float (divided from TIME_MS)
-- `time.sleep(seconds)` -> sleeps for the given (int or float) seconds; the
-  underlying SLEEP_MS is also the beacon's quiescent point (memory sealing
-  applies while sleeping)
+- `time.sleep(seconds)` -> sleeps for the given (int or float) seconds
 - `time.time_ms()` -> raw epoch milliseconds
 
 ### `random.*`: python-parity randomness

@@ -11,8 +11,7 @@
  *   "realloc result unchecked" copies)
  * - the buffer is always NUL-terminated one byte past len, so data can be
  *   used directly as a C string: (const char*)b->data
- * - bbuf_free() wipes the contents before releasing them (the engine's
- *   wipe-on-free policy)
+ * - bbuf_free() releases the buffer
  */
 #ifndef BCVM_BBUF_H
 #define BCVM_BBUF_H

@@ -42,7 +42,7 @@ static void run_cleanup(RunState* r){
     if (r->vm) vm_destroy(r->vm);
     if (r->host) host_destroy(r->host);
     if (r->bc) bc_free(r->bc);
-    if (r->payload_owned) _bc_wipe_free(r->payload_buf, r->payload_len);
+    if (r->payload_owned) free(r->payload_buf);
     if (r->pol) policy_destroy(r->pol);
 }
 
@@ -58,7 +58,7 @@ static int read_file(const char* path, unsigned char** out_buf, size_t* out_len)
     if (!buf){ fclose(f); return 0; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
     fclose(f);
-    if (rd != (size_t)sz){ _bc_wipe_free(buf, rd); return 0; }
+    if (rd != (size_t)sz){ free(buf); return 0; }
     *out_buf = buf; *out_len = rd;
     return 1;
 }
@@ -182,11 +182,11 @@ int main(int argc, char** argv){
         }
         if (vm_proc_import(st.vm, replaces[r].proc_id, replaces[r].argc, buf, len) != 0){
             fprintf(stderr, "vm_proc_import failed (proc id=%u)\n", (unsigned)replaces[r].proc_id);
-            _bc_wipe_free(buf, len);
+            free(buf);
             run_cleanup(&st);
             return 1;
         }
-        _bc_wipe_free(buf, len);
+        free(buf);
     }
 
     /* If --program or embedded payload: import payload as proc 1 argc 0 */

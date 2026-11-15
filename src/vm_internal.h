@@ -176,8 +176,7 @@ VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
 void vm_destroy(VM* vm);
 int vm_execute(VM* vm, int max_steps);
 
-/* Switch the executing module (seals the outgoing bytecode, unseals the
-   incoming one — see src/vm_core.c). */
+/* Switch the executing module (see src/vm_core.c). */
 void vm_set_module(struct VM* vm, const Bytecode* target);
 
 /* Core step (implemented in vm_core.c) */

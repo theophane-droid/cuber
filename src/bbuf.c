@@ -67,11 +67,7 @@ int bbuf_append_u16le(BBuf* b, uint16_t w) {
 
 void bbuf_free(BBuf* b) {
     if (!b) return;
-    if (b->data) {
-        volatile uint8_t* v = b->data;
-        for (size_t i = 0; i < b->cap; i++) v[i] = 0;
-        free(b->data);
-    }
+    free(b->data);
     b->data = NULL;
     b->len = 0;
     b->cap = 0;

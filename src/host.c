@@ -347,13 +347,7 @@ int host_strlen_fn(struct VM *vm, int argc, struct Value *args) {
 int host_sleep_ms(struct VM *vm, int argc, struct Value *args) {
   if (argc != 1 || (args[0].type != VAL_INT))
     return -1;
-  /* Beacon quiescent point: everything decrypted for the previous job is
-     dead by now, so the scratch ring and the current module's code must
-     not stay cleartext while the implant sleeps between polls. */
-  _bc_strings_ring_wipe();
-  if (vm->bc) _bc_code_seal((Bytecode*)vm->bc);
   platform_sleep_ms((int)args[0].as.i);
-  if (vm->bc) _bc_code_unseal((Bytecode*)vm->bc);
   return 0;
 }
 

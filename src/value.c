@@ -8,62 +8,6 @@
 
 const char* _bc_str_cstr(const BcString* s);
 
-/* ===== Pool string sealing (at-rest encryption) =====
-   Static strings (and proc names, which live in the pool) are XOR-sealed
-   in memory as soon as a module loads. The key is rolled once per run;
-   _bc_str_cstr decrypts on the fly into a rotating scratch ring, wiped on
-   reuse, so plaintext never rests in the heap. */
-
-static uint8_t g_sealkey[16];
-static int g_sealkey_ready = 0;
-
-static uint8_t seal_keystream(size_t i) {
-    return (uint8_t)(g_sealkey[i & 15] ^ (uint8_t)(i * 31 + 0x5B) ^ (uint8_t)(i >> 5));
-}
-
-void _bc_strings_init_key(void) {
-    if (g_sealkey_ready) return;
-    uint64_t seed = (uint64_t)platform_time_ms();
-    seed ^= (uint64_t)(uintptr_t)&g_sealkey;
-    seed ^= (uint64_t)(uintptr_t)&_bc_strings_init_key << 21;
-    seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
-    for (int i = 0; i < 16; i++) {
-        seed = seed * 6364136223846793005ULL + 1442695040888963407ULL;
-        g_sealkey[i] = (uint8_t)(seed >> 33);
-    }
-    g_sealkey_ready = 1;
-}
-
-void _bc_str_seal(BcString* s) {
-    if (!s || s->sealed || s->len == 0) return;
-    if (!g_sealkey_ready) _bc_strings_init_key();
-    for (size_t i = 0; i < s->len; i++) s->data[i] ^= seal_keystream(i);
-    s->sealed = 1;
-}
-
-void _bc_wipe_free(void* p, size_t n) {
-    if (!p) return;
-    volatile unsigned char* v = (volatile unsigned char*)p;
-    while (n--) *v++ = 0;
-    free(p);
-}
-
-void _bc_code_seal(Bytecode* bc) {
-    if (!bc || !bc->code || bc->code_sealed) return;
-    if (!g_sealkey_ready) _bc_strings_init_key();
-    for (uint32_t i = 0; i < bc->code_size; i++)
-        bc->code[i] ^= seal_keystream(i);
-    bc->code_sealed = 1;
-}
-
-void _bc_code_unseal(Bytecode* bc) {
-    if (!bc || !bc->code) return;
-    if (!bc->code_sealed) return;
-    for (uint32_t i = 0; i < bc->code_size; i++)
-        bc->code[i] ^= seal_keystream(i);
-    bc->code_sealed = 0;
-}
-
 /* ===== Strings ===== */
 
 static BcString* str_new_len(const char* s, size_t len) {
@@ -86,7 +30,6 @@ static void str_incref(BcString* s){
 static void str_decref(BcString* s){
     if (!s) return;
     if (--s->refcount <= 0){
-        if (s->data) memset(s->data, 0, s->cap); /* never leave freed plaintext behind */
         free(s->data);
         free(s);
     }
@@ -121,44 +64,9 @@ BcString* _bc_str_concat(const BcString* a, const BcString* b){
 
 size_t _bc_str_len(const BcString* s){ return s ? s->len : 0; }
 
-/* Decryption scratch ring: each _bc_str_cstr call gets its own slot, so
-   several strings can be live in one expression (printf("%s %s", a, b)).
-   Slots are wiped just before reuse and at quiescent points; leftover
-   plaintext lives only until the beacon sleeps or the ring wraps. The VM
-   is single-threaded, so no locking is needed. */
-#define STR_RING 24
-
-static char* g_ring_buf[STR_RING];
-static size_t g_ring_cap[STR_RING];
-static unsigned g_ring_i;
-
 const char* _bc_str_cstr(const BcString* s){
     if (!s) return "";
-    if (!s->sealed) return s->data;
-    if (!g_sealkey_ready) _bc_strings_init_key();
-    unsigned slot = g_ring_i++ % STR_RING;
-    size_t need = s->len + 1;
-    if (g_ring_cap[slot] < need) {
-        size_t ncap = need < 64 ? 64 : need;
-        char* nb = (char*)realloc(g_ring_buf[slot], ncap);
-        if (!nb) return "";
-        g_ring_buf[slot] = nb;
-        g_ring_cap[slot] = ncap;
-    }
-    char* out = g_ring_buf[slot];
-    memset(out, 0, g_ring_cap[slot]); /* wipe previous plaintext */
-    const char* d = s->data;
-    for (size_t i = 0; i < s->len; i++) out[i] = d[i] ^ seal_keystream(i);
-    out[s->len] = '\0';
-    return out;
-}
-
-void _bc_strings_ring_wipe(void) {
-    /* Quiescent point (beacon sleep / poll wait): recent decryptions must
-       not stay in the heap as cleartext while the implant idles. */
-    for (unsigned i = 0; i < STR_RING; i++) {
-        if (g_ring_buf[i]) memset(g_ring_buf[i], 0, g_ring_cap[i]);
-    }
+    return s->data;
 }
 
 /* ===== Bytes ===== */

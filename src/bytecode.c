@@ -19,7 +19,6 @@ static BcString* str_from_file(const uint8_t** p, const uint8_t* end) {
     if (!s->data) { free(s); return NULL; }
     memcpy(s->data, *p, len);
     s->data[len] = '\0';
-    _bc_str_seal(s); /* pool strings never rest as plaintext in memory */
     *p += len;
     return s;
 }
@@ -59,8 +58,8 @@ int bc_proc_name_idx(const Bytecode* bc, uint16_t proc_id, uint16_t* out_str) {
 
 bool bc_load_file(const char* path, Bytecode* out) {
     /* The whole file becomes a private image buffer, parsed by the shared
-       loader; the image is wiped after the parse (sealed-load contract),
-       success or failure alike. */
+       loader; the buffer is released after the parse, success or failure
+       alike. */
     FILE* f = fopen(path, "rb");
     if (!f) {
         fprintf(stderr, "bc_load_file: cannot open %s\n", path);
@@ -72,11 +71,11 @@ bool bc_load_file(const char* path, Bytecode* out) {
     if (sz <= 0) { fclose(f); return false; }
     uint8_t* buf = (uint8_t*)malloc((size_t)sz);
     if (!buf) { fclose(f); return false; }
-    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { _bc_wipe_free(buf, (size_t)sz); fclose(f); return false; }
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { free(buf); fclose(f); return false; }
     fclose(f);
 
     bool ok = bc_load_mem(buf, (size_t)sz, out);
-    _bc_wipe_free(buf, (size_t)sz);
+    free(buf);
     return ok;
 }
 
@@ -139,9 +138,7 @@ fail:
 
 void bc_free(Bytecode* bc) {
     if (!bc) return;
-    if (bc->int_pool) memset(bc->int_pool, 0, (size_t)bc->n_ints * sizeof(int64_t));
     free(bc->int_pool);
-    if (bc->float_pool) memset(bc->float_pool, 0, (size_t)bc->n_floats * sizeof(double));
     free(bc->float_pool);
     if (bc->str_pool) {
         /* Each pool string carries one reference for the pool itself.
@@ -155,10 +152,7 @@ void bc_free(Bytecode* bc) {
         }
         free(bc->str_pool);
     }
-    if (bc->code) memset(bc->code, 0, bc->code_size); /* stale code must not linger in freed heap */
     free(bc->code);
-    if (bc->pn_proc) memset(bc->pn_proc, 0, (size_t)bc->n_proc_names * sizeof(uint16_t));
-    if (bc->pn_str) memset(bc->pn_str, 0, (size_t)bc->n_proc_names * sizeof(uint16_t));
     free(bc->pn_proc);
     free(bc->pn_str);
     memset(bc, 0, sizeof(*bc));
