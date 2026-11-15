@@ -195,19 +195,19 @@ static Value utf16lez_to_utf8(const unsigned char* in, size_t in_len, size_t max
 /* === Hostcalls: BYTES / MEM / UTF / SYS === */
 
 int host_bytes_new(struct VM* vm, int argc, Value* args){
-  int64_t sz=0; if(argc!=1||expect_int(&args[0],&sz)!=0||sz<0) return -1;
+  int64_t sz=0; if(hargs(argc,args,"i",&sz)!=0||sz<0) return -1;
   Value v = _bc_make_bytes(NULL,(size_t)sz);
   return push_val(vm,v);
 }
 
 int host_bytes_len(struct VM* vm, int argc, Value* args){
-  const BcBytes* b=NULL; if(argc!=1||expect_bytes(&args[0],&b)!=0) return -1;
+  const BcBytes* b=NULL; if(hargs(argc,args,"b",&b)!=0) return -1;
   return push_val(vm,_bc_make_int((int64_t)_bc_bytes_len(b)));
 }
 
 int host_bytes_slice(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t off=0,len=0;
-  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0) return -1;
+  if(hargs(argc,args,"bii",&b,&off,&len)!=0) return -1;
   if(off<0||len<0) return -1;
   size_t bl=_bc_bytes_len(b);
   if((size_t)off>bl) return -1;
@@ -218,7 +218,7 @@ int host_bytes_slice(struct VM* vm, int argc, Value* args){
 
 int host_bytes_resize(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t newlen=0;
-  if(argc!=2||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&newlen)!=0||newlen<0) return -1;
+  if(hargs(argc,args,"bi",&b,&newlen)!=0||newlen<0) return -1;
   Value v = bytes_clone_and_mutate(b,(size_t)newlen);
   if(v.type!=VAL_BYTES||!v.as.by) return -1;
   return push_val(vm,v);
@@ -226,7 +226,7 @@ int host_bytes_resize(struct VM* vm, int argc, Value* args){
 
 int host_bytes_fill(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t off=0,len=0,bytev=0;
-  if(argc!=4||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&len)!=0||expect_int(&args[3],&bytev)!=0) return -1;
+  if(hargs(argc,args,"biii",&b,&off,&len,&bytev)!=0) return -1;
   if(off<0||len<0) return -1;
   size_t bl=_bc_bytes_len(b);
   if((size_t)off+(size_t)len>bl) return -1;
@@ -238,7 +238,7 @@ int host_bytes_fill(struct VM* vm, int argc, Value* args){
 
 int host_bytes_copy(struct VM* vm, int argc, Value* args){
   const BcBytes* dst=NULL; const BcBytes* src=NULL; int64_t dst_off=0,src_off=0,len=0;
-  if(argc!=5||expect_bytes(&args[0],&dst)!=0||expect_int(&args[1],&dst_off)!=0||expect_bytes(&args[2],&src)!=0||expect_int(&args[3],&src_off)!=0||expect_int(&args[4],&len)!=0) return -1;
+  if(hargs(argc,args,"bibii",&dst,&dst_off,&src,&src_off,&len)!=0) return -1;
   if(dst_off<0||src_off<0||len<0) return -1;
   size_t dl=_bc_bytes_len(dst), sl=_bc_bytes_len(src);
   if((size_t)dst_off+(size_t)len>dl) return -1;
@@ -251,7 +251,7 @@ int host_bytes_copy(struct VM* vm, int argc, Value* args){
 
 int host_bytes_concat(struct VM* vm, int argc, Value* args){
   const BcBytes* a=NULL; const BcBytes* b=NULL;
-  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  if(hargs(argc,args,"bb",&a,&b)!=0) return -1;
   BcBytes* r=_bc_bytes_concat(a,b);
   if(!r) return -1;
   Value v; v.type=VAL_BYTES; v.as.by=r;
@@ -259,7 +259,7 @@ int host_bytes_concat(struct VM* vm, int argc, Value* args){
 }
 
 int host_bytes_to_hex(struct VM* vm, int argc, Value* args){
-  const BcBytes* b=NULL; if(argc!=1||expect_bytes(&args[0],&b)!=0) return -1;
+  const BcBytes* b=NULL; if(hargs(argc,args,"b",&b)!=0) return -1;
   size_t n=_bc_bytes_len(b);
   const unsigned char* p=_bc_bytes_data(b);
   static const char* H="0123456789abcdef";
@@ -277,7 +277,7 @@ int host_bytes_to_hex(struct VM* vm, int argc, Value* args){
 
 int host_bytes_from_hex(struct VM* vm, int argc, Value* args){
   const char* s=NULL; size_t sl=0;
-  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  if(hargs(argc,args,"s",&s,&sl)!=0) return -1;
   unsigned char* out=(unsigned char*)malloc(sl/2+1);
   if(!out) return -1;
   size_t oi=0; int hi=-1;
@@ -298,7 +298,7 @@ int host_bytes_from_hex(struct VM* vm, int argc, Value* args){
 
 int host_bytes_get_le(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t off=0,w=0;
-  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0) return -1;
+  if(hargs(argc,args,"bii",&b,&off,&w)!=0) return -1;
   if(off<0||!valid_width(w)) return -1;
   size_t bl=_bc_bytes_len(b);
   if((size_t)off+(size_t)w>bl) return -1;
@@ -308,7 +308,7 @@ int host_bytes_get_le(struct VM* vm, int argc, Value* args){
 
 int host_bytes_set_le(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t off=0,w=0,val=0;
-  if(argc!=4||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&off)!=0||expect_int(&args[2],&w)!=0||expect_int(&args[3],&val)!=0) return -1;
+  if(hargs(argc,args,"biii",&b,&off,&w,&val)!=0) return -1;
   if(off<0||!valid_width(w)) return -1;
   size_t bl=_bc_bytes_len(b);
   if((size_t)off+(size_t)w>bl) return -1;
@@ -322,7 +322,7 @@ int host_bytes_set_le(struct VM* vm, int argc, Value* args){
 
 int host_bytes_eq(struct VM* vm, int argc, Value* args){
   const BcBytes* a=NULL; const BcBytes* b=NULL;
-  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  if(hargs(argc,args,"bb",&a,&b)!=0) return -1;
   size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
   if(al!=bl) return push_val(vm,_bc_make_bool_false());
   if(al==0) return push_val(vm,_bc_make_bool_true());
@@ -332,7 +332,7 @@ int host_bytes_eq(struct VM* vm, int argc, Value* args){
 
 int host_bytes_cmp(struct VM* vm, int argc, Value* args){
   const BcBytes* a=NULL; const BcBytes* b=NULL;
-  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  if(hargs(argc,args,"bb",&a,&b)!=0) return -1;
   size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
   size_t n = al<bl?al:bl;
   int c = (n==0)?0:memcmp(_bc_bytes_data(a), _bc_bytes_data(b), n);
@@ -380,7 +380,7 @@ int host_bytes_find_byte(struct VM* vm, int argc, Value* args){
 
 static int bytes_bitwise_binop(struct VM* vm, int argc, Value* args, int op){
   const BcBytes* a=NULL; const BcBytes* b=NULL;
-  if(argc!=2||expect_bytes(&args[0],&a)!=0||expect_bytes(&args[1],&b)!=0) return -1;
+  if(hargs(argc,args,"bb",&a,&b)!=0) return -1;
   size_t al=_bc_bytes_len(a), bl=_bc_bytes_len(b);
   if(al!=bl) return -1;
   Value v=_bc_make_bytes(NULL,al);
@@ -406,7 +406,7 @@ int host_bytes_or (struct VM* vm, int argc, Value* args){ return bytes_bitwise_b
 
 int host_bytes_pack_le(struct VM* vm, int argc, Value* args){
   int64_t w=0,val=0;
-  if(argc!=2||expect_int(&args[0],&w)!=0||expect_int(&args[1],&val)!=0) return -1;
+  if(hargs(argc,args,"ii",&w,&val)!=0) return -1;
   if(!valid_width(w)) return -1;
   Value v=_bc_make_bytes(NULL,(size_t)w);
   if(v.type!=VAL_BYTES||!v.as.by) return -1;
@@ -416,7 +416,7 @@ int host_bytes_pack_le(struct VM* vm, int argc, Value* args){
 
 int host_bytes_append_le(struct VM* vm, int argc, Value* args){
   const BcBytes* b=NULL; int64_t w=0,val=0;
-  if(argc!=3||expect_bytes(&args[0],&b)!=0||expect_int(&args[1],&w)!=0||expect_int(&args[2],&val)!=0) return -1;
+  if(hargs(argc,args,"bii",&b,&w,&val)!=0) return -1;
   if(!valid_width(w)) return -1;
   size_t bl=_bc_bytes_len(b);
   Value v=bytes_clone_and_mutate(b, bl + (size_t)w);
@@ -437,12 +437,6 @@ int host_bytes_append_le(struct VM* vm, int argc, Value* args){
 #else
 #define H_NOINLINE
 #endif
-
-/* Parse n leading INTEGER arguments into out[] (0 = ok, -1 = type error). */
-static int H_NOINLINE ints_from(Value* a, int n, int64_t* out){
-  while (n--){ if (expect_int(a, out) != 0) return -1; a++; out++; }
-  return 0;
-}
 
 /* Resolve a MEM handle to its entry (NULL when the handle is free/invalid). */
 static MemHandleEnt* H_NOINLINE mem_ent(Host* h, int64_t handle){
@@ -483,7 +477,7 @@ int host_mem_scope_pop(struct VM* vm, int argc, Value* args){
 
 int host_mem_new(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t sz=0; if(argc!=1||expect_int(&args[0],&sz)!=0||sz<0) return -1;
+  int64_t sz=0; if(hargs(argc,args,"i",&sz)!=0||sz<0) return -1;
   MemBlock* b=memblock_new((size_t)sz);
   if(!b) return -1;
   int handle=mem_alloc_slot(h);
@@ -517,14 +511,14 @@ int host_mem_pin_persist(struct VM* vm, int argc, Value* args){
 
 int host_mem_unpin(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int64_t handle=0; if(hargs(argc,args,"i",&handle)!=0) return -1;
   int freed=mem_free_handle(h,(int)handle);
   return push_val(vm,_bc_make_int(freed));
 }
 
 int host_mem_ptr(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int64_t handle=0; if(hargs(argc,args,"i",&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e||!e->blk) return -1;
   uintptr_t p=(uintptr_t)(e->blk->data + e->off);
@@ -533,7 +527,7 @@ int host_mem_ptr(struct VM* vm, int argc, Value* args){
 
 int host_mem_size(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int64_t handle=0; if(hargs(argc,args,"i",&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e) return -1;
   return push_val(vm,_bc_make_int((int64_t)e->len));
@@ -558,7 +552,7 @@ int host_mem_slice(struct VM* vm, int argc, Value* args){
 
 int host_mem_to_bytes(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int64_t handle=0; if(hargs(argc,args,"i",&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e||!e->blk) return -1;
   Value v=_bc_make_bytes(e->blk->data+e->off,e->len);
@@ -568,7 +562,7 @@ int host_mem_to_bytes(struct VM* vm, int argc, Value* args){
 int host_mem_read(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[3];
-  if(argc!=3||ints_from(args,3,v)!=0) return -1;
+  if(hargs(argc,args,"iii",v,v+1,v+2)!=0) return -1;
   const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
   if(!base) return -1;
   return push_val(vm,_bc_make_bytes(base+(size_t)v[1],(size_t)v[2]));
@@ -577,7 +571,7 @@ int host_mem_read(struct VM* vm, int argc, Value* args){
 int host_mem_write(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[2]; const BcBytes* by=NULL;
-  if(argc!=3||ints_from(args,2,v)!=0||expect_bytes(&args[2],&by)!=0) return -1;
+  if(hargs(argc,args,"iib",v,v+1,&by)!=0) return -1;
   size_t n=_bc_bytes_len(by);
   const unsigned char* base=mem_window(h,v[0],v[1],(int64_t)n);
   if(!base) return -1;
@@ -588,7 +582,7 @@ int host_mem_write(struct VM* vm, int argc, Value* args){
 int host_mem_get_le(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[3];
-  if(argc!=3||ints_from(args,3,v)!=0||!valid_width(v[2])) return -1;
+  if(hargs(argc,args,"iii",v,v+1,v+2)!=0||!valid_width(v[2])) return -1;
   const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
   if(!base) return -1;
   uint64_t r=load_le(base+(size_t)v[1],(int)v[2]);
@@ -598,7 +592,7 @@ int host_mem_get_le(struct VM* vm, int argc, Value* args){
 int host_mem_set_le(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[4];
-  if(argc!=4||ints_from(args,4,v)!=0||!valid_width(v[2])) return -1;
+  if(hargs(argc,args,"iiii",&v[0],&v[1],&v[2],&v[3])!=0||!valid_width(v[2])) return -1;
   const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
   if(!base) return -1;
   store_le(base+(size_t)v[1],(int)v[2],(uint64_t)v[3]);
@@ -607,7 +601,7 @@ int host_mem_set_le(struct VM* vm, int argc, Value* args){
 
 int host_mem_promote(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
-  int64_t handle=0; if(argc!=1||expect_int(&args[0],&handle)!=0) return -1;
+  int64_t handle=0; if(hargs(argc,args,"i",&handle)!=0) return -1;
   MemHandleEnt* e=mem_get_ent(h,(int)handle);
   if(!e) return -1;
   if(e->scope>0) e->scope--;
@@ -619,7 +613,7 @@ int host_mem_promote(struct VM* vm, int argc, Value* args){
 int host_mem_fill(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[4];
-  if(argc!=4||ints_from(args,4,v)!=0) return -1;
+  if(hargs(argc,args,"iiii",&v[0],&v[1],&v[2],&v[3])!=0) return -1;
   const unsigned char* base=mem_window(h,v[0],v[1],v[2]);
   if(!base) return -1;
   memset(base+(size_t)v[1],(unsigned char)(v[3]&0xFF),(size_t)v[2]);
@@ -629,7 +623,7 @@ int host_mem_fill(struct VM* vm, int argc, Value* args){
 int host_mem_copy(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[5];
-  if(argc!=5||ints_from(args,5,v)!=0) return -1;
+  if(hargs(argc,args,"iiiii",&v[0],&v[1],&v[2],&v[3],&v[4])!=0) return -1;
   const unsigned char* dp=mem_window(h,v[0],v[1],v[4]);
   if(!dp) return -1;
   const unsigned char* sp=mem_window(h,v[2],v[3],v[4]);
@@ -641,7 +635,7 @@ int host_mem_copy(struct VM* vm, int argc, Value* args){
 int host_mem_compare(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   int64_t v[5];
-  if(argc!=5||ints_from(args,5,v)!=0) return -1;
+  if(hargs(argc,args,"iiiii",&v[0],&v[1],&v[2],&v[3],&v[4])!=0) return -1;
   const unsigned char* ap=mem_window(h,v[0],v[1],v[4]);
   if(!ap) return -1;
   const unsigned char* bp=mem_window(h,v[2],v[3],v[4]);
@@ -673,7 +667,7 @@ int host_mem_find_byte(struct VM* vm, int argc, Value* args){
 
 int host_str_to_cstrz(struct VM* vm, int argc, Value* args){
   const char* s=NULL; size_t sl=0;
-  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  if(hargs(argc,args,"s",&s,&sl)!=0) return -1;
   unsigned char* tmp=(unsigned char*)malloc(sl+1);
   if(!tmp) return -1;
   if(sl) memcpy(tmp,s,sl);
@@ -700,7 +694,7 @@ int host_bytes_cstrz_to_str(struct VM* vm, int argc, Value* args){
 
 int host_str_to_utf16lez(struct VM* vm, int argc, Value* args){
   const char* s=NULL; size_t sl=0;
-  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  if(hargs(argc,args,"s",&s,&sl)!=0) return -1;
   Value v=utf8_to_utf16lez(s,sl);
   if(v.type!=VAL_BYTES) return -1;
   return push_val(vm,v);
@@ -726,7 +720,7 @@ int host_bytes_utf16lez_to_str(struct VM* vm, int argc, Value* args){
 
 int host_str_to_utf8_bytes(struct VM* vm, int argc, Value* args){
   const char* s=NULL; size_t sl=0;
-  if(argc!=1||expect_string(&args[0],&s,&sl)!=0) return -1;
+  if(hargs(argc,args,"s",&s,&sl)!=0) return -1;
   Value v=_bc_make_bytes((const unsigned char*)s,sl);
   return push_val(vm,v);
 }

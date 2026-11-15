@@ -100,7 +100,7 @@ int host_ffi_import(struct VM* vm, int argc, Value* args){
   return -1;
 #endif
   const char* lib=NULL; const char* sym=NULL;
-  if(argc!=2 || expect_string(&args[0],&lib,NULL)!=0 || expect_string(&args[1],&sym,NULL)!=0) return -1;
+  if(hargs(argc,args,"ss",&lib,NULL,&sym,NULL)!=0) return -1;
   Host* h = vm->host;
   if(!h) return -1;
   h->ffi_last_err = 0;
@@ -132,7 +132,7 @@ int host_hook_install(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   if (!h) return -1;
   int64_t sym_h = 0, proc_id = 0;
-  if (argc != 2 || expect_int(&args[0], &sym_h) != 0 || expect_int(&args[1], &proc_id) != 0)
+  if (hargs(argc, args, "ii", &sym_h, &proc_id) != 0)
     return -1;
   if (proc_id < 0 || proc_id > 65535) return -1;
   int sidx = (int)sym_h - 1;
@@ -300,7 +300,7 @@ int host_ffi_clear_err(struct VM* vm, int argc, Value* args){
 
 int host_ffi_close_lib(struct VM* vm, int argc, Value* args){
   if (!vm->policy || !vm->policy->allow_ffi) return -1;
-  const char* lib=NULL; if(argc!=1 || expect_string(&args[0],&lib,NULL)!=0) return -1;
+  const char* lib=NULL; if(hargs(argc,args,"s",&lib,NULL)!=0) return -1;
   Host* h = vm->host;
   if(!h) return -1;
   int idx = ffi_find_lib(h, lib);

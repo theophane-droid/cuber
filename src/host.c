@@ -224,6 +224,43 @@ struct ProcEnt* find_proc(struct VM* vm, uint16_t proc_id) {
   return NULL;
 }
 
+/* ---- hostcall argument parsing (see host_internal.h) ---- */
+#if defined(__GNUC__) || defined(__clang__)
+#define H_NOINLINE __attribute__((noinline))
+#else
+#define H_NOINLINE
+#endif
+
+int H_NOINLINE hargs(int argc, const Value *a, const char *spec, ...) {
+  if (!a || !spec) return -1;
+  size_t n = strlen(spec);
+  if ((size_t)argc != n) return -1;
+  va_list ap;
+  va_start(ap, spec);
+  int rc = 0;
+  for (size_t k = 0; k < n && rc == 0; k++) {
+    switch (spec[k]) {
+    case 'i':
+      rc = expect_int(&a[k], va_arg(ap, int64_t *));
+      break;
+    case 'b':
+      rc = expect_bytes(&a[k], va_arg(ap, const BcBytes **));
+      break;
+    case 's': {
+      const char **sp = va_arg(ap, const char **);
+      size_t *lp = va_arg(ap, size_t *); /* NULL allowed */
+      rc = expect_string(&a[k], sp, lp);
+      break;
+    }
+    default:
+      rc = -1;
+      break;
+    }
+  }
+  va_end(ap);
+  return rc;
+}
+
 int host_print(struct VM *vm, int argc, struct Value *args) {
   /*
     PROC 2 print hook:

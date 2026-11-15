@@ -170,6 +170,19 @@ static inline int64_t v_as_i64(const Value* v, int* ok){
   return 0;
 }
 
+/* Parse the fixed-arity argument lists shared by most HOST_* translators.
+   spec has one character per expected argument, matched against the out
+   pointers passed as varargs, in order:
+     'i' int64_t*          -> expect_int   (INT or BOOL accepted)
+     'b' const BcBytes**   -> expect_bytes
+     's' const char** + optional size_t* length -> expect_string
+   Returns 0 when argc == strlen(spec) and every argument matches, -1
+   otherwise - the same contract as the hand-written prologues it replaces
+   (a hostcall type error). Implemented once in host.c (not inlined here:
+   under LTO an inlined copy per call site re-duplicates the body and
+   grows the Release binary). */
+int hargs(int argc, const Value *a, const char *spec, ...);
+
 static inline int expect_int(const Value* v, int64_t* out){
   int ok=0; int64_t x=v_as_i64(v,&ok);
   if(!ok) return -1;
