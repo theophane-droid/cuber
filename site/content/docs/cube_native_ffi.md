@@ -87,6 +87,37 @@ Generates a wrapper function from a C signature:
 
 5. Fallback: a `raw` wrapper with in-string conversion only.
 
+## Reading the contract of a generated wrapper
+
+You never need to know the auto-mode rules by heart: **the compiler prints
+the exact call surface of every `extern()`** at compile time — which pattern
+matched (or `raw`), the user-supplied parameters and the return behavior:
+
+```
+$ python3 tools/cube_lang.py win_demo.cube
+[ffi] BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)
+    -> QueryFullProcessImageNameW(hProcess, dwFlags) -> str ('' on failure); OUT-string decoded from a 260-wchar buffer
+[ffi] HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)
+    -> raw: OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId) -> int (native u64); every argument is passed as-is, ...
+```
+
+Key to read the lines:
+
+- arguments **absent from the generated call** (here the buffer and its size)
+  were consumed by the pattern: they are allocated and freed for you
+- `-> str` / `-> bytes` wrappers return the decoded content, `''`
+  or empty bytes on failure; `-> int` (raw) returns the native u64
+- for `raw` wrappers, follow the C signature exactly and pass pointers
+  yourself with `mem.ptr(handle)`.
+
+For the full generated source (the actual wrapper function bodies), add
+`--emit-preproc`: it writes `<out>.preproc.cube`, the CUBE source after
+preprocessing, right next to the output.
+
+```
+python3 tools/cube_lang.py example.cube --emit-preproc
+```
+
 ## Structs, pointers and HANDLEs
 
 The VM values are `int`, `float`, `str`, `bytes` and memory handles

@@ -239,7 +239,7 @@ def _emit_wrapper_footer(ret_expr: str) -> str:
     return f"\n    mem.scope_pop()\n    return {ret_expr}\n"
 
 
-def _gen_out_wstr_with_size(lib: str, fs: CFuncSig, typedefs: Dict[str, str], buf_wchars: int) -> Optional[str]:
+def _gen_out_wstr_with_size(lib: str, fs: CFuncSig, typedefs: Dict[str, str], buf_wchars: int) -> Optional[Tuple[str, str]]:
     # Match last 2 args: (LPWSTR outBuf, LPDWORD inoutLen)
     if len(fs.args) < 2:
         return None
@@ -278,10 +278,12 @@ def _gen_out_wstr_with_size(lib: str, fs: CFuncSig, typedefs: Dict[str, str], bu
         "    __s = enc.utf16lez_to_str(__b)",
     ]
     lines.append(_emit_wrapper_footer("__s").rstrip("\n"))
-    return "\n".join(lines) + "\n"
+    call = f"{fs.name}({', '.join(params)})" if params else f"{fs.name}()"
+    desc = f"{call} -> str ('' on failure); OUT-string decoded from a {buf_wchars}-wchar buffer"
+    return "\n".join(lines) + "\n", desc
 
 
-def _gen_posix_getcwd(lib: str, fs: CFuncSig, typedefs: Dict[str, str], buf_bytes: int) -> Optional[str]:
+def _gen_posix_getcwd(lib: str, fs: CFuncSig, typedefs: Dict[str, str], buf_bytes: int) -> Optional[Tuple[str, str]]:
     if fs.name != "getcwd":
         return None
     if len(fs.args) != 2:
@@ -303,10 +305,10 @@ def _gen_posix_getcwd(lib: str, fs: CFuncSig, typedefs: Dict[str, str], buf_byte
         "    __s = enc.cstrz_to_str(__b)",
     ]
     lines.append(_emit_wrapper_footer("__s").rstrip("\n"))
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", f"getcwd() -> str ('' on failure); read from a {buf_bytes}-byte buffer"
 
 
-def _gen_size_query_alloc_blob(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Optional[str]:
+def _gen_size_query_alloc_blob(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Optional[Tuple[str, str]]:
     # Match tail: (void* buf, DWORD len, LPDWORD outLen)
     if len(fs.args) < 3:
         return None
@@ -354,10 +356,13 @@ def _gen_size_query_alloc_blob(lib: str, fs: CFuncSig, typedefs: Dict[str, str])
         "    __b = mem.read(__buf, 0, __outn)",
     ]
     lines.append(_emit_wrapper_footer("__b").rstrip("\n"))
-    return "\n".join(lines) + "\n"
+    call = f"{fs.name}({', '.join(params)})" if params else f"{fs.name}()"
+    desc = (f"{call} -> bytes (empty on failure); "
+            "size-query first, then allocation and a second call")
+    return "\n".join(lines) + "\n", desc
 
 
-def _gen_readprocessmemory_auto(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Optional[str]:
+def _gen_readprocessmemory_auto(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Optional[Tuple[str, str]]:
     # Pattern: BOOL ReadProcessMemory(HANDLE h, void* addr, void* buf, SIZE_T size, SIZE_T* read)
     if fs.name != "ReadProcessMemory":
         return None
@@ -392,10 +397,10 @@ def _gen_readprocessmemory_auto(lib: str, fs: CFuncSig, typedefs: Dict[str, str]
         "    __b = mem.read(__buf, 0, __got)",
     ]
     lines.append(_emit_wrapper_footer("__b").rstrip("\n"))
-    return "\n".join(lines) + "\n"
+    return "\n".join(lines) + "\n", "ReadProcessMemory(hProcess, base, size) -> bytes (empty on failure)"
 
 
-def _gen_raw_wrapper(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> str:
+def _gen_raw_wrapper(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Tuple[str, str]:
     params = [a.name or f"a{i}" for i, a in enumerate(fs.args)]
     lines: List[str] = [_emit_wrapper_header(fs.name, params)]
     call_args: List[str] = []
@@ -410,10 +415,13 @@ def _gen_raw_wrapper(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> str:
         f"    __r = ffi.call(__fn, {', '.join(call_args)})" if call_args else "    __r = ffi.call(__fn)",
     ]
     lines.append(_emit_wrapper_footer("__r").rstrip("\n"))
-    return "\n".join(lines) + "\n"
+    call = f"{fs.name}({', '.join(params)})" if params else f"{fs.name}()"
+    desc = (f"raw: {call} -> int (native u64); every argument is passed as-is, "
+            "str args on const char*/const wchar* are converted automatically")
+    return "\n".join(lines) + "\n", desc
 
 
-def gen_wrapper(lib: str, abi: str, typedefs: Dict[str, str], sig: str, mode: str = "auto", bufsize: Optional[int] = None) -> str:
+def gen_wrapper(lib: str, abi: str, typedefs: Dict[str, str], sig: str, mode: str = "auto", bufsize: Optional[int] = None) -> Tuple[str, str]:
     fs = parse_signature(sig)
     if bufsize is None:
         bufsize = DEFAULT_BUF_WIN_WCHARS if abi == "win64" else DEFAULT_BUF_POSIX
@@ -445,7 +453,12 @@ _RE_EXTERN = re.compile(
 )
 
 
-def preprocess_nativeffi(src: str) -> str:
+def preprocess_nativeffi(src: str, ffi_contracts: Optional[List[str]] = None) -> str:
+    """Expand lib/abi/typedef/extern directives into CUBE source.
+
+    When `ffi_contracts` is a list, one human-readable CONTRACT line is
+    appended per extern(): which pattern matched (or raw), the exact call
+    surface (name, user-supplied parameters) and the return behavior."""
     out_lines: List[str] = []
     cur_lib: Optional[str] = None
     cur_abi: str = "auto"
@@ -482,8 +495,10 @@ def preprocess_nativeffi(src: str) -> str:
             abi_eff = cur_abi
             if abi_eff == "auto":
                 abi_eff = "win64" if cur_lib.lower().endswith(".dll") else "posix64"
-            wrapper = gen_wrapper(cur_lib, abi_eff, td_for(abi_eff), sig, mode=mode, bufsize=bufsize)
-            out_lines.append(wrapper.rstrip("\n"))
+            code, desc = gen_wrapper(cur_lib, abi_eff, td_for(abi_eff), sig, mode=mode, bufsize=bufsize)
+            out_lines.append(code.rstrip("\n"))
+            if ffi_contracts is not None:
+                ffi_contracts.append(f"{sig.strip()}\n    -> {desc}")
             continue
 
         out_lines.append(line)
