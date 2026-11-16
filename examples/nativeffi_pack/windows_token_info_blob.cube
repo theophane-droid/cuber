@@ -1,10 +1,10 @@
 lib("kernel32.dll")
-extern("HANDLE WINAPI GetCurrentProcess(void)", "raw")
-extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
+extern("HANDLE WINAPI GetCurrentProcess(void)")
+extern("BOOL WINAPI CloseHandle(HANDLE hObject)")
 
 lib("advapi32.dll")
-extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)", "raw")
-extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)", "raw")
+extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)")
+extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)")
 
 TOKEN_QUERY = 0x0008
 TOKEN_ELEVATION = 20

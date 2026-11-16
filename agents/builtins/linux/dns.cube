@@ -16,11 +16,11 @@
 # Placeholders: __NAME__ __TYPE__ __SERVER__
 
 lib("libc.so.6")
-extern("int socket(int af, int type, int protocol)", "raw")
-extern("int sendto(int fd, void* buf, int len, int flags, void* dst, int dstlen)", "raw")
-extern("int recvfrom(int fd, void* buf, int len, int flags, void* src, int* srclen)", "raw")
-extern("int setsockopt(int fd, int lvl, int name, void* val, int len)", "raw")
-extern("int close(int fd)", "raw")
+extern("int socket(int af, int type, int protocol)")
+extern("int sendto(int fd, void* buf, int len, int flags, void* dst, int dstlen)")
+extern("int recvfrom(int fd, void* buf, int len, int flags, void* src, int* srclen)")
+extern("int setsockopt(int fd, int lvl, int name, void* val, int len)")
+extern("int close(int fd)")
 
 QNAME = "__NAME__"
 QTYPE = "__TYPE__"

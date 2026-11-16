@@ -16,14 +16,14 @@
 #   BCVM_ALLOW_FFI=1 ./cuber.exe windows_token_rich.bc
 
 lib("kernel32.dll")
-extern("HANDLE WINAPI GetCurrentProcess(void)", "raw")
-extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
+extern("HANDLE WINAPI GetCurrentProcess(void)")
+extern("BOOL WINAPI CloseHandle(HANDLE hObject)")
 
 lib("advapi32.dll")
-extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)", "raw")
-extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)", "raw")
-extern("BOOL WINAPI LookupAccountSidA(LPCSTR lpSystemName, PSID Sid, LPSTR lpName, LPDWORD cchName, LPSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName, PSID_NAME_USE peUse)", "raw")
-extern("BOOL WINAPI LookupPrivilegeNameA(LPCSTR lpSystemName, PLUID lpLuid, LPSTR lpName, LPDWORD cchName)", "raw")
+extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)")
+extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)")
+extern("BOOL WINAPI LookupAccountSidA(LPCSTR lpSystemName, PSID Sid, LPSTR lpName, LPDWORD cchName, LPSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName, PSID_NAME_USE peUse)")
+extern("BOOL WINAPI LookupPrivilegeNameA(LPCSTR lpSystemName, PLUID lpLuid, LPSTR lpName, LPDWORD cchName)")
 
 TOKEN_QUERY = 0x0008
 

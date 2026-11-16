@@ -17,15 +17,15 @@
 # Placeholders: __NAME__ __TYPE__ __SERVER__
 
 lib("ws2_32.dll")
-extern("int WSAStartup(int ver, void* data)", "raw")
-extern("unsigned long long socket(int af, int type, int protocol)", "raw")
-extern("int setsockopt(unsigned long long fd, int lvl, int name, void* val, int len)", "raw")
-extern("int sendto(unsigned long long fd, void* buf, int len, int flags, void* dst, int dstlen)", "raw")
-extern("int recvfrom(unsigned long long fd, void* buf, int len, int flags, void* src, void* srclen)", "raw")
-extern("int closesocket(unsigned long long fd)", "raw")
+extern("int WSAStartup(int ver, void* data)")
+extern("unsigned long long socket(int af, int type, int protocol)")
+extern("int setsockopt(unsigned long long fd, int lvl, int name, void* val, int len)")
+extern("int sendto(unsigned long long fd, void* buf, int len, int flags, void* dst, int dstlen)")
+extern("int recvfrom(unsigned long long fd, void* buf, int len, int flags, void* src, void* srclen)")
+extern("int closesocket(unsigned long long fd)")
 
 lib("iphlpapi.dll")
-extern("int GetNetworkParams(void* fi, void* len)", "raw")
+extern("int GetNetworkParams(void* fi, void* len)")
 
 QNAME = "__NAME__"
 QTYPE = "__TYPE__"

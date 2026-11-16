@@ -20,18 +20,18 @@
 # Placeholders: __WHAT__ __ARG__
 
 lib("netapi32.dll")
-extern("int DsGetDcNameA(void* computer, void* domain, void* guid, void* site, int flags, void* info)", "raw")
-extern("int NetUserEnum(void* server, int level, int filter, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
-extern("int NetUserGetInfo(void* server, void* username, int level, void* buf)", "raw")
-extern("int NetGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
-extern("int NetLocalGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
-extern("int NetShareEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
-extern("int NetSessionEnum(void* server, void* base, void* user, int level, void* buf, int pref, void* nread, void* total, void* resume)", "raw")
-extern("int NetApiBufferFree(void* buf)", "raw")
+extern("int DsGetDcNameA(void* computer, void* domain, void* guid, void* site, int flags, void* info)")
+extern("int NetUserEnum(void* server, int level, int filter, void* buf, int pref, void* nread, void* total, void* resume)")
+extern("int NetUserGetInfo(void* server, void* username, int level, void* buf)")
+extern("int NetGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)")
+extern("int NetLocalGroupEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)")
+extern("int NetShareEnum(void* server, int level, void* buf, int pref, void* nread, void* total, void* resume)")
+extern("int NetSessionEnum(void* server, void* base, void* user, int level, void* buf, int pref, void* nread, void* total, void* resume)")
+extern("int NetApiBufferFree(void* buf)")
 
 lib("kernel32.dll")
-extern("void* GetCurrentProcess()", "raw")
-extern("int ReadProcessMemory(void* proc, void* base, void* dst, int n, void* got)", "raw")
+extern("void* GetCurrentProcess()")
+extern("int ReadProcessMemory(void* proc, void* base, void* dst, int n, void* got)")
 
 WHAT = "__WHAT__"
 WHO = "__ARG__"
