@@ -3,7 +3,7 @@
 #   Windows : GetUserNameW (advapi32, dynamic FFI)
 
 lib("advapi32.dll")
-extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)", "auto")
 
 def _id_slice(id_s, id_start, id_end):
     id_b = enc.utf8_bytes(id_s)

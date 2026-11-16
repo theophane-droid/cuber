@@ -432,7 +432,7 @@ def _gen_raw_wrapper(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Tuple[
     return "\n".join(lines) + "\n", desc
 
 
-def gen_wrapper(lib: str, abi: str, typedefs: Dict[str, str], sig: str, mode: str = "auto", bufsize: Optional[int] = None) -> Tuple[str, str]:
+def gen_wrapper(lib: str, abi: str, typedefs: Dict[str, str], sig: str, mode: str = "raw", bufsize: Optional[int] = None) -> Tuple[str, str]:
     fs = parse_signature(sig)
     if bufsize is None:
         bufsize = DEFAULT_BUF_WIN_WCHARS if abi == "win64" else DEFAULT_BUF_POSIX
@@ -501,7 +501,7 @@ def preprocess_nativeffi(src: str, ffi_contracts: Optional[List[str]] = None) ->
             if not cur_lib:
                 raise ValueError("extern(...) requires a preceding lib(...) directive")
             sig = m.group(2)
-            mode = m.group(4) or "auto"
+            mode = m.group(4) or "raw"
             bufsize = int(m.group(5)) if m.group(5) else None
             abi_eff = cur_abi
             if abi_eff == "auto":

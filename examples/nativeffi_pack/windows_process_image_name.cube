@@ -1,6 +1,6 @@
 lib("kernel32.dll")
 extern("HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)", "raw")
-extern("BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)")
+extern("BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)", "auto")
 extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000

@@ -11,7 +11,7 @@
 # auto-extern wrapper from a nested helper has FFI edge cases).
 
 lib("iphlpapi.dll")
-extern("DWORD WINAPI GetExtendedTcpTable(void* pTcpTable, ULONG* pdwSize, BOOL bOrder, ULONG ulAf, ULONG TableClass, ULONG Reserved)")
+extern("DWORD WINAPI GetExtendedTcpTable(void* pTcpTable, ULONG* pdwSize, BOOL bOrder, ULONG ulAf, ULONG TableClass, ULONG Reserved)", "raw")
 
 def _ns_slice(ns_s, ns_start, ns_end):
     ns_b = enc.utf8_bytes(ns_s)

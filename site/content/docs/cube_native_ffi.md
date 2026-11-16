@@ -50,16 +50,20 @@ Chooses calling-convention defaults. `auto` heuristically picks `win64` for
 
 Adds or overrides a compile-time alias, e.g. `typedef("LPDWORD", "DWORD*")`.
 
-### `extern("<signature>", ["auto"|"raw"], [bufsize])`
+### `extern("<signature>", [mode], [bufsize])`
 
-Generates a wrapper function from a C signature:
+Generates a wrapper function from a C signature. **The default mode is
+`"raw"`** - what you paste is what you call; the ergonomic `"auto"` mode is
+opt-in per declaration:
 
-- `mode="raw"`: minimal wrapper; you pass every argument in exact order and
-  it forwards to `ffi.call` (str arguments on `const char*`/`const wchar*`
-  positions are converted automatically; ints/nil pass through as-is, so
-  `NULL` works, e.g. `LookupAccountSidA(0, ...)`)
+- `mode="raw"` (default): minimal wrapper; you pass every argument in
+  exact order and it forwards to `ffi.call` (str arguments on
+  `const char*`/`const wchar*` positions are converted automatically;
+  ints/nil pass through as-is, so `NULL` works, e.g.
+  `LookupAccountSidA(0, ...)`).
 - `mode="auto"`: the compiler synthesizes an ergonomic wrapper for a few
-  known patterns.
+  known patterns; when none matches, the contract line tells you the
+  effective wrapper is `raw` (see "Reading the contract" below).
 - `bufsize`: default buffer size used by auto wrappers.
 
 ## Auto mode patterns
@@ -68,7 +72,7 @@ Generates a wrapper function from a C signature:
 
    ```python
    lib("kernel32.dll")
-   extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
+   extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)", "auto")
 
    def main():
        config.set("POLY", "FFI", 1)
@@ -146,7 +150,7 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 | `linux_ffi_fault_guard.cube` | **survives a deliberate fault** (bad pointer to `strlen`), errors reported via `FFI_LAST_ERR == 6` |
 | `pointers_demo.cube` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
 | `windows_process_image_name.cube` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
-| `windows_token_info_blob.cube` | auto `GetTokenInformation` (size-query-then-alloc), minimal `TOKEN_ELEVATION` parsing |
+| `windows_token_info_blob.cube` | raw `GetTokenInformation` (explicit two-pass size query), minimal `TOKEN_ELEVATION` parsing |
 | `windows_token_rich.cube` | full token recon: identity via `LookupAccountSidA`, UAC elevation type, session id, origin LUID, `TOKEN_STATISTICS` (token/auth/modified LUIDs) and the privilege list with names via `LookupPrivilegeNameA` |
 | `windows_createfile_readonly.cube` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |
 | `windows_edr_bindings_only.cube` | bindings only (no usage): VirtualAllocEx, WriteProcessMemory, CreateRemoteThread, NtMapViewOfSection |

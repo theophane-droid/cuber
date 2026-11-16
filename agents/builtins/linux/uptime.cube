@@ -3,7 +3,7 @@
 #   Windows : GetTickCount64 via kernel32 FFI (uptime only)
 
 lib("kernel32.dll")
-extern("ULONGLONG WINAPI GetTickCount64()")
+extern("ULONGLONG WINAPI GetTickCount64()", "raw")
 
 def _up_linux():
     print("uptime_s " + text.between(enc.utf8_to_str(fs.read("/proc/uptime")), "", " "))

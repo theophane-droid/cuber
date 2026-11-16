@@ -4,7 +4,7 @@ extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
 
 lib("advapi32.dll")
 extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)", "raw")
-extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)")
+extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)", "raw")
 
 TOKEN_QUERY = 0x0008
 TOKEN_ELEVATION = 20
@@ -22,9 +22,24 @@ def main():
         return 0
     token = mem.get_le(out, 0, sys.ptr_size())
 
-    blob = GetTokenInformation(token, TOKEN_ELEVATION)
-    if bytes.len(blob) >= 4:
-        elevated = bytes.get_le(blob, 0, 4)
+    # raw two-pass: first call with a null buffer to learn the needed size,
+    # then the real call with our own buffer.
+    need = mem.new(4)
+    mem.set_le(need, 0, 4, 0)
+    GetTokenInformation(token, TOKEN_ELEVATION, 0, 0, mem.ptr(need))
+    n = mem.get_le(need, 0, 4)
+    if n <= 0:
+        print("GetTokenInformation size query failed, err=", ffi.last_err())
+        return 0
+    buf = mem.new(n)
+    ok = GetTokenInformation(token, TOKEN_ELEVATION, mem.ptr(buf), n, mem.ptr(need))
+    if ok == 0:
+        print("GetTokenInformation failed, err=", ffi.last_err())
+        return 0
+    got = mem.get_le(need, 0, 4)
+
+    if got >= 4:
+        elevated = bytes.get_le(mem.read(buf, 0, got), 0, 4)
         print("TokenElevation=", elevated)
     else:
         print("GetTokenInformation returned empty")

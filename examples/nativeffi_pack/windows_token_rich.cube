@@ -5,10 +5,11 @@
 #   statistics (token id, authentication id, modified id), and the
 #   complete privilege list with names (LookupPrivilegeNameA).
 #
-# Only the pattern-compatible surface is used (IN pointers + buffers we
-# own): the blob of size-query classes is inline, there is no raw
-# pointer dereference - the VM memory layer cannot (and should not)
-# wrap arbitrary addresses.
+# All externs are raw: every call follows its C signature exactly, with
+# only buffers we own (mem.ptr of our handles). Size-query classes are
+# read with an explicit two-pass gti() helper. There is no raw pointer
+# dereference - the VM memory layer cannot (and should not) wrap
+# arbitrary addresses.
 #
 # Compile-everywhere, run-on-Windows example:
 #   python3 tools/cube_lang.py windows_token_rich.cube
@@ -20,7 +21,7 @@ extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
 
 lib("advapi32.dll")
 extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)", "raw")
-extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)")
+extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)", "raw")
 extern("BOOL WINAPI LookupAccountSidA(LPCSTR lpSystemName, PSID Sid, LPSTR lpName, LPDWORD cchName, LPSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName, PSID_NAME_USE peUse)", "raw")
 extern("BOOL WINAPI LookupPrivilegeNameA(LPCSTR lpSystemName, PLUID lpLuid, LPSTR lpName, LPDWORD cchName)", "raw")
 
@@ -40,6 +41,27 @@ TOKEN_UI_ACCESS = 26
 TOKEN_IS_APP_CONTAINER = 29
 
 
+def gti(token, cls):
+    # raw two-pass GetTokenInformation: size query with a null buffer,
+    # then the real call into our own buffer; -> bytes ('' possible)
+    need = mem.new(4)
+    mem.set_le(need, 0, 4, 0)
+    GetTokenInformation(token, cls, 0, 0, mem.ptr(need))
+    n = mem.get_le(need, 0, 4)
+    if n <= 0:
+        return bytes.new(0)
+    buf = mem.new(n)
+    ok = GetTokenInformation(token, cls, mem.ptr(buf), n, mem.ptr(need))
+    if ok == 0:
+        return bytes.new(0)
+    got = mem.get_le(need, 0, 4)
+    if got < 0:
+        got = 0
+    if got > n:
+        got = n
+    return mem.read(buf, 0, got)
+
+
 def luid(blob, off):
     # (blob, offset) -> printable "hi:lo" for an 8-byte LUID
     lo = bytes.get_le(blob, off, 4)
@@ -49,7 +71,7 @@ def luid(blob, off):
 
 def get_dword(token, cls):
     # scalar classes return a 4-byte inline blob; -1 when unavailable
-    blob = GetTokenInformation(token, cls)
+    blob = gti(token, cls)
     if bytes.len(blob) < 4:
         return -1
     return bytes.get_le(blob, 0, 4)
@@ -58,7 +80,7 @@ def get_dword(token, cls):
 def token_user_identity(token):
     # TokenUser -> TOKEN_USER { PSID, attributes }: the blob carries the
     # SID pointer; LookupAccountSidA writes name+domain into OUR buffers.
-    blob = GetTokenInformation(token, TOKEN_USER)
+    blob = gti(token, TOKEN_USER)
     if bytes.len(blob) < 8:
         print("user: (TokenUser unavailable)")
         return 0
@@ -95,7 +117,7 @@ def token_user_identity(token):
 def token_privileges(token):
     # TokenPrivileges -> TOKEN_PRIVILEGES { DWORD count; LUID_AND_ATTRIBUTES[] }
     # each entry is inline in the blob: LUID (8 bytes) + DWORD attributes
-    blob = GetTokenInformation(token, TOKEN_PRIVILEGES)
+    blob = gti(token, TOKEN_PRIVILEGES)
     if bytes.len(blob) < 4:
         print("privileges: (TokenPrivileges unavailable)")
         return 0
@@ -165,11 +187,11 @@ def main():
     print("ui_access:", get_dword(token, TOKEN_UI_ACCESS),
           "app_container:", get_dword(token, TOKEN_IS_APP_CONTAINER))
 
-    origin = GetTokenInformation(token, TOKEN_ORIGIN)
+    origin = gti(token, TOKEN_ORIGIN)
     if bytes.len(origin) >= 8:
         print("origin_logon_luid:", luid(origin, 0))
 
-    stats = GetTokenInformation(token, TOKEN_STATISTICS)
+    stats = gti(token, TOKEN_STATISTICS)
     if bytes.len(stats) >= 56:
         # TOKEN_STATISTICS: TokenId, AuthenticationId, ExpirationTime,
         # User, GroupCount, PrivilegeCount, ModifiedId, TokenType,
