@@ -55,7 +55,9 @@ Adds or overrides a compile-time alias, e.g. `typedef("LPDWORD", "DWORD*")`.
 Generates a wrapper function from a C signature:
 
 - `mode="raw"`: minimal wrapper; you pass every argument in exact order and
-  it forwards to `ffi.call` (with automatic in-string conversion).
+  it forwards to `ffi.call` (str arguments on `const char*`/`const wchar*`
+  positions are converted automatically; ints/nil pass through as-is, so
+  `NULL` works, e.g. `LookupAccountSidA(0, ...)`)
 - `mode="auto"`: the compiler synthesizes an ergonomic wrapper for a few
   known patterns.
 - `bufsize`: default buffer size used by auto wrappers.
@@ -145,6 +147,7 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 | `pointers_demo.cube` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
 | `windows_process_image_name.cube` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
 | `windows_token_info_blob.cube` | auto `GetTokenInformation` (size-query-then-alloc), minimal `TOKEN_ELEVATION` parsing |
+| `windows_token_rich.cube` | full token recon: identity via `LookupAccountSidA`, UAC elevation type, session id, origin LUID, `TOKEN_STATISTICS` (token/auth/modified LUIDs) and the privilege list with names via `LookupPrivilegeNameA` |
 | `windows_createfile_readonly.cube` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |
 | `windows_edr_bindings_only.cube` | bindings only (no usage): VirtualAllocEx, WriteProcessMemory, CreateRemoteThread, NtMapViewOfSection |
 | `windows_ffi_fault_guard.cube` | Windows equivalent of the fault-guard demo (lstrlenA with a bad pointer) |

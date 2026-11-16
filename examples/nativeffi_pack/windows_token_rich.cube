@@ -1,0 +1,190 @@
+# Rich Windows token introspection, all from bytecode, zero fork:
+#   identity (LookupAccountSidA on the token's user SID), token type
+#   and impersonation level, session id, UAC elevation type, app
+#   container / UIAccess flags, origin logon session, full LUID
+#   statistics (token id, authentication id, modified id), and the
+#   complete privilege list with names (LookupPrivilegeNameA).
+#
+# Only the pattern-compatible surface is used (IN pointers + buffers we
+# own): the blob of size-query classes is inline, there is no raw
+# pointer dereference - the VM memory layer cannot (and should not)
+# wrap arbitrary addresses.
+#
+# Compile-everywhere, run-on-Windows example:
+#   python3 tools/cube_lang.py windows_token_rich.cube
+#   BCVM_ALLOW_FFI=1 ./cuber.exe windows_token_rich.bc
+
+lib("kernel32.dll")
+extern("HANDLE WINAPI GetCurrentProcess(void)", "raw")
+extern("BOOL WINAPI CloseHandle(HANDLE hObject)", "raw")
+
+lib("advapi32.dll")
+extern("BOOL WINAPI OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle)", "raw")
+extern("BOOL WINAPI GetTokenInformation(HANDLE TokenHandle, DWORD TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, LPDWORD ReturnLength)")
+extern("BOOL WINAPI LookupAccountSidA(LPCSTR lpSystemName, PSID Sid, LPSTR lpName, LPDWORD cchName, LPSTR lpReferencedDomainName, LPDWORD cchReferencedDomainName, PSID_NAME_USE peUse)", "raw")
+extern("BOOL WINAPI LookupPrivilegeNameA(LPCSTR lpSystemName, PLUID lpLuid, LPSTR lpName, LPDWORD cchName)", "raw")
+
+TOKEN_QUERY = 0x0008
+
+# TOKEN_INFORMATION_CLASS (winnt.h)
+TOKEN_USER = 1
+TOKEN_PRIVILEGES = 3
+TOKEN_TYPE = 8
+TOKEN_IMPERSONATION_LEVEL = 9
+TOKEN_STATISTICS = 10
+TOKEN_SESSION_ID = 12
+TOKEN_ORIGIN = 15
+TOKEN_ELEVATION_TYPE = 18
+TOKEN_ELEVATION = 20
+TOKEN_UI_ACCESS = 26
+TOKEN_IS_APP_CONTAINER = 29
+
+
+def luid(blob, off):
+    # (blob, offset) -> printable "hi:lo" for an 8-byte LUID
+    lo = bytes.get_le(blob, off, 4)
+    hi = bytes.get_le(blob, off + 4, 4)
+    return str(hi) + ":" + str(lo)
+
+
+def get_dword(token, cls):
+    # scalar classes return a 4-byte inline blob; -1 when unavailable
+    blob = GetTokenInformation(token, cls)
+    if bytes.len(blob) < 4:
+        return -1
+    return bytes.get_le(blob, 0, 4)
+
+
+def token_user_identity(token):
+    # TokenUser -> TOKEN_USER { PSID, attributes }: the blob carries the
+    # SID pointer; LookupAccountSidA writes name+domain into OUR buffers.
+    blob = GetTokenInformation(token, TOKEN_USER)
+    if bytes.len(blob) < 8:
+        print("user: (TokenUser unavailable)")
+        return 0
+    sid = bytes.get_le(blob, 0, 8)
+    name_len = mem.new(4)
+    mem.set_le(name_len, 0, 4, 512)
+    name = mem.new(512)
+    dom_len = mem.new(4)
+    mem.set_le(dom_len, 0, 4, 512)
+    dom = mem.new(512)
+    use = mem.new(4)
+    ok = LookupAccountSidA(0, sid, mem.ptr(name), mem.ptr(name_len),
+                           mem.ptr(dom), mem.ptr(dom_len), mem.ptr(use))
+    if ok == 0:
+        print("user: (LookupAccountSidA failed, err=", ffi.last_err(), ")")
+        return 0
+    n = enc.cstrz_to_str(mem.read(name, 0, 512))
+    d = enc.cstrz_to_str(mem.read(dom, 0, 512))
+    k = mem.get_le(use, 0, 4)
+    kind = "?"
+    if k == 1: kind = "user"
+    if k == 2: kind = "group"
+    if k == 3: kind = "domain"
+    if k == 4: kind = "alias"
+    if k == 5: kind = "well-known-group"
+    if k == 8: kind = "computer"
+    if d == "":
+        print("user:", n, "(" + kind + ")")
+    else:
+        print("user:", d + "\\" + n, "(" + kind + ")")
+    return 0
+
+
+def token_privileges(token):
+    # TokenPrivileges -> TOKEN_PRIVILEGES { DWORD count; LUID_AND_ATTRIBUTES[] }
+    # each entry is inline in the blob: LUID (8 bytes) + DWORD attributes
+    blob = GetTokenInformation(token, TOKEN_PRIVILEGES)
+    if bytes.len(blob) < 4:
+        print("privileges: (TokenPrivileges unavailable)")
+        return 0
+    count = bytes.get_le(blob, 0, 4)
+    print("privileges:", count)
+    i = 0
+    while i < count:
+        off = 4 + i * 12
+        lo = bytes.get_le(blob, off, 4)
+        hi = bytes.get_le(blob, off + 4, 4)
+        attrs = bytes.get_le(blob, off + 8, 4)
+        # rebuild the LUID in a buffer we own, pass its pointer to the API
+        luidb = mem.new(8)
+        mem.set_le(luidb, 0, 4, lo)
+        mem.set_le(luidb, 4, 4, hi)
+        plen = mem.new(4)
+        mem.set_le(plen, 0, 4, 128)
+        pbuf = mem.new(128)
+        ok = LookupPrivilegeNameA(0, mem.ptr(luidb),
+                                  mem.ptr(pbuf), mem.ptr(plen))
+        if ok == 0:
+            pname = "(name lookup failed)"
+        else:
+            pname = enc.cstrz_to_str(mem.read(pbuf, 0, 128))
+        # attributes legend: 0=absent, 1=default+enabled,
+        # 2=enabled, 3=default+enabled (SE_PRIVILEGE_* flags)
+        print("  ", pname, "attrs=", attrs)
+        i = i + 1
+    return 0
+
+
+def main():
+    # Windows-only example (compiles everywhere). Run on Windows.
+    config.set("POLY", "FFI ", 1)
+
+    p = GetCurrentProcess()
+    out = mem.new(sys.ptr_size())
+    mem.set_le(out, 0, sys.ptr_size(), 0)
+    ok = OpenProcessToken(p, TOKEN_QUERY, mem.ptr(out))
+    if ok == 0:
+        print("OpenProcessToken failed, err=", ffi.last_err())
+        return 0
+    token = mem.get_le(out, 0, sys.ptr_size())
+
+    print("== token report ==")
+    token_user_identity(token)
+
+    t = get_dword(token, TOKEN_TYPE)
+    if t == 0:
+        print("type: primary")
+    else:
+        lvl = get_dword(token, TOKEN_IMPERSONATION_LEVEL)
+        if lvl < 0:
+            print("type: impersonation, level unavailable")
+        else:
+            print("type: impersonation, level=", lvl,
+                  "(0 anon, 1 identify, 2 impersonate, 3 delegate)")
+
+    print("session_id:", get_dword(token, TOKEN_SESSION_ID))
+
+    e = get_dword(token, TOKEN_ELEVATION_TYPE)
+    if e == 1: ets = "default (no UAC split)"
+    if e == 2: ets = "full (elevated)"
+    if e == 3: ets = "limited (UAC-filtered)"
+    print("elevation_type:", e, ets, "elevated=", get_dword(token, TOKEN_ELEVATION))
+
+    print("ui_access:", get_dword(token, TOKEN_UI_ACCESS),
+          "app_container:", get_dword(token, TOKEN_IS_APP_CONTAINER))
+
+    origin = GetTokenInformation(token, TOKEN_ORIGIN)
+    if bytes.len(origin) >= 8:
+        print("origin_logon_luid:", luid(origin, 0))
+
+    stats = GetTokenInformation(token, TOKEN_STATISTICS)
+    if bytes.len(stats) >= 56:
+        # TOKEN_STATISTICS: TokenId, AuthenticationId, ExpirationTime,
+        # User, GroupCount, PrivilegeCount, ModifiedId, TokenType,
+        # ImpersonationLevel
+        print("token_luid:", luid(stats, 0))
+        print("auth_luid:", luid(stats, 8),
+              "(999 = SYSTEM logon session, 996 = NETWORK SERVICE)")
+        print("expires_raw:", bytes.get_le(stats, 16, 8), "(0 = never)")
+        print("groups:", bytes.get_le(stats, 32, 4),
+              "privileges:", bytes.get_le(stats, 36, 4))
+        print("modified_luid:", luid(stats, 40))
+
+    token_privileges(token)
+    CloseHandle(token)
+    return 0
+
+
+main()

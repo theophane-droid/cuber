@@ -211,22 +211,32 @@ def _is_usize_ptr(t: str) -> bool:
 # ----------------------------- Code generation --------------------------------
 
 def _gen_in_arg(var: str, t_norm: str, idx: int) -> Tuple[List[str], str]:
-    """Return (pre_lines, expr) for an IN argument."""
+    """Return (pre_lines, expr) for an IN argument.
+
+    On `const char*` / `const wchar*` positions a runtime type check
+    decides: strings get converted + copied into a MEM buffer (pointer
+    passed), anything else (int/nil for NULL args, bytes) is passed as-is."""
     pre: List[str] = []
     if t_norm == "const wchar*":
         pre += [
-            f"    __b{idx} = enc.utf16lez({var})",
-            f"    __m{idx} = mem.new(bytes.len(__b{idx}))",
-            f"    mem.write(__m{idx}, 0, __b{idx})",
+            f"    __e{idx} = {var}",
+            f"    if istype({var}, 3):",
+            f"        __b{idx} = enc.utf16lez({var})",
+            f"        __m{idx} = mem.new(bytes.len(__b{idx}))",
+            f"        mem.write(__m{idx}, 0, __b{idx})",
+            f"        __e{idx} = mem.ptr(__m{idx})",
         ]
-        return pre, f"mem.ptr(__m{idx})"
+        return pre, f"__e{idx}"
     if t_norm == "const char*":
         pre += [
-            f"    __b{idx} = enc.cstrz({var})",
-            f"    __m{idx} = mem.new(bytes.len(__b{idx}))",
-            f"    mem.write(__m{idx}, 0, __b{idx})",
+            f"    __e{idx} = {var}",
+            f"    if istype({var}, 3):",
+            f"        __b{idx} = enc.cstrz({var})",
+            f"        __m{idx} = mem.new(bytes.len(__b{idx}))",
+            f"        mem.write(__m{idx}, 0, __b{idx})",
+            f"        __e{idx} = mem.ptr(__m{idx})",
         ]
-        return pre, f"mem.ptr(__m{idx})"
+        return pre, f"__e{idx}"
     return pre, var
 
 
@@ -417,7 +427,8 @@ def _gen_raw_wrapper(lib: str, fs: CFuncSig, typedefs: Dict[str, str]) -> Tuple[
     lines.append(_emit_wrapper_footer("__r").rstrip("\n"))
     call = f"{fs.name}({', '.join(params)})" if params else f"{fs.name}()"
     desc = (f"raw: {call} -> int (native u64); every argument is passed as-is, "
-            "str args on const char*/const wchar* are converted automatically")
+            "str args on const char*/const wchar* are converted automatically "
+            "(int/nil pass through, e.g. for NULL)")
     return "\n".join(lines) + "\n", desc
 
 
