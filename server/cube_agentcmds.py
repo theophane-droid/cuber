@@ -26,8 +26,8 @@ class AgentCommandsMixin:
     # ---- builtins (compiled templates) -------------------------------------
 
     def _tpl(self, a: Agent, name: str) -> Path:
-        plat = a.platform if a.platform in ("linux", "windows") else "linux"
-        return REPO_ROOT / "agents" / "builtins" / plat / f"{name}.cube"
+        plat_dir = {"linux": "linux", "windows": "win"}.get(a.platform, "linux")
+        return REPO_ROOT / "agents" / "builtins" / plat_dir / f"{name}.cube"
 
     def _tpl_job(self, name: str, desc: str = "", **subs: str) -> None:
         """The ceremony shared by every simple template builtin: compile

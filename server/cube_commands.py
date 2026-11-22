@@ -226,6 +226,14 @@ format (bc = bytecode only, exe = self-contained cuber runner)."""
         if platform == "win":
             cmd += ["--toolchain", str(REPO_ROOT / "cmake" / "toolchains"
                                        / "mingw-w64-x86_64.cmake")]
+        # HTTPS-capable runner: CUBE_BAKE_CURL=1 adds -DBCVM_ENABLE_CURL=ON
+        # (plus any extra -D defs from CUBE_BAKE_CURL_DEFS="A=B;C=D", e.g.
+        # CURL_LIBRARY/CURL_INCLUDE_DIR for a cross/static curl SDK).
+        if os.environ.get("CUBE_BAKE_CURL", "").lower() in ("1", "yes", "on", "true"):
+            cmd += ["-D", "BCVM_ENABLE_CURL=ON"]
+            for d in os.environ.get("CUBE_BAKE_CURL_DEFS", "").split(";"):
+                if d.strip():
+                    cmd += ["-D", d.strip()]
         print("[bake] building the runner with the embedded agent "
               f"(platform={platform}, release build; this can take a minute)")
         env = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH",)}
