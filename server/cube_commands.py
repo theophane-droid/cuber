@@ -218,6 +218,10 @@ format (bc = bytecode only, exe = self-contained cuber runner)."""
         baked_src = out_dir / "cube_agent_baked.cube"
         cmd = ["bash", str(REPO_ROOT / "tools" / "embed_build.sh"),
                "--bc", str(baked_src),
+               # the agent is a host program: its own globals must live at
+               # 128+ so server-dispatched job modules (globals 0-127) can
+               # never overwrite the agent's state (docs/agent.md)
+               "--globals-base", "128",
                "--out", str(exe_out)]
         if platform == "win":
             cmd += ["--toolchain", str(REPO_ROOT / "cmake" / "toolchains"

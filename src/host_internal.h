@@ -27,6 +27,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Max arguments marshalled to one native FFI call. Win32 workhorses like
+ * CreateServiceW (13) / ChangeServiceConfigW (11) / LogonUser... live above
+ * the historical 10-arg cap; 16 covers the widest signatures we want to
+ * script (the marshalling buffer and the guarded dispatch switch are sized
+ * from this constant). */
+#define BCVM_FFI_MAX_ARGS 16
+
 #ifdef BCVM_HAVE_CURL
 #include <curl/curl.h>
 #endif

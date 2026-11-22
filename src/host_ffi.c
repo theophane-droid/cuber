@@ -253,12 +253,12 @@ int host_ffi_call(struct VM* vm, int argc, Value* args){
   Host* h = vm->host;
   if(!h || sidx < 0 || sidx >= 256 || !h->ffi_syms[sidx].in_use || !h->ffi_syms[sidx].addr) return -1;
   int n = argc - 1;
-  if(n > 10) return -1;
+  if(n > BCVM_FFI_MAX_ARGS) return -1;
   /* Dispatch hook: if this symbol is hooked, jump to the bytecode proc and
      let its return value become the ffi.call result (1 value, hostcall
      convention). Falls through to the native call on any precondition. */
   if (hook_try_dispatch(vm, h, sidx, n, args) != 0) return 0;
-  uint64_t argv[10] = {0};
+  uint64_t argv[BCVM_FFI_MAX_ARGS] = {0};
   for(int i=0;i<n;i++){
     Value* v = &args[i+1];
     if(v->type == VAL_INT) argv[i] = (uint64_t)(uint64_t)v->as.i;

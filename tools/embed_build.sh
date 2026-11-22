@@ -21,6 +21,11 @@
 #   --c2-jitter MS     bake the extra jitter (ms, numeric)
 #   --link-port PORT   bake the link listen port (agent chaining)
 #   --link-host HOST   bake the link listen interface (default untouched)
+#   --globals-base N   global-slot base used when compiling a .cube payload
+#                      (default 0). The Cube agent MUST be built at 128:
+#                      server-dispatched job modules live in globals 0-127,
+#                      an agent at base 0 registers but never runs a job
+#                      (see docs/agent.md).
 #   --build-type TYPE  CMake build type (default: Release, which carries the
 #                      size flags; -Os, --gc-sections, -s, and with clang +
 #                      -DBCVM_SIZEOPT=ON also LTO/lld/icf)
@@ -49,6 +54,7 @@ BUILD_TYPE="Release"
 TOOLCHAIN=""
 declare -a CMAKE_DEFS=()
 C2_HOST="" C2_PORT="" C2_TRAN="" C2_POLL="" C2_JITR="" C2_LINKP="" C2_LINKH=""
+GLOBALS_BASE="0"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -61,6 +67,7 @@ while [[ $# -gt 0 ]]; do
     --c2-jitter) C2_JITR="$2"; shift 2;;
     --link-port) C2_LINKP="$2"; shift 2;;
     --link-host) C2_LINKH="$2"; shift 2;;
+    --globals-base) GLOBALS_BASE="$2"; shift 2;;
     --build-type) BUILD_TYPE="$2"; shift 2;;
     --cc) CC_BIN="$2"; shift 2;;
     --toolchain) TOOLCHAIN="$2"; shift 2;;
@@ -105,8 +112,10 @@ case "$BC" in
     bake LNKP "$C2_LINKP"
     bake LNKH "$C2_LINKH"
     PAYLOAD_BC="$BUILD_DIR/payload.bc"
-    python3 "$REPO_ROOT/tools/cube_lang.py" "$SRC" -o "$PAYLOAD_BC"
-    echo "[embed_build] compiled payload: $BC (C2 profile baked at build time)"
+    python3 "$REPO_ROOT/tools/cube_lang.py" "$SRC" -o "$PAYLOAD_BC" \
+      --globals-base "$GLOBALS_BASE"
+    echo "[embed_build] compiled payload: $BC (C2 profile baked at build time," \
+         "globals-base $GLOBALS_BASE)"
     ;;
   *) echo "[embed_build] using pre-built bytecode: $BC" ;;
 esac
