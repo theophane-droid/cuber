@@ -329,12 +329,18 @@ class ServerState:
                 del self.agents[k]
 
     def rebind_by_bid(self, shell: Agent, bid: str) -> None:
-        """A TCP connection just announced beacon id `bid`.
+        """A connection just announced beacon id `bid`.
 
         If a previous session with the same id is waiting to reattach (dead
-        TCP socket, or migrated to HTTP beacons), merge it into `shell`: the
-        session keeps its aid, job list and output queues, so the console
-        follows the SAME agent across transport switches and reconnects.
+        TCP socket, migrated to HTTP beacons, or a chained child whose relay
+        slot was re-tagged), merge it into `shell`: the session keeps its
+        aid, job list and output queues, so the console follows the SAME
+        agent across transport switches and reconnects.
+
+        "link" is included: a chained child that reconnects through its
+        relay gets a NEW relay tag (one per accepted connection), so without
+        this merge every reconnect left an eternal ghost session behind
+        (the relay slots lived on while `agents` drowned in dead sessions).
         """
         if not bid:
             return
@@ -342,7 +348,7 @@ class ServerState:
             ghost = None
             for a in self.agents.values():
                 if a is not shell and a.bid == bid and (
-                        a.transport in ("http", "https") or a.dead_tcp):
+                        a.transport in ("http", "https", "link") or a.dead_tcp):
                     ghost = a
                     break
             if ghost is None:
