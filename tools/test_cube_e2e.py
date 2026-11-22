@@ -545,10 +545,18 @@ def main() -> int:
                     return bc
                 return bc
 
+            # The relay is baked with a realistic engagement poll (15 s):
+            # chained children were historically serviced only once per
+            # relay C2 cycle, which is invisible at the default 200 ms but
+            # starves children at engagement cadences (see
+            # test_link_sustained.py).
             relay_bc = compile_variant(
                 "relay.cube",
-                agent_src.replace('config.set("C2", "LNKP", "")',
-                                   f'config.set("C2", "LNKP", "{link_port}")'))
+                agent_src.replace(
+                    'config.set("C2", "LNKP", "")',
+                    f'config.set("C2", "LNKP", "{link_port}")').replace(
+                    'config.set("C2", "POLL", 200)',
+                    'config.set("C2", "POLL", 15000)'))
             child_bc = compile_variant(
                 "child.cube",
                 agent_src.replace(f'config.set("C2", "PORT", "{port}")',
