@@ -7,6 +7,8 @@ BCVM builds on Windows and Linux. Some host features depend on optional system l
 - C toolchain (gcc/clang/MSVC)
 - CMake >= 3.10
 - libcurl (headers + library) for `HOST_HTTP_REQUEST` (optional, **disabled by default**)
+- nothing else on Windows: the native WinHTTP backend (winhttp.dll) covers
+  the HTTP hostcalls when libcurl is off (see below)
 
 ### Enable HTTP hostcalls (libcurl)
 
@@ -17,6 +19,18 @@ cmake -S . -B build -DBCVM_ENABLE_CURL=ON
 ```
 
 You also need libcurl headers + libraries.
+
+### HTTP hostcalls on Windows without libcurl (WinHTTP)
+
+On Windows builds the HTTP hostcalls have a native backend that uses
+`winhttp.dll` (system DLL, no external dependency):
+
+- default: **ON when building for Windows with `BCVM_ENABLE_CURL=OFF`**
+  (`-DBCVM_ENABLE_WINHTTP=OFF` disables it)
+- same semantics as the libcurl backend (full URL, method, body, headers,
+  insecure-TLS policy honored via the WinHTTP security flags)
+- with the backend on, `BCVM_ENABLE_CURL=OFF` cross builds still get working
+  `https` beacon support at no size cost (winhttp is an import, not a link-in)
 
 ### Install libcurl
 
@@ -45,9 +59,10 @@ cmake --build build-win64
 
 Notes:
 
-- `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK.
+- `BCVM_ENABLE_CURL=OFF` is recommended for cross builds unless you provide a matching curl SDK;
+  the WinHTTP backend covers HTTP/HTTPS there by default.
 - The produced binary `build-win64/cuber.exe` links only against the system
-  DLLs (ws2_32 via the static import lib), no extra runtime dependencies.
+  DLLs (ws2_32, winhttp via the static import libs), no extra runtime dependencies.
 - The cross-build is exercised by the test workflow and produces no
   warnings; a Windows fault-guard/agent smoke test under Wine is included
   (`examples/nativeffi_pack/windows_ffi_fault_guard.cube`, the agent).
@@ -148,6 +163,11 @@ See `security_policy.md` for `allow_*`, `fs_root`, `max_steps`, and other runtim
 
 - `-DBCVM_ENABLE_CURL=ON|OFF` (default: OFF)
   Enables libcurl-based HTTP hostcalls (`HOST_HTTP_REQUEST`).
+
+- `-DBCVM_ENABLE_WINHTTP=ON|OFF` (default: ON when building for Windows
+  without libcurl, OFF otherwise)
+  Enables the native WinHTTP backend for the HTTP hostcalls (Windows only).
+  libcurl takes precedence when both are enabled.
 
 - `-DBCVM_EMBED_PAYLOAD=ON|OFF` (default: OFF)
   Embeds a payload `.bc` **module** into the `cuber` runner. When enabled and `cuber` is executed

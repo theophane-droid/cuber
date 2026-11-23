@@ -13,6 +13,15 @@ option(BCVM_ENABLE_NETWORK "Enable network host functions" ON)
 option(BCVM_ENABLE_PROCESS "Enable process execution host function" OFF)
 option(BCVM_DEBUG "Enable debug logs" OFF)
 option(BCVM_ENABLE_CURL "Enable libcurl-based HTTP host functions" OFF)
+# WinHTTP backend for the HTTP hostcalls on Windows: no external
+# dependency, uses the native winhttp.dll. Default ON when building for
+# Windows without libcurl; libcurl takes precedence when both are ON.
+if(WIN32 AND NOT BCVM_ENABLE_CURL)
+  set(BCVM_ENABLE_WINHTTP_DEFAULT ON)
+else()
+  set(BCVM_ENABLE_WINHTTP_DEFAULT OFF)
+endif()
+option(BCVM_ENABLE_WINHTTP "Enable WinHTTP-based HTTP host functions (Windows)" ${BCVM_ENABLE_WINHTTP_DEFAULT})
 option(BCVM_ENFORCE_STATIC_CURL_RELEASE "Force static libcurl link in Release" ON)
 option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the cuber runner" OFF)
 # Aggressive size optimization in Release builds (LTO + identical code folding
@@ -118,6 +127,15 @@ endif()
 if(WIN32)
   target_link_libraries(bcvm_deps INTERFACE ws2_32)
   target_compile_definitions(bcvm_deps INTERFACE _WIN32_WINNT=0x0601)
+  if(BCVM_ENABLE_WINHTTP)
+    if(BCVM_ENABLE_CURL)
+      message(WARNING "BCVM_ENABLE_WINHTTP and BCVM_ENABLE_CURL are both ON: libcurl wins, WinHTTP backend skipped.")
+    else()
+      target_link_libraries(bcvm_deps INTERFACE winhttp)
+      target_compile_definitions(bcvm_deps INTERFACE BCVM_HAVE_WINHTTP=1)
+      list(APPEND BCVM_SOURCES src/host_http_win.c)
+    endif()
+  endif()
 endif()
 
 # ---- Core library ----

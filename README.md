@@ -130,7 +130,8 @@ warning-clean and part of the regression suite.
 
 Transports and C2 endpoints are runtime config. Each agent carries
 several ways to reach you: persistent TCP, HTTP beacons, HTTPS (POST
-through the VM's libcurl layer), and link mode, where an agent relays
+through the VM's HTTP layer: libcurl, or native WinHTTP on Windows
+builds), and link mode, where an agent relays
 downstream agents through its own socket. `c2 set transport|host|port`
 takes effect on the next beacon cycle, mid-engagement, no re-drop.
 

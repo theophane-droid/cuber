@@ -1,4 +1,5 @@
-# HTTP GET (https); needs a curl-enabled build (BCVM_ENABLE_CURL=ON)
+# HTTP GET (https); needs an HTTP-enabled build (BCVM_ENABLE_CURL=ON
+# or, on Windows, the default WinHTTP backend)
 def main():
     status = http.request_status("GET", "https://example.com")
     body = http.request_body("GET", "https://example.com")

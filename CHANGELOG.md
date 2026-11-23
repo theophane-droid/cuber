@@ -9,6 +9,17 @@ Ce fichier résume les évolutions apportées au projet CUBER (moteur BCVM) pend
 
 ## Ajouts majeurs
 
+### HTTP via WinHTTP (Windows, sans libcurl)
+- Nouveau backend WinHTTP natif pour les hostcalls HTTP (`src/host_http_win.c`) :
+  `HOST_HTTP_REQUEST` fonctionne sur les builds Windows **sans curl**, via la
+  DLL système `winhttp.dll` (aucune dépendance externe).
+- Option CMake `BCVM_ENABLE_WINHTTP` (défaut : ON si `_WIN32` et curl OFF ;
+  curl garde la priorité si les deux sont ON). Sémantique identique au
+  backend curl : URL complète, méthode, body, en-têtes, policy insecure-TLS
+  (miroir des flags `SECURITY_FLAG_IGNORE_*`), timeouts ~10/10/10/30 s.
+- Le profil `small` garde le HTTPS gratuitement : le runner Windows sans curl
+  passe de ~94 Ko (TCP seul) à ~86 Ko **avec** HTTP/HTTPS (import winhttp).
+
 ### Policies, config, nofail
 - Ajout d'une documentation décrivant comment activer/désactiver chaque policy via `config.set(...)`.
 - Ajout du mode **NOFAIL** côté VM/guest pour continuer l'exécution malgré certaines erreurs.

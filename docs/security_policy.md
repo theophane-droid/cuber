@@ -20,7 +20,10 @@ Common flags:
 - `restrict_loopback_only`: if enabled, networking is limited to `127.0.0.1` and `::1`
 - `allow_fs`: enables file I/O host calls (`HOST_FILE_*`)
 - `fs_root`: optional chroot-like root for file accesses
-- `allow_insecure_tls`: allows HTTPS without certificate verification (use with care)
+- `allow_insecure_tls`: allows HTTPS without certificate verification (use with care; with the libcurl
+  backend this maps to `CURLOPT_SSL_VERIFYPEER=0`/`CURLOPT_SSL_VERIFYHOST=0`, with the Windows
+  WinHTTP backend to the request security flags
+  `SECURITY_FLAG_IGNORE_UNKNOWN_CA|IGNORE_CERT_CN_INVALID|IGNORE_CERT_DATE_INVALID`)
 - `max_steps`: max VM opcode steps before aborting
 
 ## Enable/disable policies (runner)

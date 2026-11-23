@@ -38,6 +38,16 @@
 #ifdef BCVM_HAVE_CURL
 #include <curl/curl.h>
 #endif
+
+/* WinHTTP backend for HTTP_REQUEST on Windows builds without libcurl
+   (src/host_http_win.c). Same contract as the curl backend. */
+#if defined(_WIN32) && defined(BCVM_HAVE_WINHTTP)
+int http_simple_request_win(const char *method, const char *url,
+                            const unsigned char *body, size_t body_len,
+                            const char *extra_headers, int insecure_tls,
+                            long *status_out, unsigned char **out_body,
+                            size_t *out_len);
+#endif
 int push_val(struct VM *vm, struct Value v);
 Value _bc_make_bytes(const void* data, size_t len);
 Value _bc_make_string(const char* s, size_t len);

@@ -67,7 +67,7 @@ python3 tools/cube_lang.py examples/arith.cube --run
 | example | demonstrates |
 |---|---|
 | `echo_server_loopback.cube` / `echo_client_loopback.cube` | non-blocking listen + poll/accept loops, connect |
-| `http_get_example.cube`, `http_post_headers.cube` | HTTP (libcurl builds) |
+| `http_get_example.cube`, `http_post_headers.cube` | HTTP (libcurl / WinHTTP builds) |
 | `http_insecure_tls.cube` | TLS verification off |
 | `ws_echo_example.cube` | WebSocket client |
 

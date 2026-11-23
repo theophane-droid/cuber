@@ -29,7 +29,9 @@
 #   C2.JITR : extra random jitter (ms) added to every interval
 # In beacon mode (http/https) output is buffered in an outbox and uploaded
 # with the next beacon POST body (a job's prints travel with the DONE marker).
-# NOTE: "https" needs a build with curl (BCVM_ENABLE_CURL); "http" is
+# NOTE: "https" needs a build with an HTTP backend: libcurl
+# (BCVM_ENABLE_CURL) or, on Windows, the native WinHTTP path
+# (BCVM_ENABLE_WINHTTP, on by default when curl is off); "http" is
 # hand-built on plain NET_* sockets and works in every build.
 #
 # Link mode (agent chaining): when C2.LNKP holds a port, this agent also

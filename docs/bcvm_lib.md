@@ -89,6 +89,8 @@ See `security_policy.md` for the complete key table.
 ### Relevant CMake options
 
 - `-DBCVM_ENABLE_CURL=ON|OFF`: HTTP hostcalls via libcurl.
+- `-DBCVM_ENABLE_WINHTTP=ON|OFF`: HTTP hostcalls via the native WinHTTP
+  backend (Windows only; default ON when building for Windows without libcurl).
 - `-DBCVM_ENFORCE_STATIC_CURL_RELEASE=ON`: **force static** libcurl in Release.
 - `-DBCVM_ENABLE_DEBUG_API=ON`: build `bcvm_shared` + the debug API for the
   Python debugger (ON by default in Debug builds).

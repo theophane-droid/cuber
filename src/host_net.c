@@ -678,9 +678,10 @@ int host_net_accept(struct VM *vm, int argc, struct Value *args) {
 
 /* -------- String helpers -------- */
 int host_http_request(struct VM *vm, int argc, struct Value *args) {
-#ifndef BCVM_HAVE_CURL
+#if !defined(BCVM_HAVE_CURL) && !defined(BCVM_HAVE_WINHTTP)
   (void)vm; (void)argc; (void)args;
-  /* HTTP hostcalls require libcurl; build with -DBCVM_ENABLE_CURL=ON and ensure CURL is found. */
+  /* HTTP hostcalls need a transport backend: libcurl (BCVM_ENABLE_CURL)
+     or, on Windows, the native WinHTTP path (BCVM_ENABLE_WINHTTP). */
   return -1;
 #else
   BCVM_DBG("HTTP_REQUEST argc=%d", argc);
@@ -717,7 +718,15 @@ int host_http_request(struct VM *vm, int argc, struct Value *args) {
   unsigned char *resp = NULL;
   size_t resp_len = 0;
   int insecure_tls = (vm->policy && vm->policy->allow_insecure_tls) ? 1 : 0;
-  if (http_simple_request(method, url, body, body_len, extra, insecure_tls, &status, &resp, &resp_len) != 0) {
+  int hrc;
+#if defined(BCVM_HAVE_CURL)
+  hrc = http_simple_request(method, url, body, body_len, extra, insecure_tls,
+                            &status, &resp, &resp_len);
+#else /* BCVM_HAVE_WINHTTP */
+  hrc = http_simple_request_win(method, url, body, body_len, extra,
+                                insecure_tls, &status, &resp, &resp_len);
+#endif
+  if (hrc != 0) {
     if (resp) free(resp);
     return -1;
   }
