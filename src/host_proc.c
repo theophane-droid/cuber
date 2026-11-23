@@ -419,4 +419,16 @@ int host_proc_clear(struct VM *vm, int argc, struct Value *args) {
   return push_val(vm, _bc_make_int((int64_t)removed));
 }
 
+/* GBL_CLEAR(lo:int, hi:int) -> number of freed entries.
+ * Reset a range of VM globals to nil (isolating job modules from each other). */
+int host_gbl_clear(struct VM *vm, int argc, struct Value *args) {
+    if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+        return -1;
+    int lo = (int)args[0].as.i;
+    int hi = (int)args[1].as.i;
+    int cleared = bcvm_gbl_clear(vm, lo, hi);
+    return push_val(vm, _bc_make_int(cleared));
+}
+
+
 /* ERRSTR(err:int) -> human-readable error name (bcvm_errstr table). */

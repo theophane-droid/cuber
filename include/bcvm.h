@@ -136,6 +136,8 @@ int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_b
 /* Delete all registered procedures whose id is in [min_id, max_id].
    Returns the number of removed entries. Used to unload dynamic modules. */
 int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id);
+/* Reset a globals range to nil (job-module isolation in long-running hosts). */
+int bcvm_gbl_clear(struct VM* vm, int lo, int hi);
 
 
 int vm_execute(VM* vm, int max_steps);

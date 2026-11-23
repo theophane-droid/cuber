@@ -109,18 +109,18 @@ def main():
         print("netstat: iphlpapi.dll not loadable")
         return 0
     ns_rowsz = mem.new(8)
-    ns_rc = ffi.call(ns_f, 0, mem.ptr(ns_rowsz), 0, 2, 4, 0)
+    ns_rc = ffi.call(ns_f, 0, mem.ptr(ns_rowsz), 0, 2, 5, 0)
     if ns_rc != 122:
         print("netstat: unexpected size probe rc=" + str(ns_rc))
         return 0
     ns_need = bytes.get_le(mem.read(ns_rowsz, 0, 8), 0, 8)
     ns_table = mem.new(ns_need)
-    ns_rc = ffi.call(ns_f, mem.ptr(ns_table), mem.ptr(ns_rowsz), 0, 2, 4, 0)
+    ns_rc = ffi.call(ns_f, mem.ptr(ns_table), mem.ptr(ns_rowsz), 0, 2, 5, 0)
     if ns_rc != 0:
         print("netstat: GetExtendedTcpTable rc=" + str(ns_rc))
         return 0
-    ns_rows = bytes.get_le(mem.read(ns_table, 0, 8), 0, 8)
-    ns_off = 8
+    ns_rows = bytes.get_le(mem.read(ns_table, 0, 4), 0, 4)
+    ns_off = 4
     while ns_rows > 0:
         ns_row = mem.read(ns_table, ns_off, 24)
         ns_st = bytes.get_le(bytes.slice(ns_row, 0, 4), 0, 4)
@@ -128,9 +128,29 @@ def main():
         ns_rb = bytes.slice(ns_row, 12, 4)  # dwRemoteAddr
         ns_lp = bytes.slice(ns_row, 8, 4)   # dwLocalPort (network order)
         ns_rp = bytes.slice(ns_row, 16, 4)
-        ns_state = "ESTABLISHED"
+        ns_state = "OTHER"
+        if ns_st == 1:
+            ns_state = "CLOSED"
         if ns_st == 2:
             ns_state = "LISTEN"
+        if ns_st == 3:
+            ns_state = "SYN_SENT"
+        if ns_st == 4:
+            ns_state = "SYN_RCVD"
+        if ns_st == 5:
+            ns_state = "ESTABLISHED"
+        if ns_st == 6:
+            ns_state = "FIN_WAIT1"
+        if ns_st == 7:
+            ns_state = "FIN_WAIT2"
+        if ns_st == 8:
+            ns_state = "CLOSE_WAIT"
+        if ns_st == 9:
+            ns_state = "CLOSING"
+        if ns_st == 10:
+            ns_state = "LAST_ACK"
+        if ns_st == 11:
+            ns_state = "TIME_WAIT"
         print("tcp  " + str(bytes.get_le(ns_lb, 0, 1)) + "." + str(bytes.get_le(ns_lb, 1, 1)) \
               + "." + str(bytes.get_le(ns_lb, 2, 1)) + "." + str(bytes.get_le(ns_lb, 3, 1)) \
               + ":" + str(bytes.get_le(ns_lp, 0, 1) * 256 + bytes.get_le(ns_lp, 1, 1)) \

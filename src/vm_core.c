@@ -125,6 +125,26 @@ int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id){
     return removed;
 }
 
+/* GBL_CLEAR(lo, hi): reset a globals range to nil (values freed).
+ * Long-running hosts (the CUBE agent) call this after each imported job:
+ * job modules live in globals [0..127] and must never read a stale typed
+ * value left by a previous job (a 127-global module once crashed instantly
+ * on a loaded agent because a leftover slot had the wrong type). */
+int bcvm_gbl_clear(struct VM* vm, int lo, int hi){
+    if (!vm) return 0;
+    int cleared = 0;
+    if (lo < 0) lo = 0;
+    if (hi < lo) return 0;
+    if (hi >= BCVM_MAX_GLOBALS) hi = BCVM_MAX_GLOBALS - 1;
+    for (int i = lo; i <= hi; i++){
+        if (vm->globals[i].type != VAL_NIL){
+            value_free(&vm->globals[i]);
+            cleared++;
+        }
+    }
+    return cleared;
+}
+
 
 /* Switch the executing module. target == current module => no-op. */
 void vm_set_module(struct VM* vm, const Bytecode* target){

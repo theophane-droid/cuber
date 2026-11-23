@@ -126,6 +126,18 @@ def _ad_priv_name(pv_p):
     return "?"
 
 
+def _ad_default_server():
+    # Resolve the DC of the machine's primary domain; returns the
+    # "\\DC01.corp.lab" form for Net* server arguments, "" on failure.
+    dv_bp = mem.new(8)
+    dv_rc = DsGetDcNameA(0, 0, 0, 0, 0, mem.ptr(dv_bp))
+    if dv_rc != 0:
+        return ""
+    dv_p = mem.get_le(dv_bp, 0, 8)
+    dv_head = _ad_rmem(dv_p, 64)
+    return _ad_astr(bytes.get_le(dv_head, 0, 8))
+
+
 def main():
     config.set("POLY", "FFI", 1)
     AH_proc = GetCurrentProcess()
@@ -134,8 +146,16 @@ def main():
     if WHAT == "user":
         return _ad_userget()
     if WHAT == "users":
+        if WHO == "":
+            WHO = _ad_default_server()
+        if WHO == "local":
+            WHO = ""
         return _ad_enum(_ad_argptr(), "users", "NetUserEnum")
     if WHAT == "groups":
+        if WHO == "":
+            WHO = _ad_default_server()
+        if WHO == "local":
+            WHO = ""
         return _ad_enum(_ad_argptr(), "groups", "NetGroupEnum")
     if WHAT == "localgroups":
         return _ad_enum(_ad_argptr(), "localgroups", "NetLocalGroupEnum")

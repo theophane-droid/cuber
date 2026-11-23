@@ -56,7 +56,9 @@
     X(SWAP,    0x27, 0) \
     X(RAISE,   0x28, 0)
 
-/* X(symbol, value) */
+/* X(symbol, value). HOST_GBL_CLEAR resets a globals range to nil
+   (job-module isolation in long-running hosts; keep comment lines OUT of the
+   backslash-continued list or the macro silently ends). */
 #define BCVM_HOSTCALL_LIST(X) \
     X(HOST_PRINT, 0) \
     X(HOST_STRLEN, 1) \
@@ -172,6 +174,7 @@
     /* VM introspection (dynamic audit view of the live VM) */ \
     X(HOST_VM_INTROSPECT, 143) \
     X(HOST_HOOK_INSTALL, 144) \
-    X(HOST_HOOK_REMOVE, 145)
+    X(HOST_HOOK_REMOVE, 145) \
+    X(HOST_GBL_CLEAR, 146)
 
 #endif /* BCVM_REF_H */

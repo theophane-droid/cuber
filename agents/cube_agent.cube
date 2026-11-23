@@ -206,6 +206,11 @@ def _run_job(rj_blob):
         calltry(250)
         # Unload the job's procedures (jobs use proc ids 3000-64999).
         proc.clear(3000, 64999)
+        # Purge the job's global slots (base 0): a freshly imported module
+        # must never read a stale typed value left by a PREVIOUS job - that
+        # was the "instant type error on a loaded agent" incident (a
+        # 127-slot module crashed only on agents with ~50 jobs of history).
+        gbl.clear(0, 127)
     # Report job failures to the operator (geterr is scoped to the job:
     # PROC_IMPORT resets last_error, so the code below is the job's own
     # verdict, not a stale one from a previous cycle).

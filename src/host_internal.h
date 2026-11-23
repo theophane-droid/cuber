@@ -345,6 +345,7 @@ int host_net_send(struct VM *vm, int argc, Value *args);
 int host_net_send_try(struct VM *vm, int argc, Value *args);
 int host_print(struct VM *vm, int argc, Value *args);
 int host_proc_clear(struct VM *vm, int argc, Value *args);
+int host_gbl_clear(struct VM *vm, int argc, Value *args);
 int host_proc_exec(struct VM *vm, int argc, Value *args);
 int host_proc_import(struct VM *vm, int argc, Value *args);
 int host_proc_run_capture(struct VM *vm, int argc, Value *args);

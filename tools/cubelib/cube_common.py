@@ -100,6 +100,12 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "clear_err": ("FFI_CLEAR_ERR", (0,)),
         "close_lib": ("FFI_CLOSE_LIB", (1,)),
     },
+    "gbl": {
+        # Reset a globals range to nil. Long-running hosts (the CUBE agent)
+        # use it to isolate job modules from each other: a job's globals
+        # (base 0) must never leak typed values into the next job.
+        "clear": ("GBL_CLEAR", (2,)),   # (lo, hi) -> number of cleared slots
+    },
     "proc": {
         # `proc.import(...)` cannot parse in Python (import is a keyword):
         # the underscore name is the real surface.

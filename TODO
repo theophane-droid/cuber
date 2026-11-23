@@ -15,3 +15,5 @@
 - [x] Factoriser le plus possible le programme, toutes les parties qui peuvent être mutualisées doivent l'être en commençant par ce qui serait le plus intéressant à mutualiser vers le moins intéressant. Si c'est pour gagner moins de 100o laisse tomber c'est pas intéressant. On peut revoir complètement le design si ça vaut le coup. On essayer toujours de peser le pour et le contre en fonction de la rentabilité de l'opération.
 - [x] Implémenter dans le langage cube de vraies fonction pour remplacer les host call, par exemple implémenter une vraie fonction sleep(). Se rapprocher le plus possible de l'existant en python
 - [x] Laisser tomber les autres build que small et debug ce sont les seuls qui m'intéresent, nettoie le projet de ces relicats
+- [ ] Pouvoir compiler en dll ou en exe service
+- [ ] Pouvoir compiler en lib
