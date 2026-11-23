@@ -1,5 +1,28 @@
 # Building (CMake) & linking notes
 
+## The simple build surface: `build.sh` — 4 profiles
+
+The supported builds are exactly FOUR profiles, all linking DYNAMIC libraries
+only (smallest binaries; HTTP(S) via the system `libcurl` on Linux, via native
+`winhttp.dll` on Windows):
+
+    ./build.sh linux release            # build/linux-release/cuber   (~80 KB)
+    ./build.sh linux debug              # build/linux-debug/cuber     (debug API on)
+    ./build.sh win   release            # build/win-release/cuber.exe (~85 KB)
+    ./build.sh win   debug              # build/win-debug/cuber.exe
+
+Optionally ship a bytecode INSIDE the binary (runs with no arguments):
+
+    ./build.sh linux release embed=agents/cube_agent.bc
+    ./build.sh win   release embed=payload.bc
+
+Everything else (CMake options below) still works for experimentation, but
+these four are the tested, documented profiles. Note: libcurl is linked
+DYNAMICALLY everywhere now (the old "force static libcurl in Release" option
+is gone - a static 1.2 MB curl build bought nothing on the wire and was
+blocked by Defender ML heuristics on real Windows targets).
+
+
 BCVM builds on Windows and Linux. Some host features depend on optional system libraries.
 
 ## Dependencies

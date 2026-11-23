@@ -22,7 +22,6 @@ else()
   set(BCVM_ENABLE_WINHTTP_DEFAULT OFF)
 endif()
 option(BCVM_ENABLE_WINHTTP "Enable WinHTTP-based HTTP host functions (Windows)" ${BCVM_ENABLE_WINHTTP_DEFAULT})
-option(BCVM_ENFORCE_STATIC_CURL_RELEASE "Force static libcurl link in Release" ON)
 option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the cuber runner" OFF)
 # Aggressive size optimization in Release builds (LTO + identical code folding
 # with clang/lld on ELF, tighter PE file alignment with MinGW). Turn off with
@@ -185,71 +184,14 @@ else()
   target_sources(cuber PRIVATE src/embed_payload_bc_stub.c)
 endif()
 
-# ---- libcurl (optional) ----
-# In Release, the user wants libcurl linked statically into the cuber binary when enabled.
+# ---- libcurl (optional, DYNAMIC system library) ----
+# The cuber runner links the system's shared libcurl (libcurl.so / libcurl.dll)
+# when enabled - the runner stays small and HTTP/TLS fixes come with the OS.
+# Windows builds prefer the native WinHTTP backend (no third-party import).
 if(BCVM_ENABLE_CURL)
-  if(BCVM_ENFORCE_STATIC_CURL_RELEASE AND CMAKE_BUILD_TYPE STREQUAL "Release")
-    if(WIN32)
-      set(CURL_USE_STATIC_LIBS ON)
-      find_package(CURL REQUIRED)
-      if(NOT CURL_FOUND)
-        message(FATAL_ERROR "libcurl not found (static link required in Release)")
-      endif()
-      # Best-effort: ensure we are not linking to the dynamic import library.
-      # With vcpkg static triplets, this is typically libcurl_a.lib.
-      if(DEFINED CURL_LIBRARIES)
-        string(TOLOWER "${CURL_LIBRARIES}" _curl_libs_lc)
-        if(NOT _curl_libs_lc MATCHES "curl_a" AND NOT _curl_libs_lc MATCHES "\\.a")
-          message(FATAL_ERROR "Release requires static libcurl (expected libcurl_a.lib / .a). Configure a static curl SDK (e.g., vcpkg x64-windows-static).")
-        endif()
-      endif()
-      target_link_libraries(bcvm_deps INTERFACE CURL::libcurl)
-      target_compile_definitions(bcvm_deps INTERFACE BCVM_HAVE_CURL=1)
-    else()
-      find_package(PkgConfig REQUIRED)
-      pkg_check_modules(PC_CURL REQUIRED libcurl)
-      execute_process(
-        COMMAND ${PKG_CONFIG_EXECUTABLE} --variable=libdir libcurl
-        OUTPUT_VARIABLE CURL_LIBDIR
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-      )
-      set(CURL_A "${CURL_LIBDIR}/libcurl.a")
-      if(NOT EXISTS "${CURL_A}")
-        message(FATAL_ERROR "Release requires static libcurl, but ${CURL_A} does not exist. Install libcurl static dev package.")
-      endif()
-
-      execute_process(
-        COMMAND ${PKG_CONFIG_EXECUTABLE} --static --libs libcurl
-        OUTPUT_VARIABLE CURL_STATIC_LIBS_STR
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-      )
-      separate_arguments(CURL_STATIC_LIBS NATIVE_COMMAND "${CURL_STATIC_LIBS_STR}")
-
-      # Filter out -lcurl; we will link the archive explicitly to guarantee static.
-      set(CURL_DEPS)
-      foreach(tok IN LISTS CURL_STATIC_LIBS)
-        if(tok STREQUAL "-lcurl")
-          continue()
-        endif()
-        list(APPEND CURL_DEPS "${tok}")
-      endforeach()
-
-      add_library(bcvm_curl STATIC IMPORTED GLOBAL)
-      set_target_properties(bcvm_curl PROPERTIES IMPORTED_LOCATION "${CURL_A}")
-
-      target_include_directories(bcvm_deps INTERFACE ${PC_CURL_INCLUDE_DIRS})
-      target_link_libraries(bcvm_deps INTERFACE bcvm_curl ${CURL_DEPS})
-      target_compile_definitions(bcvm_deps INTERFACE BCVM_HAVE_CURL=1)
-    endif()
-  else()
-    find_package(CURL)
-    if(CURL_FOUND)
-      target_link_libraries(bcvm_deps INTERFACE CURL::libcurl)
-      target_compile_definitions(bcvm_deps INTERFACE BCVM_HAVE_CURL=1)
-    else()
-      message(WARNING "libcurl not found: HTTP hostcalls will be disabled (configure with -DBCVM_ENABLE_CURL=OFF to silence).")
-    endif()
-  endif()
+  find_package(CURL REQUIRED)
+  target_link_libraries(bcvm_deps INTERFACE CURL::libcurl)
+  target_compile_definitions(bcvm_deps INTERFACE BCVM_HAVE_CURL=1)
 endif()
 
 # ---- Debug API + shared library (Debug-only by default) ----
