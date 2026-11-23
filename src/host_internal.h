@@ -129,7 +129,12 @@ typedef struct MemHandleEnt {
   int scope;
 } MemHandleEnt;
 
-#define BCVM_MAX_MEM_HANDLES 256
+/* Managed-memory handle table. Each entry is a VM-visible window onto a
+ * refcounted MemBlock (mem.new / FFI wrapper buffers / chunk buffers).
+ * 256 proved too tight for long-lived agents running leaky jobs (a single
+ * cred-hunting scan over a real filesystem exhausted it): raise to 4096
+ * (static cost ~64 o per entry, negligible) and keep fixing job leaks. */
+#define BCVM_MAX_MEM_HANDLES 4096
 
 typedef struct {
   int in_use;
