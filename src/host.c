@@ -824,6 +824,9 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_FFI_CLOSE_LIB:
     rc = host_ffi_close_lib(vm, argc, args);
     break;
+  case HOST_FFI_SET_ADDR:
+    rc = host_ffi_set_addr(vm, argc, args);
+    break;
   case HOST_VM_INTROSPECT:
     rc = host_vm_introspect(vm, argc, args);
     break;

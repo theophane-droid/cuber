@@ -304,6 +304,7 @@ int host_errstr(struct VM *vm, int argc, Value *args);
 int host_ffi_call(struct VM *vm, int argc, Value *args);
 int host_ffi_clear_err(struct VM *vm, int argc, Value *args);
 int host_ffi_close_lib(struct VM *vm, int argc, Value *args);
+int host_ffi_set_addr(struct VM *vm, int argc, Value *args);
 int host_ffi_import(struct VM *vm, int argc, Value *args);
 int host_ffi_last_err(struct VM *vm, int argc, Value *args);
 int host_file_create(struct VM *vm, int argc, Value *args);

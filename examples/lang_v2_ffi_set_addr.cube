@@ -1,0 +1,48 @@
+# lang_v2_ffi_set_addr.cube - regression: the ffi.set_addr primitive.
+#
+# ffi.set_addr(handle, raw_addr) retargets an imported FFI symbol to call an
+# arbitrary address: the single primitive that unblocks indirect calls
+# (COM vtables, function-pointer tables) from bytecode.
+#
+# Sanity on Linux: dlsym(getpid) -> retarget a dummy handle to getpid and
+# call it. dlsym itself is imported normally (RTLD_DEFAULT = 0).
+
+lib("libc.so.6")
+extern("int dlsym(void* handle, const char* name)")
+
+
+def main():
+    config.set("POLY", "FFI", 1)
+    # a dummy imported handle (will be retargeted)
+    h_dummy = ffi.import_("libc.so.6", "getpid")
+    print("handle pid =", h_dummy)
+    h_dlsym = ffi.import_("libc.so.6", "dlsym")
+    print("handle dlsym =", h_dlsym)
+
+    name_b = enc.cstrz("getpid")
+    nm = mem.new(bytes.len(name_b))
+    mem.write(nm, 0, name_b)
+
+    addr = ffi.call(h_dlsym, 0, mem.ptr(nm))
+    if addr == 0:
+        print("dlsym failed, ffi_last_err=", ffi.last_err())
+        return 1
+    print("getpid address =", addr)
+
+    r = ffi.set_addr(h_dummy, addr)
+    print("set_addr ->", r)
+
+    pid = ffi.call(h_dummy)
+    print("indirect getpid() ->", pid)
+
+    # retarget the same handle a second time (the table entry persists)
+    ok = ffi.set_addr(h_dummy, addr)
+    print("retarget again ->", ok, " pid again =", ffi.call(h_dummy))
+
+    if pid != 0:
+        print("___SETADDR_OK___", pid)
+        return 0
+    return 1
+
+
+main()

@@ -280,6 +280,28 @@ int host_ffi_call(struct VM* vm, int argc, Value* args){
   return push_val(vm, _bc_make_int((int64_t)r));
 }
 
+int host_ffi_set_addr(struct VM* vm, int argc, Value* args){
+  /* FFI_SET_ADDR(handle, addr): retarget an imported symbol to call
+     ADDR instead of its resolved address. This is the single primitive that
+     unblocks indirect calls (COM vtables, function-pointer tables) from
+     bytecode: import any symbol (gets you a usable handle), then point it
+     at the raw function address you read out of a vtable.
+
+     Guards: same policy as ffi.call, handle must be live, addr nonzero.
+     The retarget survives until the symbol table entry is reused. */
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+  if(argc != 2) return -1;
+  int64_t hnd=0, addr=0;
+  if(expect_int(&args[0],&hnd)!=0) return -1;
+  if(expect_int(&args[1],&addr)!=0) return -1;
+  int sidx = (int)hnd - 1;
+  Host* h = vm->host;
+  if(!h || sidx < 0 || sidx >= 256 || !h->ffi_syms[sidx].in_use) return -1;
+  if ((uint64_t)addr == 0){ h->ffi_last_err = 6; return push_val(vm, _bc_make_int(0)); }
+  h->ffi_syms[sidx].addr = (void*)(uintptr_t)addr;
+  return push_val(vm, _bc_make_int(1));
+}
+
 int host_ffi_last_err(struct VM* vm, int argc, Value* args){
   (void)args;
   if(argc!=0) return -1;

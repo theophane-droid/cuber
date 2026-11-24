@@ -99,6 +99,7 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "last_err": ("FFI_LAST_ERR", (0,)),
         "clear_err": ("FFI_CLEAR_ERR", (0,)),
         "close_lib": ("FFI_CLOSE_LIB", (1,)),
+        "set_addr": ("FFI_SET_ADDR", (2,)),   # (handle, raw addr) -> 1 on retarget, 0 on null addr
     },
     "gbl": {
         # Reset a globals range to nil. Long-running hosts (the CUBE agent)
