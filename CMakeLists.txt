@@ -29,10 +29,18 @@ option(BCVM_EMBED_PAYLOAD "Embed a payload .bc module into the cuber runner" OFF
 option(BCVM_SIZEOPT "Minimize Release binaries (LTO/ICF, tighter PE alignment)" ON)
 
 # Debugger API + shared library for the Python runtime debugger.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug")
-  option(BCVM_ENABLE_DEBUG_API "Build debug API + shared lib for Python debugger" ON)
+# The shared library (libcuber.so / cuber.dll) exposes the full embedded
+# API (bcvm.h + bcvm_debug.h): it doubles as the Python-debugger transport
+# (tools/bcdbg_rt.py, same symbols) and as the "compile as a library"
+# artifact, so it is built in EVERY profile.
+option(BCVM_ENABLE_DEBUG_API "Build the embedded/debug shared library" ON)
+# Windows service-host flavor: the exe registers with the SCM when launched
+# by the Service Control Manager (StartServiceCtrlDispatcher), and falls
+# back to the normal console behavior otherwise. Needs an embedded payload.
+if(WIN32)
+  option(BCVM_ENABLE_SERVICE "Windows service host (SCM dispatcher + console fallback)" ON)
 else()
-  option(BCVM_ENABLE_DEBUG_API "Build debug API + shared lib for Python debugger" OFF)
+  set(BCVM_ENABLE_SERVICE OFF)
 endif()
 
 set(BCVM_EMBED_PAYLOAD_PATH "" CACHE STRING "Path to a .bc file to embed as payload (module-style, must RET)")
@@ -147,6 +155,13 @@ endif()
 
 # ---- Runner ----
 add_executable(cuber src/main.c)
+if(WIN32 AND BCVM_ENABLE_SERVICE)
+  # service host + console fallback in one exe: the SCM dispatcher only
+  # engages when launched by the Service Control Manager WITH an embedded
+  # payload; everything else (console, module runs) goes straight to cuber_main.
+  target_sources(cuber PRIVATE src/service_win.c)
+  target_link_libraries(cuber advapi32)
+endif()
 target_link_libraries(cuber bcvm_lib)
 
 if(BCVM_DEBUG)
@@ -199,6 +214,12 @@ if(BCVM_ENABLE_DEBUG_API)
   add_library(bcvm_shared SHARED ${BCVM_SOURCES} src/debug_api.c)
   target_link_libraries(bcvm_shared PRIVATE bcvm_deps)
   target_compile_definitions(bcvm_shared PRIVATE BCVM_SHARED_BUILD=1)
+  set_target_properties(bcvm_shared PROPERTIES OUTPUT_NAME "cuber")
+  if(WIN32)
+    # MinGW prefixes shared targets with "lib" by default: drop it so the
+    # artifact is cuber.dll + cuber.dll.a (lib already ends in .so on Linux)
+    set_target_properties(bcvm_shared PROPERTIES PREFIX "")
+  endif()
   # Ensure symbols are visible for ctypes on non-Windows.
   if(NOT WIN32)
     target_compile_options(bcvm_shared PRIVATE -fvisibility=hidden)

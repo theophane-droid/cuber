@@ -134,41 +134,74 @@ Remaining size is dominated by `vm_step_once` (the interpreter dispatch loop),
 features themselves. Linking libcurl in (`BCVM_ENABLE_CURL=ON`) adds several
 hundred KiB because of its dependency tree.
 
-## Build profiles (only two are maintained)
+## Build profiles: the FOUR `build.sh` profiles
 
-- `build/` — Debug: dev/debugger API, all hostcalls, example suite. Build with
-  `-DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON`.
-- `build_small/` — the delivery profile, the one the operator exigence of
-  < 100 KB is enforced on:
+The simple, tested surface is `./build.sh <linux|win> <debug|release>` (see
+the top of this document). Under the hood each profile maps to one CMake
+configuration under `build/<plat>-<type>/`:
 
-```sh
-CC=clang cmake -S . -B build_small -DCMAKE_BUILD_TYPE=Release \
-    -DBCVM_SIZEOPT=ON -DBCVM_ENABLE_CURL=OFF -DBCVM_ENABLE_PROCESS=OFF \
-    -DBCVM_ENABLE_DEBUG_API=OFF
-cmake --build build_small -j
+- **debug** = `-DCMAKE_BUILD_TYPE=Debug -DBCVM_ENABLE_DEBUG_API=ON` — also
+  builds the shared library consumed by the Python debugger
+  (`tools/bcdbg_rt.py`).
+- **release** = `-DCMAKE_BUILD_TYPE=Release` + `BCVM_SIZEOPT` — the shipped
+  profile (size-optimized).
+
+The legacy directories hard-coded in `tools/test_nonregression.sh`
+(`build/`, `build_small/`, `build_win/`, `build_win_small/`) still work for
+that regression suite only; do not use them for deliveries.
+
+## Shared library build (compile the VM as a lib)
+
+Every target now produces a shared library next to the runner — this is the
+"compile as a lib" artifact, consumed by the Python debugger and by any C
+host that wants to embed the VM:
+
+- Linux: `build/<profile>/libcuber.so` (28 exported symbols via `BCVM_API`)
+- Windows: `build/<profile>/cuber.dll` (+ import lib `cuber.dll.a`)
+
+The public API is the annotated set in `include/bcvm.h` (`vm_create`,
+`bc_load_file`, `host_create`, `policy_*`, `value_*`, `bcvm_gbl_clear`, ...).
+Link against it from any C host:
+
+```c
+#include "bcvm.h"   // BCVM_API-marked prototypes
+BcvmVM     *vm = vm_create();
+BcvmBc      *bc = bc_load_file("module.bc");
+BcvmHostCtx *hc = host_create("myhost");
+// ... bcvm_run / value access
 ```
 
-Other flavors (plain Release, fully static, musl-in-container) are no longer
-produced; the regression suite builds and runs `build/cuber` (Debug) and
-`build_small/cuber` (delivery).
-
-## Windows cross-build
-
-The same two profiles are cross-compiled for Windows from a Linux host with
-MinGW-w64, using `tools/build_win.sh`:
-
 ```sh
-bash tools/build_win.sh x86_64 --smoke   # build_win/ (Debug) + build_win_small/ (< 100 KB), wine smoke
-bash tools/build_win.sh i686              # 32-bit flavor
+gcc app.c -Iinclude -Lbuild/linux-release -lcuber -o app
 ```
 
-The battery cross-compiles both profiles whenever `x86_64-w64-mingw32-gcc` is
-installed, enforces the < 100 KB exigence on `build_win_small/cuber.exe` and
-smoke-tests it under Wine. Windows builds are already portable by
-construction: the MinGW cross-build links only system DLLs (KERNEL32, WS2_32,
-...), which every Windows box has.
+## Windows service exe (compile as an exe service)
 
-Windows networking often requires linking `ws2_32` (handled in the CMake configuration).
+Windows builds build `cuber.exe` as a **native SCM service** when
+`BCVM_ENABLE_SERVICE=ON` (default ON on WIN32 — the old 30s kill-1053
+non-service trick is no longer needed for LocalSystem persistence):
+
+- Run with arguments → normal console runner (module `.bc` path, etc.).
+- Run with **no arguments** → binary with an embedded payload
+  (`BCVM_EMBED_PAYLOAD=ON`) tries `StartServiceCtrlDispatcherA` first and
+  runs the embedded payload **inside the service** (START_PENDING → RUNNING,
+  → STOPPED when the bytecode finishes). If the dispatcher is not
+  available (console run), it falls back to the plain embedded-payload run.
+- The dispatched service name defaults to `cuber`; override per-binary with
+  `-DBCVM_SVC_NAME="mysvc"` (the `sc create <name>` must match it).
+
+```sh
+./build.sh win release embed=agent.bc                    # -DBCVM_SVC_NAME=cuber
+sc.exe create cuber binpath= "C:\path\cuber.exe" start= demand obj= LocalSystem
+sc.exe start cuber     # embedded bytecode runs as LocalSystem agent
+sc.exe query cuber     # STOPPED (exit 0) when the bytecode exits cleanly
+```
+
+Service note: the stop handler reports STOP_PENDING then exits the process —
+there is no preemptive VM interrupt; long-running embedded agent payloads
+just keep the service in the RUNNING state until the bytecode itself exits.
+To change a service's bytecode, redeploy the binary (or have the embedded
+bytecode `bg`-loop and reload hot-config).
 
 Manually, without the script:
 
@@ -198,6 +231,16 @@ See `security_policy.md` for `allow_*`, `fs_root`, `max_steps`, and other runtim
 
 - `-DBCVM_EMBED_PAYLOAD_PATH=/path/to/payload.bc`
   Path to the payload `.bc` to embed (required when `BCVM_EMBED_PAYLOAD=ON`).
+
+- `-DBCVM_ENABLE_SERVICE=ON|OFF` (default: ON on Windows, OFF elsewhere)
+  Builds the Windows exe as a native SCM service (StartServiceCtrlDispatcherA
+  when run with no arguments; console fallback otherwise). See the
+  "Windows service exe" section above. `-DBCVM_SVC_NAME=<name>` sets the
+  dispatched service name (default `cuber`).
+
+- `BCVM_ENABLE_DEBUG_API` is ON in **all four profiles** (the shared library
+  `libcuber.so` / `cuber.dll` is built everywhere and is the "compile as a
+  lib" artifact; the debug API symbols are part of it).
 
 See `embedded_payload.md` for details.
 

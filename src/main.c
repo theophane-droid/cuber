@@ -63,7 +63,10 @@ static int read_file(const char* path, unsigned char** out_buf, size_t* out_len)
     return 1;
 }
 
-int main(int argc, char** argv){
+/* cuber_main: the console entry point. On Windows builds with the service
+ * host (BCVM_ENABLE_SERVICE), service_win.c provides main() and calls this
+ * for BOTH modes (service payload run after SCM handshake, or console run). */
+int cuber_main(int argc, char** argv){
     const char* path = NULL;
     const char* program_path = NULL;
     ReplaceSpec replaces[16];
@@ -207,3 +210,7 @@ int main(int argc, char** argv){
     run_cleanup(&st);
     return rc == 0 ? 0 : 1;
 }
+
+#ifndef _WIN32
+int main(int argc, char** argv){ return cuber_main(argc, argv); }
+#endif

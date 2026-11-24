@@ -123,41 +123,54 @@ typedef enum BcErr {
     BCERR_CFG_OVERFLOW  = 51
 } BcErr;
 
+/*
+ * BCVM_API: export control for the shared-library artifact (libcuber.so).
+ * The shared target compiles with -fvisibility=hidden, so public core API
+ * prototypes need explicit default visibility; everything else (internal
+ * helpers) stays hidden. MinGW PE builds export all symbols by default,
+ * and the static/exe build is unaffected (macro empty).
+ */
+#if defined(__GNUC__) && defined(BCVM_SHARED_BUILD)
+  #define BCVM_API __attribute__((visibility("default")))
+#else
+  #define BCVM_API
+#endif
+
 /* Human-readable name of a BcErr code (static string, never NULL). */
-const char* bcvm_errstr(int err);
+BCVM_API const char* bcvm_errstr(int err);
 
  typedef struct VM VM;
 typedef struct Host Host;
 typedef struct Policy Policy;
 
-VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
-void vm_destroy(VM* vm);
-int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);
+BCVM_API VM* vm_create(const Bytecode* bc, Host* host, Policy* policy);
+BCVM_API void vm_destroy(VM* vm);
+BCVM_API int vm_proc_import(struct VM* vm, uint16_t id, uint8_t argc, const uint8_t* bc_blob, size_t bc_len);
 /* Delete all registered procedures whose id is in [min_id, max_id].
    Returns the number of removed entries. Used to unload dynamic modules. */
-int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id);
+BCVM_API int bcvm_proc_clear(struct VM* vm, uint16_t min_id, uint16_t max_id);
 /* Reset a globals range to nil (job-module isolation in long-running hosts). */
-int bcvm_gbl_clear(struct VM* vm, int lo, int hi);
+BCVM_API int bcvm_gbl_clear(struct VM* vm, int lo, int hi);
 
 
-int vm_execute(VM* vm, int max_steps);
+BCVM_API int vm_execute(VM* vm, int max_steps);
 
-bool bc_load_file(const char* path, Bytecode* out);
-bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out);
-void bc_free(Bytecode* bc);
+BCVM_API bool bc_load_file(const char* path, Bytecode* out);
+BCVM_API bool bc_load_mem(const uint8_t* buf, size_t sz, Bytecode* out);
+BCVM_API void bc_free(Bytecode* bc);
 
-Host* host_create(void);
-void host_destroy(Host* h);
+BCVM_API Host* host_create(void);
+BCVM_API void host_destroy(Host* h);
 
-Policy* policy_default(void);
-Policy* policy_from_env(void);
-void policy_destroy(Policy* p);
+BCVM_API Policy* policy_default(void);
+BCVM_API Policy* policy_from_env(void);
+BCVM_API void policy_destroy(Policy* p);
 
 /* Utility */
-void value_print(const Value* v);
-bool value_to_bool(const Value* v, bool* out);
-bool value_copy(Value* dst, const Value* src);
-void value_free(Value* v);
-int bcvm_get_last_error(VM* vm);
+BCVM_API void value_print(const Value* v);
+BCVM_API bool value_to_bool(const Value* v, bool* out);
+BCVM_API bool value_copy(Value* dst, const Value* src);
+BCVM_API void value_free(Value* v);
+BCVM_API int bcvm_get_last_error(VM* vm);
 
 #endif /* BCVM_H */

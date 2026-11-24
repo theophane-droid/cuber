@@ -56,8 +56,9 @@ env -u LD_LIBRARY_PATH cmake --build "$B" -j8 > /dev/null
 BIN="$B/cuber"; [ "$PLAT" = win ] && BIN="$B/cuber.exe"
 # release = smallest binary: strip explicitly (toolchain flag coverage varies)
 if [ "$TYPE" = release ]; then
-  if [ "$PLAT" = linux ]; then strip -s "$BIN";
-  else x86_64-w64-mingw32-strip -s "$BIN" 2>/dev/null || true; fi
+  if [ "$PLAT" = linux ]; then strip -s "$BIN"; strip -s "$B/libcuber.so" 2>/dev/null || true;
+  else x86_64-w64-mingw32-strip -s "$BIN" 2>/dev/null || true;
+       x86_64-w64-mingw32-strip -s "$B/cuber.dll" 2>/dev/null || true; fi
 fi
 echo "== $PLAT-$TYPE${EMBED:+ (embedded: ${EMBED#embed=})} =="
 ls -la "$BIN"
