@@ -80,6 +80,8 @@ def compile_file(
 
     c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base)
     asm_text, n_globals = c.compile_module(mod)
+    for w in c.warnings:
+        print(f"warn: {w}", file=sys.stderr)
     if globals_override is not None:
         n_globals = globals_override
 

@@ -29,20 +29,67 @@ Run:
 
 `-S` also writes a `.bcasm` next to the output for debugging.
 
-## Language model (V1)
+## Language model (V1 + V2 scoping)
 
-### Globals only (no locals)
+### Variable scope (V2)
 
-In V1, **all variables are globals**. Function parameters are accessible via `ARG`,
-but any assignment creates/updates a global slot.
+Every variable is compiled to a numbered slot in the VM global table, but the
+compiler now gives it **V2 scoping**. The resolution rules, in priority order:
 
-Implications:
+1. **Function parameter**: read via `ARG` (assignment to a parameter name is
+   still forbidden).
+2. **Top-level assignment = global declaration.** A name assigned at top
+   level (even `x = 0`) is a global: shared by every function and alive for
+   the whole job. Hoist an assignment to the top level when a function must
+   communicate state to another one.
+3. **Implicit shared slot (legacy, warned).** A name referenced by several
+   functions but never assigned at top level keeps the V1 shared-slot
+   behavior so existing modules compile unchanged - the compiler emits a
+   warning suggesting an explicit top-level declaration. Names starting with
+   `__` (internal preprocessor temps) are exempt.
+4. **Function local.** A name referenced by a single function becomes a
+   local of that function: it gets its own slot (no collision with the same
+   name in another function) and it is **released to nil on every return**
+   (explicit `return` or end of body). The VM frees the stored value at that
+   point (prompt memory reclamation) and the next call always starts from a
+   clean state - the classic "stale state between jobs/calls" bug class is
+   gone.
+5. **Unknown variable = compile error.** Reading a name that is never
+   assigned anywhere (typo) is rejected at compile time.
 
-- A variable assigned inside a function is visible globally.
-- You cannot assign to a parameter name.
-- Recursion works, but using globals for temporary values can cause interference.
+Memory notes:
 
-V2 will add locals (`LOADL/STOREL`).
+- The VM frees a slot's old value on every `STORE` (`value_free`), so a local
+  overwritten in a loop does not accumulate copies; the release-on-return
+  additionally frees the last value as soon as the function exits, instead of
+  at the end of the job. There is no tracing GC: memory is reclaimed by
+  slot-overwrite + release-on-return + `gbl.clear` between jobs - the
+  minimum machinery for a small binary.
+- On the `raise` (error) path the VM unwinds the frame without running the
+  release sequence: the locals of the failing call are reclaimed on the next
+  overwrite or at job end.
+- Reading a local inside its own function before it was assigned in the
+  current call yields `nil` (use `istype(x, 0)`/truthiness to probe, not
+  `==` which is a type error against most operands).
+- `pushnil` pushes a nil value onto the stack (new opcode, also usable in
+  hand-written bcasm); see `docs/bytecode.md`.
+
+Behavioral example (also the regression test, `examples/lang_v2_scope.cube`):
+
+```python
+total_g = 0              # top-level assignment -> global
+
+def fill_a():
+    buf = "AAAA..."      # local of fill_a (released on return)
+
+def fill_b():
+    buf = "BBBB!!"       # 'buf' again: shared legacy slot (warned), or give
+                         # each function its own name for true locals
+```
+
+V1 compat: modules that assigned every shared name at top level (the
+recommended style) behave identically; only multi-function implicit sharing
+now warns at compile time.
 
 ### Functions
 

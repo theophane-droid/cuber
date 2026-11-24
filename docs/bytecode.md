@@ -81,6 +81,7 @@ after the opcode.
 | ARG | 0x26 | 1 | push `u8`-th argument of current frame |
 | SWAP | 0x27 | 0 | swap top two |
 | RAISE | 0x28 | 0 | raise top as error code |
+| PUSHNIL | 0x29 | 0 | push nil (V2 scope: release locals on return) |
 
 ### Value type tags (`TYPE`/`ISTYPE`)
 

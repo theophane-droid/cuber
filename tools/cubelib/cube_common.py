@@ -385,6 +385,10 @@ class FuncSig:
     proc_id: int
     argc: int
     params: List[str]
+    # V2 scoping: display name and function-local variable slots
+    # (name -> global slot id, released to nil on every return).
+    name: str = ""
+    locals: Optional[dict] = None
 
 
 class AsmBuilder:
