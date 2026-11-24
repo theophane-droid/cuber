@@ -134,6 +134,7 @@ _MOD_HOSTCALLS: Dict[str, Dict[str, Tuple[str, Tuple[int, ...]]]] = {
         "connect": ("NET_CONNECT_TRY", (2,)), # (host, port) -> sock handle or -1
         "send": ("NET_SEND_TRY", (2,)),       # (sock, data) -> sent or -1
         "recv": ("NET_RECV_TRY", (2,)),        # (sock, maxlen) -> data or ""
+        "recv_bytes": ("NET_RECV_BYTES", (2,)),  # (sock, maxlen) -> BYTES (raw, binary protocols)
         "close": ("NET_CLOSE", (1,)),          # (sock)
         "poll": ("NET_POLL", (2,)),            # (sock, timeout_ms) -> 1/0
         "accept": ("NET_ACCEPT", (1,)),        # (listener) -> sock or -1

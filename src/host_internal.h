@@ -343,6 +343,7 @@ int host_net_listen(struct VM *vm, int argc, Value *args);
 int host_net_poll(struct VM *vm, int argc, Value *args);
 int host_net_recv(struct VM *vm, int argc, Value *args);
 int host_net_recv_try(struct VM *vm, int argc, Value *args);
+int host_net_recv_bytes(struct VM *vm, int argc, Value *args);
 int host_net_send(struct VM *vm, int argc, Value *args);
 int host_net_send_try(struct VM *vm, int argc, Value *args);
 int host_print(struct VM *vm, int argc, Value *args);

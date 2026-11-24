@@ -584,6 +584,9 @@ int host_call(Host *h, struct VM *vm, uint16_t id, uint8_t argc) {
   case HOST_PROC_CLEAR:
     rc = host_proc_clear(vm, argc, args);
     break;
+  case HOST_NET_RECV_BYTES:
+    rc = host_net_recv_bytes(vm, argc, args);
+    break;
   case HOST_GBL_CLEAR:
     rc = host_gbl_clear(vm, argc, args);
     break;

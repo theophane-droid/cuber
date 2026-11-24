@@ -508,15 +508,24 @@ int host_net_connect_try(struct VM *vm, int argc, struct Value *args) {
 int host_net_send(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_network(vm) != 0)
     return -1;
-  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING)
+  if (argc != 2 || args[0].type != VAL_INT ||
+      (args[1].type != VAL_STRING && args[1].type != VAL_BYTES))
     return -1;
   int idx = (int)args[0].as.i;
   sock_t s;
   if (sock_get(vm->host, idx, &s) != 0)
     return -1;
+  const uint8_t *payload;
+  size_t payload_len;
+  if (args[1].type == VAL_BYTES){
+    if (!args[1].as.by) payload = (const uint8_t*)"", payload_len = 0;
+    else { payload = _bc_bytes_data(args[1].as.by); payload_len = _bc_bytes_len(args[1].as.by); }
+  } else {
+    payload = (const uint8_t*)_bc_str_cstr(args[1].as.s);
+    payload_len = _bc_str_len(args[1].as.s);
+  }
   int sent = 0;
-  int rc =
-      net_send(s, _bc_str_cstr(args[1].as.s), _bc_str_len(args[1].as.s), &sent);
+  int rc = net_send(s, (const char*)payload, payload_len, &sent);
   if (rc != 0)
     return -1;
   return push_val(vm, _bc_make_int(sent));
@@ -526,14 +535,24 @@ int host_net_send(struct VM *vm, int argc, struct Value *args) {
 int host_net_send_try(struct VM *vm, int argc, struct Value *args) {
   if (check_policy_network(vm) != 0)
     return push_val(vm, _bc_make_int(-1));
-  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_STRING)
+  if (argc != 2 || args[0].type != VAL_INT ||
+      (args[1].type != VAL_STRING && args[1].type != VAL_BYTES))
     return push_val(vm, _bc_make_int(-1));
   int idx = (int)args[0].as.i;
   sock_t s;
   if (sock_get(vm->host, idx, &s) != 0)
     return push_val(vm, _bc_make_int(-1));
+  const uint8_t *payload;
+  size_t payload_len;
+  if (args[1].type == VAL_BYTES){
+    if (!args[1].as.by) payload = (const uint8_t*)"", payload_len = 0;
+    else { payload = _bc_bytes_data(args[1].as.by); payload_len = _bc_bytes_len(args[1].as.by); }
+  } else {
+    payload = (const uint8_t*)_bc_str_cstr(args[1].as.s);
+    payload_len = _bc_str_len(args[1].as.s);
+  }
   int sent = 0;
-  int rc = net_send(s, _bc_str_cstr(args[1].as.s), _bc_str_len(args[1].as.s), &sent);
+  int rc = net_send(s, (const char*)payload, payload_len, &sent);
   if (rc != 0)
     return push_val(vm, _bc_make_int(-1));
   return push_val(vm, _bc_make_int(sent));
@@ -742,3 +761,33 @@ int host_http_request(struct VM *vm, int argc, struct Value *args) {
 
 
 /* --- Process: capture and streaming --- */
+
+
+// NET_RECV_BYTES_TRY(sock:int, maxlen:int) -> BYTES data (empty on failure)
+// Binary counterpart of net.recv: raw network bytes without any string
+// re-encoding, for wire protocols (SMB2/DCERPC) driven from bytecode.
+int host_net_recv_bytes(struct VM *vm, int argc, struct Value *args) {
+  if (check_policy_network(vm) != 0)
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  if (argc != 2 || args[0].type != VAL_INT || args[1].type != VAL_INT)
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  int idx = (int)args[0].as.i;
+  int maxlen = (int)args[1].as.i;
+  if (maxlen <= 0 || maxlen > (1 << 20))
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  sock_t s;
+  if (sock_get(vm->host, idx, &s) != 0)
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  uint8_t *buf = (uint8_t *)calloc((size_t)maxlen, 1);
+  if (!buf)
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  int recvd = 0;
+  int rc = net_recv(s, (char *)buf, (size_t)maxlen, &recvd);
+  if (rc != 0) {
+    free(buf);
+    return push_val(vm, _bc_make_bytes(NULL, 0));
+  }
+  Value v = _bc_make_bytes(buf, (size_t)recvd);
+  free(buf);
+  return push_val(vm, v);
+}
