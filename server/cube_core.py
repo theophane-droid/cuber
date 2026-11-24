@@ -144,10 +144,13 @@ def compile_cube_source(cube_path: Path, out_bc: Path,
     """
     cube = _cube_compiler()
     try:
+        # CUBE_V1_SCOPE=1: emit strict V1 semantics for agents built
+        # before the PUSHNIL opcode (release-on-return emits PUSHNIL).
+        v2 = os.environ.get("CUBE_V1_SCOPE", "") != "1"
         cube.compile_file(
             str(cube_path.resolve()), str(out_bc),
             proc_id_base=proc_id_base, helper_base=helper_base,
-            globals_base=globals_base,
+            globals_base=globals_base, v2_scope=v2,
         )
     except cube.CubeError as e:
         raise RuntimeError(f"cube compilation failed: {e}") from None
@@ -597,3 +600,125 @@ def _push_dir() -> Path:
     if _PUSH_DIR is None:
         raise RuntimeError("push dir not initialized (server not started)")
     return _PUSH_DIR
+
+
+# ---------------------------------------------------------------- packs
+# Pack registry: directories indexed by the # META block of each .cube.
+# The pack name comes from the META line (or the parent directory when a
+# module has none), so a flat directory works as well as pack/<mod>.cube.
+
+_PACKS_FILE = Path.home() / ".cube_packs"
+_PACK_DIRS: List[Path] = []
+_PACK_INDEX: Dict[Tuple[str, str], dict] = {}
+
+
+def _load_pack_dirs() -> None:
+    if _PACKS_FILE.exists():
+        try:
+            for line in _PACKS_FILE.read_text().splitlines():
+                line = line.strip()
+                if line and not line.startswith("#") and Path(line).is_dir():
+                    _PACK_DIRS.append(Path(line))
+        except OSError:
+            pass
+    d = REPO_ROOT / "modules"
+    if d.is_dir() and d not in _PACK_DIRS:
+        _PACK_DIRS.append(d)
+
+
+def _module_meta(path: Path) -> Optional[dict]:
+    """META of a .cube source (or of the .cube sibling of a .bc), if any."""
+    if path.suffix.lower() != ".cube":
+        cand = path.with_suffix(".cube")
+        if not cand.exists():
+            return None
+        path = cand
+    try:
+        from cubelib.cube_meta import parse_module_meta, MetaError
+        return parse_module_meta(path.read_text(encoding="utf-8"))
+    except (OSError, MetaError, UnicodeDecodeError):
+        return None
+
+
+def _pack_of(path: Path) -> str:
+    meta = _module_meta(path)
+    if meta and meta.get("pack"):
+        return meta["pack"].lower()
+    # fallback: parent directory name
+    return path.parent.name.lower()
+
+
+def _pack_module_name(path: Path) -> str:
+    meta = _module_meta(path)
+    if meta:
+        return (meta.get("name") or path.stem).lower()
+    return path.stem.lower()
+
+
+def _index_packs(quiet: bool = True) -> None:
+    _PACK_INDEX.clear()
+    for d in _PACK_DIRS:
+        seen: set = set()
+        files = sorted(d.rglob("*.cube")) + sorted(d.rglob("*.bc"))
+        for f in files:
+            if not f.is_file() or f.with_suffix("").suffix == ".preproc":
+                continue
+            # prefer the SOURCE (.cube, with its META); fall back to the .bc
+            src = f if f.suffix == ".cube" else f.with_suffix(".cube")
+            use = src if src.exists() else f
+            if use in seen or use.stem.startswith("home."):
+                continue
+            seen.add(use)
+            key = (_pack_of(use), _pack_module_name(use))
+            if key not in _PACK_INDEX:
+                _PACK_INDEX[key] = {"path": use}
+
+def _pack_dirs() -> List[Path]:
+    if not _PACK_DIRS and not _PACK_INDEX:
+        _load_pack_dirs()
+        _index_packs()
+    elif not _PACK_INDEX:
+        _index_packs()
+    return _PACK_DIRS
+
+
+def _resolve_pack_module(name: str) -> Optional[Path]:
+    """lat.atexec -> registered pack module. Falls back to a single-level
+    directory layout `<dir>/<pack>/<module>.cube` even without META."""
+    if "." not in name or "/" in name or os.sep in name:
+        return None
+    _pack_dirs()
+    pack, mod = name.split(".", 1)
+    pack, mod = pack.lower(), mod.lower()
+    entry = _PACK_INDEX.get((pack, mod))
+    if entry:
+        return entry["path"]
+    for d in _PACK_DIRS:
+        for ext in (".cube", ".bc"):
+            cand = d / pack / (mod + ext)
+            if cand.exists():
+                return cand
+    return None
+
+
+def packload_dir(root: str, persist: bool = True) -> List[Path]:
+    """Register a pack directory (re-indexes the console pack registry)."""
+    d = Path(root).expanduser().resolve()
+    if not d.is_dir():
+        raise FileNotFoundError(d)
+    if d not in _PACK_DIRS:
+        _PACK_DIRS.append(d)
+    if persist:
+        try:
+            lines = [str(x) for x in _PACK_DIRS]
+            _PACKS_FILE.write_text("\n".join(lines) + "\n")
+        except OSError:
+            pass
+    _PACK_INDEX.clear()
+    _pack_dirs()
+    return sorted({p.parent for p in (e["path"] for e in _PACK_INDEX.values())})
+
+
+def pack_index() -> Dict[Tuple[str, str], dict]:
+    _pack_dirs()
+    return _PACK_INDEX

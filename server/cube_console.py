@@ -24,7 +24,8 @@ except ImportError:  # pragma: no cover - Windows without readline builds
 from cube_core import REPO_ROOT, ServerState, Agent
 from cube_core import (C, _compile_cube_to_bc, _compile_template,
                           _complete_module, _complete_path, _resolve_module,
-                          _THREAD_OUT)
+                          _THREAD_OUT, _module_meta, _resolve_pack_module,
+                          packload_dir, pack_index)
 from cube_commands import OperatorCommandsMixin
 from cube_agentcmds import AgentCommandsMixin
 
@@ -381,9 +382,24 @@ Stream agent output until the specified job is done."""
             print("usage: runbc <module> [args...]")
             print("  <module> is a .bc/.cube file or a wrappers/ name")
             return
+        force = parts[0].startswith("!")
+        if force:
+            parts[0] = parts[0][1:]
         name = parts[0]
         argv = parts[1:]
         resolved = _resolve_module(name)
+        if resolved is None and "." in name:
+            resolved = _resolve_pack_module(name)
+        if resolved is not None and not force:
+            meta = _module_meta(resolved)
+            if meta:
+                want = meta.get("platform", "any")
+                if want != "any" and a.platform not in ("unknown", None) \
+                        and want != a.platform:
+                    print(f"{C.RED}platform mismatch: {name} targets "
+                          f"'{want}', agent runs '{a.platform}' "
+                          f"(prefix the module with ! to force){C.RESET}")
+                    return
         if resolved is None:
             print(f"{C.RED}module not found: {name}{C.RESET}")
             wrappers = sorted(p.stem for p in (REPO_ROOT / "wrappers").glob("*.bc"))
@@ -406,6 +422,80 @@ Stream agent output until the specified job is done."""
             self.do_fg(str(jid))
         else:
             print(f"[queued] job [{jid}] {desc} (follow with: fg {jid})")
+
+    def do_packload(self, arg: str) -> None:
+        """packload <dir> [--nopersist]
+
+Register a directory of pack modules (indexed from each module's # META
+block: pack + name). Persisted across console sessions in ~/.cube_packs."""
+        parts = shlex.split(arg)
+        if not parts:
+            print("usage: packload <dir> [--nopersist]")
+            return
+        try:
+            dirs = packload_dir(parts[0], persist="--nopersist" not in parts)
+        except FileNotFoundError:
+            print(f"directory not found: {parts[0]}")
+            return
+        idx = pack_index()
+        mods = [f"{p}.{m}" for (p, m) in sorted(idx)]
+        print(f"[packs] {len(mods)} modules in {len(dirs)} dirs "
+              f"({', '.join(str(d) for d in dirs)})")
+        mods_line = "  ".join(mods)
+        print(f"{C.DIM}{mods_line[:4000]}{C.RESET}")
+
+    def do_packs(self, arg: str) -> None:
+        """packs [name]
+
+List loaded pack modules (name.resolved via META), or the modules of one
+pack with their descriptions and platforms."""
+        idx = pack_index()
+        if not idx:
+            print("no pack loaded; use: packload <dir>")
+            return
+        if arg:
+            pack = arg.strip().lower()
+            for (p, m), e in sorted(idx.items()):
+                if p == pack:
+                    meta = _module_meta(e["path"]) or {}
+                    desc = meta.get("desc", "")
+                    plat = meta.get("platform", "any")
+                    req = [a for a in meta.get("args", []) if a["required"]]
+                    s = f"{p}.{m:16s} [{plat}] {desc}"
+                    if req:
+                        s += "  (required: " + ",".join(a["name"] for a in req) + ")"
+                    print(s)
+            return
+        by: dict = {}
+        for (p, m) in idx:
+            by.setdefault(p, []).append(m)
+        for p in sorted(by):
+            print(f"{p} ({len(by[p])}): " + " ".join(sorted(by[p])))
+
+    def do_help(self, arg: str) -> None:
+        """help [command | module]
+
+- no argument: list console commands
+- a command name: its usage
+- a module (path, wrapper name or pack.module): its META block
+  (usage, arguments, platform)."""
+        arg = arg.strip()
+        if arg and not hasattr(self, f"do_{arg.split()[0]}"):
+            # module help: wrappers name, path, or pack.module
+            resolved = _resolve_module(arg) or (
+                _resolve_pack_module(arg) if "." in arg else None)
+            if resolved is not None:
+                from cubelib.cube_meta import render_help, MetaError
+                meta = _module_meta(resolved)
+                if meta:
+                    meta.setdefault(
+                        "name", arg if "." not in arg else arg.split(".", 1)[1])
+                    print(render_help(meta, meta["name"]))
+                else:
+                    print(f"{resolved} has no META block "
+                          "(document it with '# META key: value' comments)")
+                return
+        super().do_help(arg)
 
     def do_runbc(self, arg: str) -> None:
         """runbc <module> [args...]
@@ -445,4 +535,7 @@ Re-run the previous dispatching command (runbc, builtins, ...) verbatim."""
         return _complete_module(text)
 
     complete_bgbc = complete_runbc
+
+    def complete_packload(self, text, line, begidx, endidx):
+        return _complete_path(text)
 

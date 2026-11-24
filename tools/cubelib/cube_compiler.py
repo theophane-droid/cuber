@@ -23,7 +23,11 @@ from .cube_helpers import CubeHelpersMixin
 
 class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
     def __init__(self, ptr_size: int = 8, proc_id_base: int = 300, helper_base: int = 65000,
-                 globals_base: int = 0) -> None:
+                 globals_base: int = 0, v2_scope: bool = True) -> None:
+        # v2_scope=False: emit strict V1 semantics (every variable a plain
+        # shared global slot, no release-on-return) for OLD runner builds
+        # that predate the PUSHNIL opcode.
+        self.v2_scope = v2_scope
         self.globals: Dict[str, int] = {}
         self.funcs: Dict[str, FuncSig] = {}
         # Auto-assigned procedure IDs start above the system (0-99) and
@@ -226,6 +230,8 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
           5. read of an unknown symbol (never assigned anywhere) ->
              compile error (typo protection).
         """
+        if not self.v2_scope:
+            return self.gidx(name)
         if cur_func is None:
             self.declared_globals.add(name)
             return self.gidx(name)
@@ -257,7 +263,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
     def emit_clear_locals(self, cur_func: Optional[FuncSig]) -> None:
         """Release this function's local slots to nil (frees the stored
         string/bytes) before RET. Globals and params are untouched."""
-        if cur_func is None or not cur_func.locals:
+        if cur_func is None or not self.v2_scope or not cur_func.locals:
             return
         for slot in cur_func.locals.values():
             self.asm.emit("PUSHNIL")
@@ -304,7 +310,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
         # internal helper procedure bodies
         self.emit_helper_bodies()
 
-        if self.globals_base + len(self.globals) > 256:
+        if self.v2_scope and self.globals_base + len(self.globals) > 256:
             die(f"global slots exhausted: {self.globals_base} base + "
                 f"{len(self.globals)} slots > BCVM_MAX_GLOBALS (256); "
                 "hoist shared state to dedicated globals or split the module")

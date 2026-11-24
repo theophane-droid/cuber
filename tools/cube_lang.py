@@ -60,6 +60,7 @@ def compile_file(
     globals_base: int = 0,
     ffi_contracts: Optional[List[str]] = None,
     preproc_path: Optional[str] = None,
+    v2_scope: bool = True,
 ) -> None:
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
@@ -78,7 +79,7 @@ def compile_file(
     except SyntaxError as e:
         die(f"syntax error: {e.msg}", line=e.lineno, col=e.offset)
 
-    c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base)
+    c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base, v2_scope=v2_scope)
     asm_text, n_globals = c.compile_module(mod)
     for w in c.warnings:
         print(f"warn: {w}", file=sys.stderr)
@@ -160,7 +161,23 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--proc-id-base", "--pid-base", type=int, default=300, help="First auto-assigned procedure ID (proc id, not an OS pid; move for dynamically imported modules, e.g. 3000)")
     ap.add_argument("--helper-base", type=int, default=65000, help="First internal helper procedure ID")
     ap.add_argument("--globals-base", type=int, default=0, help="First global slot used by this module (use e.g. 128 for a host program)")
+    ap.add_argument("--meta", action="store_true", help="Parse the # META block and print the module help (no compile)")
+    ap.add_argument("--v1-scope", action="store_true", help="Compile with strict V1 variable semantics (shared global slots, no release-on-return) for old runners predating the PUSHNIL opcode")
     ns = ap.parse_args(argv)
+
+    if ns.meta:
+        from cubelib.cube_meta import parse_module_meta, render_help, MetaError
+        try:
+            meta = parse_module_meta(open(ns.src, encoding="utf-8").read())
+        except (OSError, MetaError) as e:
+            print(f"meta error: {e}", file=sys.stderr)
+            return 1
+        if meta is None:
+            print(f"{ns.src} has no META block", file=sys.stderr)
+            return 1
+        meta.setdefault("name", os.path.splitext(os.path.basename(ns.src))[0])
+        print(render_help(meta, meta["name"]))
+        return 0
 
     out_path = ns.out or default_out_path(ns.src)
     # Every extern() explains its generated call surface at compile time:
@@ -169,7 +186,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     contracts: List[str] = []
     preproc = os.path.splitext(out_path)[0] + ".preproc.cube" if ns.emit_preproc else None
     try:
-        compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base, ffi_contracts=contracts, preproc_path=preproc)
+        compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base, ffi_contracts=contracts, preproc_path=preproc, v2_scope=not ns.v1_scope)
     except CubeError as e:
         print(f"cube: {ns.src}: {e}", file=sys.stderr)
         return 1
