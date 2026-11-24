@@ -302,6 +302,48 @@ int host_ffi_set_addr(struct VM* vm, int argc, Value* args){
   return push_val(vm, _bc_make_int(1));
 }
 
+int host_ffi_call_addr(struct VM* vm, int argc, Value* args){
+  /* FFI_CALL_ADDR(addr, a0, a1, ...): call a RAW native address with the same
+     guarded dispatch as ffi.call but WITHOUT any symbol-table entry. This is
+     the safe primitive for vtable/indirect calls: ffi.set_addr retargets a
+     persistent shared symbol entry (import + set_addr poisons that name for
+     every future job resolved against the same lib in this process), while
+     call_addr touches no entry at all._args[0] is the address; up to
+     BCVM_FFI_MAX_ARGS-1 call arguments follow. int/bool/nil/bytesmarshalled
+     exactly like ffi.call. */
+  if (!vm->policy || !vm->policy->allow_ffi) return -1;
+#if UINTPTR_MAX != 0xFFFFFFFFFFFFFFFFull
+  if (vm->host) vm->host->ffi_last_err = 5;
+  return -1;
+#endif
+  if(argc < 1) return -1;
+  int64_t addr=0;
+  if(expect_int(&args[0],&addr)!=0) return -1;
+  if ((uint64_t)addr == 0){ vm->host->ffi_last_err = 6; return push_val(vm, _bc_make_nil()); }
+  Host* h = vm->host;
+  if(!h) return -1;
+  int n = argc - 1;
+  if(n > BCVM_FFI_MAX_ARGS) return -1;
+  uint64_t argv[BCVM_FFI_MAX_ARGS] = {0};
+  for(int i=0;i<n;i++){
+    Value* v = &args[i+1];
+    if(v->type == VAL_INT) argv[i] = (uint64_t)(uint64_t)v->as.i;
+    else if(v->type == VAL_BOOL) argv[i] = v->as.b ? 1u : 0u;
+    else if(v->type == VAL_NIL) argv[i] = 0;
+    else if(v->type == VAL_BYTES && v->as.by) argv[i] = (uint64_t)(uintptr_t)_bc_bytes_data(v->as.by);
+    else return -1;
+  }
+  h->ffi_last_err = 0;
+  ffi_clear_os_err(h);
+  uint64_t r = 0;
+  if (sys_ffi_call_guarded((void*)(uintptr_t)addr, argv, n, &r) != 0){
+    h->ffi_last_err = 6;
+    return push_val(vm, _bc_make_nil());
+  }
+  ffi_capture_os_err(h);
+  return push_val(vm, _bc_make_int((int64_t)r));
+}
+
 int host_ffi_last_err(struct VM* vm, int argc, Value* args){
   (void)args;
   if(argc!=0) return -1;

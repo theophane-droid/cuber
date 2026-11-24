@@ -1,0 +1,49 @@
+# lang_v2_ffi_call_addr.cube - regression: the ffi.call_addr primitive.
+#
+# ffi.call_addr(raw_addr, args...) calls an arbitrary native address WITHOUT
+# touching the FFI symbol table: the safe primitive for vtable/indirect
+# calls. ffi.set_addr retargets a shared symbol-table entry and thereby
+# "poisons" that symbol name for every future job resolved against the same
+# lib in the same process (observed live: a job calling the real
+# GetCurrentProcessId after a set_addr user borrowed that name faulted and
+# returned nil). call_addr has no entry to poison.
+#
+# Sanity on Linux: dlsym(getpid) -> call the address directly.
+
+lib("libc.so.6")
+extern("int dlsym(void* handle, const char* name)")
+
+
+def main():
+    config.set("POLY", "FFI", 1)
+    h_dlsym = ffi.import_("libc.so.6", "dlsym")
+    name_b = enc.cstrz("getpid")
+    nm = mem.new(bytes.len(name_b))
+    mem.write(nm, 0, name_b)
+    addr = ffi.call(h_dlsym, 0, mem.ptr(nm))
+    if addr == 0:
+        print("dlsym failed, ffi_last_err=", ffi.last_err())
+        return 1
+    print("getpid address =", addr)
+
+    pid = ffi.call_addr(addr)
+    print("call_addr(getpid) ->", pid)
+
+    pid2 = ffi.call_addr(addr, 1, 2, 3)
+    print("call_addr(getpid, extra args) ->", pid2)
+
+    fault = ffi.call_addr(0)
+    print("call_addr(0) ->", fault, "(nil + ffi_last_err=6 expected:",
+          ffi.last_err(), ")")
+
+    ok = 0
+    if pid != 0:
+        if pid == pid2:
+            ok = 1
+    if ok == 1:
+        print("___CALLADDR_OK___", pid)
+        return 0
+    return 1
+
+
+main()

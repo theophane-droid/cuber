@@ -169,6 +169,7 @@
     X(HOST_FFI_CLEAR_ERR, 133) \
     X(HOST_FFI_CLOSE_LIB, 134) \
     X(HOST_FFI_SET_ADDR, 135) \
+    X(HOST_FFI_CALL_ADDR, 136) \
     /* VM checkpoints (stack/globals/config rollback) */ \
     X(HOST_VM_CKPT_PUSH, 140) \
     X(HOST_VM_CKPT_COMMIT, 141) \
