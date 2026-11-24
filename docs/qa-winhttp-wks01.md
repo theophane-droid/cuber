@@ -1,6 +1,6 @@
 # 7) WINHTTP natif — QA locale + preuve reelle sur WKS01 (Windows 11)
 
-Date : 2026-11-23/24. Repo cuber au commit 9cbd3f1
+Date : 2026-11-23/24. Repo cuber au commit edc8d8b
 (`http: native WinHTTP backend for the HTTP hostcalls`).
 
 ## Contexte / decision
