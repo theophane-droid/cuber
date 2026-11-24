@@ -84,11 +84,12 @@ def _parse_arg(val: str) -> dict:
     name, rest = m.group(1), m.group(2).strip()
     arg: dict = {"name": name, "desc": "", "required": False,
                  "secret": False, "default": None, "choices": None}
-    # flags come before the quoted description
-    desc_m = re.search(r'"(.*)"\s*$', rest)
+    # the description is the (single) quoted segment; flags are whatever
+    # remains, on either side of it
+    desc_m = re.search(r'"([^"]*)"', rest)
     if desc_m:
         arg["desc"] = desc_m.group(1)
-        rest = rest[:desc_m.start()].strip()
+        rest = (rest[:desc_m.start()] + " " + rest[desc_m.end():]).strip()
     for tok in rest.split():
         if tok == "required":
             arg["required"] = True
