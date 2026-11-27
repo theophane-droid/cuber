@@ -78,6 +78,44 @@ statements.
 - comparisons: `== != < <= > >=` *(no chained comparisons)*
 - calls: `f(...)` where `f` is either a user function or a builtin
 
+## `#lib` includes (shared source libraries)
+
+A module can pull in a shared library of CUBE functions with a comment
+directive, usually at the top of the file:
+
+```python
+#lib http
+#lib argv
+
+def main():
+    buf = http_get("198.51.100.5", "8000", "/sc.bin")   # from libs/http.cube
+```
+
+Resolution order for `<name>` (with or without the `.cube` suffix):
+
+1. a path relative to the **including module's** directory (only when the
+   name already ends with `.cube` - explicit relative include),
+2. `<module dir>/libs/<name>.cube` (pack-local libs),
+3. `<packs root>/libs/<name>.cube` (the directory **above** the module's:
+   one libs dir shared by every pack of a module tree),
+4. `<cuber repo>/modules/libs/<name>.cube` (libs shipped with cuber).
+
+The lib source is **inlined** into the module before everything else
+(native-FFI directives included), so a lib may carry its own
+`lib()`/`extern()` declarations and its own `#lib` includes (cycles are
+harmless: each lib is inlined at most once per compilation - a second
+`#lib` of the same name is a no-op).
+
+Lib contract (V1 flat globals): a lib owns a **namespace prefix** for its
+functions AND its globals (`http_`/`http_l_` for http.cube, `av_` for
+argv.cube, ...). Modules must not reuse those names for their own state.
+Libs are plain source: they see the module's globals and vice versa.
+
+Practical model: the module declares its job contract (usage line,
+required keys) and calls `job_ready()`; the plumbing (arg parsing, HTTP,
+byte math, JSON escaping, injection chains) lives in libs. A loader
+module reads ~15 lines (see `cuber-demo/modules/load/*.cube`).
+
 ## Builtins
 
 ### `print(*args)`

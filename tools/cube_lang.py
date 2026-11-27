@@ -63,6 +63,14 @@ def compile_file(
 ) -> None:
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
+    # #lib includes (shared CUBE function libraries), inlined first so a
+    # lib may also carry lib()/extern() native-FFI directives.
+    try:
+        from pathlib import Path as _P
+        from cubelib.cube_libs import expand_libs  # type: ignore
+        src = expand_libs(src, _P(src_path))
+    except Exception as e:
+        die(f"#lib include error: {e}")
     # Native-FFI preprocessor (directives: lib/abi/typedef/extern)
     try:
         from cubelib.nativeffi import preprocess_nativeffi  # type: ignore
