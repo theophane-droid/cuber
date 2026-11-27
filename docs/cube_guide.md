@@ -59,7 +59,6 @@ Implications:
 - Assigning to a parameter name is not allowed.
 - Temporaries in functions can interfere with each other if you reuse global names.
 
-A future V2 can add locals (`LOADL/STOREL`).
 
 ### Calling host functions
 

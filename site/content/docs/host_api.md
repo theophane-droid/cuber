@@ -115,7 +115,8 @@ If `fs_root` is set, paths are restricted to that subtree.
 
 ## HTTP / WebSocket (policy: allow_network)
 
-- `HTTP_REQUEST (50)`: performs an HTTP/HTTPS request via libcurl.
+- `HTTP_REQUEST (50)`: performs an HTTP/HTTPS request (libcurl backend,
+  or the native WinHTTP backend on Windows builds without libcurl).
   - Args: `method:string, url:string, [body:string|bytes|nil], [headers:string]`
   - Returns: pushes `status:int` then `body:bytes` (body is on top of the stack)
   - `headers` is newline-separated, e.g. `"Accept: */*\nX-Test: 1\n"`

@@ -198,6 +198,52 @@ Every job prints a one-line header (`[job 3] sysinfo /etc ...`) and the
 foreground commands end with a completion marker including the elapsed
 time (`[job 3 done in 0.4s]`).
 
+## Module metadata (`# META`) and help
+
+A module documents itself with `# META` comment lines parsed by the
+toolchain (validated: a bad platform slug is a compile-time error):
+
+```
+# META name: scm_exec
+# META desc: psexec-like SCM service creation lateral movement
+# META platform: windows          # any | windows | linux
+# META pack: lat                  # pack grouping
+# META arg: host required "target host ('local' = test on the pivot SCM)"
+# META arg: pass required secret "account password"
+# META arg: cleanup "remove service + payload after the run" default=no choices=yes,no
+```
+
+Surfaces:
+
+- `tools/cube_lang.py --meta module.cube`: print the rendered help
+  (usage line, description, platform, argument table with flags
+  `required` / `secret` / `default=` / `choices=`).
+- console `help <module>`: same rendering for a wrapper name, a path, or a
+  `pack.module` reference.
+- the **platform guard**: at dispatch time the console compares the META
+  platform with the current agent platform and refuses the mismatch
+  (prefix the module name with `!` to force).
+- unknown META keys/flags and malformed arg lines are compile-time errors.
+
+## Module packs
+
+`packload <dir>` registers a directory of modules; each module's pack and
+name come from its `# META` block (falling back to parent-directory name
+and file stem). Registered dirs persist in `~/.cube_packs`.
+
+```
+packload ~/engagement/modules
+packs                  # list: pack (n): mod1 mod2 ...
+packs lat              # detail: lat.scm_exec [windows] psexec-like ...
+help lat.scm_exec      # full META rendering
+runbc lat.scm_exec 10.5.10.10 CORP\\svc_admin 'Passw0rd!' C:\\x\\cuber.exe cxrun.exe yes
+```
+
+The pack call resolves the module server-side, compiles the `.cube` source
+and ships the bytecode to the agent as a normal job (per-call upload).
+Module bytes always travel with the job; a pack is an organization +
+ergonomics + guard layer, not a persistent agent-side store.
+
 ## Builtins (pwd/cd/ls/upload/download/fs)
 
 These commands compile templates on the fly from:

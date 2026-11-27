@@ -144,13 +144,10 @@ def compile_cube_source(cube_path: Path, out_bc: Path,
     """
     cube = _cube_compiler()
     try:
-        # CUBE_V1_SCOPE=1: emit strict V1 semantics for agents built
-        # before the PUSHNIL opcode (release-on-return emits PUSHNIL).
-        v2 = os.environ.get("CUBE_V1_SCOPE", "") != "1"
         cube.compile_file(
             str(cube_path.resolve()), str(out_bc),
             proc_id_base=proc_id_base, helper_base=helper_base,
-            globals_base=globals_base, v2_scope=v2,
+            globals_base=globals_base,
         )
     except cube.CubeError as e:
         raise RuntimeError(f"cube compilation failed: {e}") from None

@@ -45,8 +45,6 @@ Implications:
 - You cannot assign to a parameter name.
 - Recursion works, but using globals for temporary values can cause interference.
 
-V2 will add locals (`LOADL/STOREL`).
-
 ### Functions
 
 ```python
@@ -290,6 +288,12 @@ See `examples/proc_stream.cube` for a poll-style read loop with `break`.
 - `proc.import_file(proc id, argc, path)`
 - `proc.import_http(proc id, argc, url)` *(requires network enabled at runner level)*
 - `proc.clear(min_id, max_id)` -> removes imported procedures in the id range, returns the removed count
+- `gbl.clear(lo, hi)` -> resets the VM globals in [lo, hi] to nil (freed values),
+  returns the number of cleared slots. Used by long-running hosts (the CUBE
+  agent calls `gbl.clear(0, 127)` after each job) so a freshly imported job
+  module never reads a global slot typed by a PREVIOUS job: without it, a
+  module reading an accumulator-style global can die instantly with a type
+  error on a loaded agent while working perfectly on a fresh one.
 
 ### `text.*`: string and regex helpers
 
@@ -401,10 +405,3 @@ expression must leave exactly one value on the stack, so you should use:
 - Calls are limited to `name(...)` and `module.func(...)` (pseudo-modules only).
 - No attribute access on values (no `obj.method(...)`).
 - No `and/or/not` (yet).
-
-## Roadmap to V2
-
-- Add locals (`LOADL/STOREL`) + per-function local count.
-- Add `PUSH_NIL` and `PUSHB` or equivalent.
-- Add `and/or/not`.
-- `break`/`continue`, `raise`, string/regex/bulitin helpers are all in V1 now.

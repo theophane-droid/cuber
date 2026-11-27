@@ -181,3 +181,42 @@ p = mem.get_le(slot, 0, sys.ptr_size())
 
 Built-in-memory output buffers are also frequently packed with
 `struct("...")` multi-line declarations; see `cube_structs.md`.
+
+## Indirect calls (COM vtables, function-pointer tables)
+
+Two primitives address a **raw native function address** read out of a
+vtable (`this->lpVtbl->Method`) — the FFI normally only resolves *named*
+symbols:
+
+- **`ffi.set_addr(handle, addr)`** retargets an already-imported symbol entry
+  to call `addr`. **Handle with care**: the FFI symbol table is shared by
+  every module/job running in the same agent process, and the retarget
+  **persists** — a module that borrows e.g. `GetCurrentProcessId` as its
+  sacrificial handle "poisons" that name: the next job resolving the same
+  lib+name reuses the poisoned entry and faults (observed live: a job calling
+  the real `GetCurrentProcessId` after an earlier `wmi_exec` run returned nil
+  with `ffi_last_err=6`). Borrow a symbol that no module ever calls for
+  real, or better use `call_addr` below.
+- **`ffi.call_addr(addr, args...)` (hostcall 136)** calls a raw address
+  **without any symbol-table entry** — nothing to poison. Same argument
+  marshalling and fault guard as `ffi.call`; `addr=0` returns nil with
+  `ffi_last_err=6`. Validation: `examples/lang_v2_ffi_call_addr.cube`
+  (dlsym(getpid) -> call_addr -> pid) and the WMI chain (`lat/wmi_exec.cube`).
+
+Vtable derefs are done with an `RtlMoveMemory` trampoline (the FFI never
+dereferences a raw pointer by itself):
+
+```python
+def deref8(p):                       # read 8 bytes at a native address
+    tmp = mem.new(8)
+    RtlMoveMemory(mem.ptr(tmp), p, 8)
+    return mem.get_le(tmp, 0, 8)
+
+vt = deref8(this)
+method = deref8(vt + 8 * idx)        # idx = vtable index (IUnknown = 0..2)
+r = ffi.call_addr(method, this, arg1, arg2)
+```
+
+If the deployed runner predates hostcall 136, keep the
+`import_`/`set_addr` fallback with an **unused sacrificial name** (e.g.
+`GetModuleHandleW`): the tile marks the compat path.

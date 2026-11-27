@@ -417,11 +417,6 @@ int vm_step_once(struct VM* vm){
         }
         break;
 
-    case OP_PUSHNIL: {
-        Value nv; nv.type = VAL_NIL; nv.as.i = 0;
-        if (!vm_push(vm, nv)){ RETURN_ERROR(BCERR_STACK_OVER); }
-    } break;
-
 case OP_PUSHI: {
         uint16_t idx;
         if (rd_u16(vm,&idx)) RETURN_ERROR(BCERR_CODE_OOB);

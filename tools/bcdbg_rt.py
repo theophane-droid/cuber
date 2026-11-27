@@ -115,11 +115,26 @@ def _hexdump(b: bytes, base: int = 0, width: int = 16) -> str:
 
 
 def _default_shared_lib(build_dir: str) -> str:
+    # CMake builds the shared target with OUTPUT_NAME "cuber" (and no "lib"
+    # prefix on Windows): libcuber.so / cuber.dll. Fall back to the older
+    # bcvm_shared names for pre-rename builds.
     if sys.platform.startswith("win"):
-        return os.path.join(build_dir, "bcvm_shared.dll")
+        for name in ("cuber.dll", "bcvm_shared.dll"):
+            p = os.path.join(build_dir, name)
+            if os.path.exists(p):
+                return p
+        return os.path.join(build_dir, "cuber.dll")
     if sys.platform == "darwin":
-        return os.path.join(build_dir, "libbcvm_shared.dylib")
-    return os.path.join(build_dir, "libbcvm_shared.so")
+        for name in ("libcuber.dylib", "libbcvm_shared.dylib"):
+            p = os.path.join(build_dir, name)
+            if os.path.exists(p):
+                return p
+        return os.path.join(build_dir, "libcuber.dylib")
+    for name in ("libcuber.so", "libbcvm_shared.so"):
+        p = os.path.join(build_dir, name)
+        if os.path.exists(p):
+            return p
+    return os.path.join(build_dir, "libcuber.so")
 
 
 @dataclass

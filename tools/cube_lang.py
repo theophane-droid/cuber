@@ -27,7 +27,7 @@ Optional:
 
 Notes
 -----
-This is a V1 compiler. A V2 would ideally add true locals (LOADL/STOREL) in the VM.
+This is a V1 compiler (globals-only scoping) targeting the current VM opcode set.
 """
 
 from __future__ import annotations
@@ -60,7 +60,6 @@ def compile_file(
     globals_base: int = 0,
     ffi_contracts: Optional[List[str]] = None,
     preproc_path: Optional[str] = None,
-    v2_scope: bool = True,
 ) -> None:
     with open(src_path, "r", encoding="utf-8") as f:
         src = f.read()
@@ -79,10 +78,8 @@ def compile_file(
     except SyntaxError as e:
         die(f"syntax error: {e.msg}", line=e.lineno, col=e.offset)
 
-    c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base, v2_scope=v2_scope)
+    c = Compiler(ptr_size=ptr_size, proc_id_base=proc_id_base, helper_base=helper_base, globals_base=globals_base)
     asm_text, n_globals = c.compile_module(mod)
-    for w in c.warnings:
-        print(f"warn: {w}", file=sys.stderr)
     if globals_override is not None:
         n_globals = globals_override
 
@@ -162,7 +159,6 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--helper-base", type=int, default=65000, help="First internal helper procedure ID")
     ap.add_argument("--globals-base", type=int, default=0, help="First global slot used by this module (use e.g. 128 for a host program)")
     ap.add_argument("--meta", action="store_true", help="Parse the # META block and print the module help (no compile)")
-    ap.add_argument("--v1-scope", action="store_true", help="Compile with strict V1 variable semantics (shared global slots, no release-on-return) for old runners predating the PUSHNIL opcode")
     ns = ap.parse_args(argv)
 
     if ns.meta:
@@ -186,7 +182,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     contracts: List[str] = []
     preproc = os.path.splitext(out_path)[0] + ".preproc.cube" if ns.emit_preproc else None
     try:
-        compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base, ffi_contracts=contracts, preproc_path=preproc, v2_scope=not ns.v1_scope)
+        compile_file(ns.src, out_path, emit_asm=ns.emit_asm, globals_override=ns.globals, ptr_size=ns.ptr_size, proc_id_base=ns.proc_id_base, helper_base=ns.helper_base, globals_base=ns.globals_base, ffi_contracts=contracts, preproc_path=preproc)
     except CubeError as e:
         print(f"cube: {ns.src}: {e}", file=sys.stderr)
         return 1

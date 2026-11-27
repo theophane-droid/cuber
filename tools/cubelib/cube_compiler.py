@@ -23,11 +23,7 @@ from .cube_helpers import CubeHelpersMixin
 
 class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
     def __init__(self, ptr_size: int = 8, proc_id_base: int = 300, helper_base: int = 65000,
-                 globals_base: int = 0, v2_scope: bool = True) -> None:
-        # v2_scope=False: emit strict V1 semantics (every variable a plain
-        # shared global slot, no release-on-return) for OLD runner builds
-        # that predate the PUSHNIL opcode.
-        self.v2_scope = v2_scope
+                 globals_base: int = 0) -> None:
         self.globals: Dict[str, int] = {}
         self.funcs: Dict[str, FuncSig] = {}
         # Auto-assigned procedure IDs start above the system (0-99) and
@@ -45,19 +41,6 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
 
         # Struct registry (compile-time)
         self.structs: Dict[str, StructDef] = {}
-
-        # ---- V2 variable scoping ----
-        # Names assigned at top level: real globals, shared by every
-        # function, kept alive for the whole job.
-        self.declared_globals: set = set()
-        # name -> set of function names that reference it (Load or Store)
-        self.var_users: Dict[str, set] = {}
-        # name -> set of functions that ASSIGN it (single-function names
-        # become function locals, see resolve_var)
-        self.var_assigned: Dict[str, set] = {}
-        # compiler warnings (implicit shared globals etc), surfaced by the CLI
-        self.warnings: List[str] = []
-        self._shared_warned: set = set()
 
         # Pointer width used for `ptr` in struct layouts.
         if ptr_size not in (4, 8):
@@ -122,7 +105,6 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
             if proc_id in (fs.proc_id for fs in self.funcs.values()):
                 die(f"Duplicate proc id {proc_id} (function '{node.name}')")
             fs = FuncSig(proc_id=proc_id, argc=len(params), params=params)
-            fs.name = node.name
             self.funcs[node.name] = fs
             if proc_id >= self.next_proc_id:
                 self.next_proc_id = proc_id + 1
@@ -140,139 +122,11 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
             self.next_proc_id += 1
             used.add(proc_id)
             fs = FuncSig(proc_id=proc_id, argc=len(params), params=params)
-            fs.name = node.name
             self.funcs[node.name] = fs
-
-    # ---- V2 scoping: usage scan ------------------------------------------
-    def scan_var_usage(self, mod: ast.Module) -> None:
-        """Pre-pass: which names are assigned at top level (globals), and
-        which functions reference each name. Drives resolve_var().
-
-        Attribute roots (the `text` of a `text.replace(...)` call) are not
-        variable references and are skipped.
-        """
-        def names_of(scope: ast.AST) -> set:
-            # skip attribute roots (`text` in text.replace(...)) and
-            # callee names (`len` in len(x), user fn refs in calltry(f,...))
-            excluded = set()
-            for n in ast.walk(scope):
-                if isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name):
-                    excluded.add(id(n.value))
-                if isinstance(n, ast.Call) and isinstance(n.func, ast.Name):
-                    excluded.add(id(n.func))
-            out = set()
-            for n in ast.walk(scope):
-                if isinstance(n, ast.Name) and id(n) not in excluded:
-                    out.add(n.id)
-            return out
-
-        def assigned_names(fn_or_body) -> set:
-            roots = fn_or_body.body if hasattr(fn_or_body, 'body') else fn_or_body
-            out = set()
-            for st in stmts_of_stmts(roots):
-                if isinstance(st, ast.Assign) and isinstance(st.targets[0], ast.Name):
-                    out.add(st.targets[0].id)
-            return out
-
-        def stmts_of_stmts(body) -> list:
-            out = []
-            for st in body:
-                out.append(st)
-                if isinstance(st, (ast.If, ast.While)):
-                    out.extend(stmts_of_stmts(st.body))
-                    out.extend(stmts_of_stmts(getattr(st, "orelse", []) or []))
-            return out
-
-        def stmts_of(body) -> list:
-            # recurse into control-flow blocks only (no nested FunctionDef
-            # is legal in V1 anyway)
-            out = []
-            for st in body:
-                out.append(st)
-                if isinstance(st, (ast.If, ast.While)):
-                    out.extend(stmts_of(st.body))
-                    out.extend(stmts_of(getattr(st, "orelse", []) or []))
-            return out
-
-        for st in mod.body:
-            if isinstance(st, ast.FunctionDef):
-                continue
-            if isinstance(st, ast.Assign) and isinstance(st.targets[0], ast.Name):
-                self.declared_globals.add(st.targets[0].id)
-            for sub in stmts_of([st]):
-                if isinstance(sub, ast.Assign) and isinstance(sub.targets[0], ast.Name):
-                    self.declared_globals.add(sub.targets[0].id)
-            for nm in names_of(st):
-                self.var_users.setdefault(nm, set()).add("<top>")
-
-        for node in [n for n in mod.body if isinstance(n, ast.FunctionDef)]:
-            fs = self.funcs[node.name]
-            used = names_of(node) - set(fs.params)
-            for nm in used:
-                self.var_users.setdefault(nm, set()).add(node.name)
-            for nm in assigned_names(node):
-                self.var_assigned.setdefault(nm, set()).add(node.name)
-
-    def resolve_var(self, name: str, cur_func: Optional[FuncSig],
-                    is_read: bool = False) -> int:
-        """Global slot for a variable reference under V2 scoping.
-
-        - top-level scope: real global (assignment = declaration).
-        - inside a function, in priority order:
-          1. param (read) / forbidden (assign);
-          2. assigned at top level anywhere -> global;
-          3. referenced by several functions -> legacy shared slot
-             (V1 cross-function channel) + one-shot compiler warning
-             suggesting an explicit top-level assignment;
-          4. assigned only in this function -> function-local slot,
-             released to NIL on every return (the old value is freed
-             promptly, no state leaks into the next call);
-          5. read of an unknown symbol (never assigned anywhere) ->
-             compile error (typo protection).
-        """
-        if not self.v2_scope:
-            return self.gidx(name)
-        if cur_func is None:
-            self.declared_globals.add(name)
-            return self.gidx(name)
-        if name in self.declared_globals:
-            return self.gidx(name)
-        users = self.var_users.get(name, set())
-        if len(users) > 1:
-            # names starting with __ are compiler/preprocessor-internal
-            # temps (nativeffi expansion): V1 behavior, no warning
-            if name.startswith("__"):
-                return self.gidx(name)
-            if name not in self._shared_warned:
-                self._shared_warned.add(name)
-                self.warnings.append(
-                    f"'{name}' is shared between functions "
-                    f"({', '.join(sorted(users))}) but never assigned at top "
-                    "level: legacy shared slot; hoist a top-level assignment "
-                    "to make the sharing explicit")
-            return self.gidx(name)
-        if is_read and not self.var_assigned.get(name):
-            die(f"unknown variable '{name}': never assigned at top level nor "
-                "in this function")
-        if cur_func.locals is None:
-            cur_func.locals = {}
-        if name not in cur_func.locals:
-            cur_func.locals[name] = self.gidx(f"{cur_func.name}::{name}")
-        return cur_func.locals[name]
-
-    def emit_clear_locals(self, cur_func: Optional[FuncSig]) -> None:
-        """Release this function's local slots to nil (frees the stored
-        string/bytes) before RET. Globals and params are untouched."""
-        if cur_func is None or not self.v2_scope or not cur_func.locals:
-            return
-        for slot in cur_func.locals.values():
-            self.asm.emit("PUSHNIL")
-            self.asm.emit(f"STOREG {slot}")
 
     # ---- top-level compile
     def compile_module(self, mod: ast.Module) -> Tuple[str, int]:
         self.register_functions(mod)
-        self.scan_var_usage(mod)
 
         # PROCSET for all functions
         for name, fs in self.funcs.items():
@@ -310,7 +164,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
         # internal helper procedure bodies
         self.emit_helper_bodies()
 
-        if self.v2_scope and self.globals_base + len(self.globals) > 256:
+        if self.globals_base + len(self.globals) > 256:
             die(f"global slots exhausted: {self.globals_base} base + "
                 f"{len(self.globals)} slots > BCVM_MAX_GLOBALS (256); "
                 "hoist shared state to dedicated globals or split the module")
@@ -325,9 +179,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
         for st in fn.body:
             self.compile_stmt(st, cur_func=fs)
 
-        # implicit return (release the locals first: prompt memory
-        # reclamation + no state leaks into the next call)
-        self.emit_clear_locals(fs)
+        # implicit return
         self.asm.emit("RET")
 
     # ---- helper procs
@@ -340,7 +192,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
             if cur_func and name in cur_func.params:
                 die(f"Cannot assign to parameter '{name}' in V1")
             self.compile_expr(st.value, cur_func)
-            self.asm.emit(f"STOREG {self.resolve_var(name, cur_func)}")
+            self.asm.emit(f"STOREG {self.gidx(name)}")
             return
 
         if isinstance(st, ast.Expr):
@@ -355,7 +207,6 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
         if isinstance(st, ast.Return):
             if st.value is not None:
                 self.compile_expr(st.value, cur_func)
-            self.emit_clear_locals(cur_func)
             self.asm.emit("RET")
             return
 
@@ -440,7 +291,7 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
                 idx = cur_func.params.index(name)
                 self.asm.emit(f"ARG {idx}")
                 return
-            self.asm.emit(f"LOADG {self.resolve_var(name, cur_func, is_read=True)}")
+            self.asm.emit(f"LOADG {self.gidx(name)}")
             return
 
         if isinstance(e, ast.UnaryOp) and isinstance(e.op, ast.USub):

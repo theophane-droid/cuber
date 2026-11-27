@@ -54,8 +54,7 @@
     X(RET,     0x25, 0) \
     X(ARG,     0x26, 1) \
     X(SWAP,    0x27, 0) \
-    X(RAISE,   0x28, 0) \
-    X(PUSHNIL, 0x29, 0)
+    X(RAISE,   0x28, 0)
 
 /* X(symbol, value). HOST_GBL_CLEAR resets a globals range to nil
    (job-module isolation in long-running hosts; keep comment lines OUT of the

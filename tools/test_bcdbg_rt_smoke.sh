@@ -7,7 +7,13 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # (Much faster than reconfiguring/rebuilding from scratch.)
 BUILD="$ROOT/build"
 
-if [ ! -f "$BUILD/cuber" ] || [ ! -f "$BUILD/libbcvm_shared.so" ]; then
+# the CMake shared target is output as cuber (libcuber.so / cuber.dll);
+# accept the older bcvm_shared names for pre-rename builds
+SHARED_LIB="$BUILD/libcuber.so"
+[ -f "$SHARED_LIB" ] || SHARED_LIB="$BUILD/cuber.dll"
+[ -f "$SHARED_LIB" ] || SHARED_LIB="$BUILD/libbcvm_shared.so"
+
+if [ ! -f "$BUILD/cuber" ] || [ ! -f "$SHARED_LIB" ]; then
   echo "Missing Debug build artifacts in $BUILD (run tools/test_nonregression.sh)" >&2
   exit 1
 fi
@@ -19,7 +25,7 @@ if [ ! -f "$BC" ]; then
   exit 1
 fi
 
-python3 "$ROOT/tools/bcdbg_rt.py" "$BC" --build-dir "$BUILD" --lib "$BUILD/libbcvm_shared.so" <<'EOF'
+python3 "$ROOT/tools/bcdbg_rt.py" "$BC" --build-dir "$BUILD" --lib "$SHARED_LIB" <<'EOF'
 :h TIME_MS
 :h SYS_PTR_SIZE
 :h MEM_NEW 16

@@ -127,7 +127,9 @@ See `memory_layer.md`.
 
 The interpreter is built for small footprints: `-Os`, function/data section
 GC, no required third-party libraries (libcurl is optional and off by
-default). A stripped static-linked Release build is tens of KB; dedicated
+default; on Windows the HTTP hostcalls fall back to the native winhttp.dll,
+so no third-party dependency either). A stripped static-linked Release build
+is tens of KB; dedicated
 sections in `build_and_linking.md` track the flags.
 
 ## Code layout policy
