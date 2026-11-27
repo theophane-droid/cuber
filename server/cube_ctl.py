@@ -13,6 +13,9 @@ commands as the interactive console, plus a few client-facing verbs:
   _pinfo                        reply with the push dir path
   _comp <beg> <end> <line>      remote TAB completion: reply with the
                                 candidate list for the console line
+  _color on|off                 per-connection color decision: with "on" the
+                                server emits ANSI codes for this console
+                                (the client strips them when not a tty)
 
 Response framing (SMTP DATA style): every response line starting with "."
 is escaped as ".." and every response ends with a lone "." line, so clients
@@ -26,7 +29,8 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from cube_core import (_push_dir, _sendall, _THREAD_OUT, ServerState, SockReader)
+from cube_core import (_push_dir, _sendall, _THREAD_OUT, C, ServerState,
+                      SockReader)
 from cube_console import CubeCLI
 
 
@@ -154,6 +158,7 @@ def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
     rdr = SockReader(sock)
     w = _ConnWriter(sock)
     cli = CubeCLI(st, interactive=False, writer=w)
+    conn_color: list = [None]          # per-connection ANSI decision
     try:
         while True:
             raw = rdr.readline()
@@ -174,12 +179,20 @@ def _ctl_client(st: ServerState, sock: socket.socket, addr) -> None:
             if verb and verb[0] == "_comp":
                 _ctl_complete(cli, w, line[len("_comp"):].strip())
                 continue
+            if verb and verb[0] == "_color":
+                on = len(verb) > 1 and verb[1].strip().lower() in ("on", "1", "true", "yes")
+                conn_color[0] = on
+                w.send_line(f"color {'on' if on else 'off'}")
+                w.terminator()
+                continue
             try:
                 _THREAD_OUT.install(w)
+                C.set_thread_colors(conn_color[0])
                 stop = cli.onecmd(line)
             except Exception as e:  # operator sees it; the server lives on
                 print(f"[ctl] internal error: {e!r}")
             finally:
+                C.set_thread_colors(None)
                 w.flush()
                 _THREAD_OUT.uninstall()
             w.terminator()

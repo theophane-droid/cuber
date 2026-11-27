@@ -91,6 +91,12 @@ class CubeClientCmd(cmd.Cmd):
         self.sock.settimeout(None)
         self.rdr = _SockBuf(self.sock)
         self.color = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
+        # tell the server whether we want ANSI in its responses: without
+        # this the server decides by ITS OWN stdout, and a headless server
+        # (log redirected) would never emit colors to anyone.
+        self.run(f"_color {'on' if self.color else 'off'}", echo=False)
+        if self.color:
+            self.prompt = "\033[36mcube\033[0m> "
         self._dl_n = 0
         self.push_dir = self._query_push_dir()
         if readline is not None:

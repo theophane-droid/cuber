@@ -49,17 +49,43 @@ def _use_colors() -> bool:
     return os.environ.get("NO_COLOR") is None and sys.stdout.isatty()
 
 
-class C:
-    """ANSI color codes, disabled automatically when not a color terminal."""
-    _on = _use_colors()
+# Per-thread override for C: a control-socket thread sets it to True/False
+# when its client announces color support; None falls back to the local
+# tty check (the legacy behavior for the server's own console).
+_COLOR_STATE = threading.local()
 
-    BOLD = "\033[1m" if _on else ""
-    DIM = "\033[2m" if _on else ""
-    GREEN = "\033[32m" if _on else ""
-    CYAN = "\033[36m" if _on else ""
-    YELLOW = "\033[33m" if _on else ""
-    RED = "\033[31m" if _on else ""
-    RESET = "\033[0m" if _on else ""
+_ANSI_CODES = {
+    "BOLD": "\033[1m",
+    "DIM": "\033[2m",
+    "GREEN": "\033[32m",
+    "CYAN": "\033[36m",
+    "YELLOW": "\033[33m",
+    "RED": "\033[31m",
+    "RESET": "\033[0m",
+}
+
+
+class _ColorMeta(type):
+    """C.GREEN & co. resolve per thread: the remote client decides, not the
+    server's own stdout. Only reached for names absent from the class body."""
+
+    def __getattr__(cls, name: str) -> str:
+        if name in _ANSI_CODES:
+            on = getattr(_COLOR_STATE, "on", None)
+            if on is None:
+                on = _use_colors()
+            return _ANSI_CODES[name] if on else ""
+        raise AttributeError(name)
+
+
+class C(metaclass=_ColorMeta):
+    """ANSI color codes, disabled when not a color terminal (per thread)."""
+
+    @staticmethod
+    def set_thread_colors(on: Optional[bool]) -> None:
+        """Set the color decision for THIS thread (True/False), or restore
+        the automatic tty behavior with None."""
+        _COLOR_STATE.on = on
 
 
 class SockReader:
