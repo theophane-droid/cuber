@@ -10,6 +10,8 @@
 #                            the HTTP listener or the reverse)
 #   c2set POLL 500
 #   c2set JITR 250
+#   c2set SLEEP 30000 3000   (poll+jitter in ONE shot, ms - the console
+#                             `sleep <s> [<jitter%>]` command maps here)
 #   c2set LINK 9061           (enable agent chaining: listen on port 9061)
 #   c2set LINK 9061 0.0.0.0   (... on a specific interface)
 #   c2set LINK off            (disable chaining)
@@ -58,6 +60,19 @@ def main():
     if key == "POLL":
         config.set("C2", "POLL", args.get_int(1, 200))
         print("[c2] poll ms -> " + str(config.get("C2", "POLL")))
+        return 0
+    if key == "SLEEP":
+        # Atomic poll+jitter update (one job, one poll cycle): the console
+        # `sleep <seconds> [<jitter%>]` command computes the ms values and
+        # lands here.
+        sl_poll = args.get_int(1, 200)
+        sl_jitr = args.get_int(2, 0)
+        config.set("C2", "POLL", sl_poll)
+        if sl_jitr >= 0:
+            # -1 = "keep the current jitter" (the console `sleep <s>` form)
+            config.set("C2", "JITR", sl_jitr)
+        print("[c2] sleep -> " + str(config.get("C2", "POLL")) + "ms"
+              + " + jitter " + str(config.get("C2", "JITR")) + "ms")
         return 0
     if key == "JITR":
         config.set("C2", "JITR", args.get_int(1, 0))
