@@ -444,9 +444,22 @@ def process_agent_line(st: "ServerState", agent: Agent, line: str,
         agent.bid = bid
         db = getattr(st, "db", None)
         if db is not None:
+            # beacons do not resend HELLO after a server restart: restore
+            # the last known platform for this beacon id so the console
+            # can keep filtering commands per platform
+            if agent.platform in ("unknown", "", None):
+                known = db.agent_platform(bid)
+                if known:
+                    agent.platform = known
             db.agent_seen(agent.platform or "unknown",
                           f"{agent.addr[0]}:{agent.addr[1]}",
                           agent.transport, agent.bid)
+        if agent.platform in ("unknown", "", None):
+            # beacon ids are baked as "<rand>-<platform>" (cube_agent.cube)
+            for plat in ("windows", "linux"):
+                if bid.endswith("-" + plat):
+                    agent.platform = plat
+                    break
         return
 
     if line == "POLL\n":

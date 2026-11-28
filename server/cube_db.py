@@ -122,6 +122,25 @@ class StateDB:
                     (now, now, platform, addrs, transport, beacon_id or ""))
             self.conn.commit()
 
+    def agent_platform(self, beacon_id: str) -> str:
+        """Last known platform for a beacon id ('' when unknown).
+
+        Beacons reattach after a server restart without resending HELLO;
+        the console uses this to restore the platform (and keep the
+        per-platform command filtering working) on rebind."""
+        if not beacon_id:
+            return ""
+        with self.lock:
+            if not self.enabled:
+                return ""
+            assert self.conn is not None
+            row = self.conn.execute(
+                "SELECT platform FROM agents WHERE beacon_id=? "
+                "AND platform NOT IN ('unknown','') "
+                "ORDER BY last_seen DESC LIMIT 1",
+                (beacon_id,)).fetchone()
+            return row[0] if row and row[0] else ""
+
     # ---- jobs -----------------------------------------------------------
 
     def job_record(self, aid: int, jid: int, descr: str, state: str,
