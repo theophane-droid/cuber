@@ -1,7 +1,0 @@
-# Builtin: pwd
-
-def main():
-    print(sys.cwd())
-
-
-main()

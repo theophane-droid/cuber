@@ -1,2 +1,0 @@
-config.set("POLY", "FS", 0)
-print("fs disabled\n")

@@ -186,9 +186,17 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
     def compile_stmt(self, st: ast.stmt, cur_func: Optional[FuncSig]) -> None:
         _set_cur_line(st)
         if isinstance(st, ast.Assign):
-            if len(st.targets) != 1 or not isinstance(st.targets[0], ast.Name):
+            if len(st.targets) != 1:
                 die("Only simple assignments like `x = expr` are supported in V1")
-            name = st.targets[0].id
+            tgt = st.targets[0]
+            if isinstance(tgt, ast.Attribute) and isinstance(tgt.value, ast.Name):
+                # namespaced lib global: `job.usage = "..."` stores the
+                # global `job_usage` (mirror of the dotted read desugar)
+                name = f"{tgt.value.id}_{tgt.attr}"
+            elif isinstance(tgt, ast.Name):
+                name = tgt.id
+            else:
+                die("Only simple assignments like `x = expr` are supported in V1")
             if cur_func and name in cur_func.params:
                 die(f"Cannot assign to parameter '{name}' in V1")
             self.compile_expr(st.value, cur_func)
@@ -287,6 +295,18 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
 
         if isinstance(e, ast.Name):
             name = e.id
+            if cur_func and name in cur_func.params:
+                idx = cur_func.params.index(name)
+                self.asm.emit(f"ARG {idx}")
+                return
+            self.asm.emit(f"LOADG {self.gidx(name)}")
+            return
+
+        # Namespaced lib value: `ij.raddr` reads the global `ij_raddr`
+        # (attribute reads of pseudo-modules never occur in valid V1:
+        # their surface is method calls, so the desugar is unambiguous).
+        if isinstance(e, ast.Attribute) and isinstance(e.value, ast.Name):
+            name = f"{e.value.id}_{e.attr}"
             if cur_func and name in cur_func.params:
                 idx = cur_func.params.index(name)
                 self.asm.emit(f"ARG {idx}")
@@ -404,9 +424,16 @@ class Compiler(CubeStructMixin, CubeModulesMixin, CubeHelpersMixin):
             die("Keyword arguments are not supported in V1")
 
         # Attribute calls: pseudo-modules (config/mem/bytes/enc/ffi/proc/http/sys)
+        # or namespaced lib functions: `ij.spawn(...)` compiles to a call to
+        # the user function `ij_spawn` (the #lib inliner prefixes lib defs
+        # with their namespace). User functions win over pseudo-modules so a
+        # lib named like a pseudo-module (e.g. `http`) can shadow it.
         if isinstance(call.func, ast.Attribute) and isinstance(call.func.value, ast.Name):
             modname = call.func.value.id
             method = call.func.attr
+            if f"{modname}_{method}" in self.funcs:
+                self.emit_call_user_func(f"{modname}_{method}", call.args, cur_func)
+                return
             if modname == "config":
                 self.compile_config_call(call, cur_func)
                 return

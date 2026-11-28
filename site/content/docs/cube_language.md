@@ -78,43 +78,67 @@ statements.
 - comparisons: `== != < <= > >=` *(no chained comparisons)*
 - calls: `f(...)` where `f` is either a user function or a builtin
 
-## `#lib` includes (shared source libraries)
+## `#import` (shared source libraries)
 
-A module can pull in a shared library of CUBE functions with a comment
-directive, usually at the top of the file:
+A module pulls in a shared library of CUBE functions with the
+`#import` directive, usually at the top of the file - pythonic naming,
+pythonic calls:
 
 ```python
-#lib http
-#lib argv
+#import http
+#import argv
 
 def main():
-    buf = http_get("198.51.100.5", "8000", "/sc.bin")   # from libs/http.cube
+    buf = http.get("198.51.100.5", "8000", "/sc.bin")   # from libs/common/http.cube
+    port = argv.get_def("port", "80")                   # from libs/common/argv.cube
 ```
 
-Resolution order for `<name>` (with or without the `.cube` suffix):
+The lib's namespace is its **file name**: `http.cube` owns `http.*`,
+`inject.cube` owns `inject.*`. An import can rename the namespace with
+`#import inject as inj` (call sites then read `inj.spawn(...)`).
 
-1. a path relative to the **including module's** directory (only when the
-   name already ends with `.cube` - explicit relative include),
-2. `<module dir>/libs/<name>.cube` (pack-local libs),
-3. `<packs root>/libs/<name>.cube` (the directory **above** the module's:
-   one libs dir shared by every pack of a module tree),
-4. `<cuber repo>/modules/libs/<name>.cube` (libs shipped with cuber).
+### Resolution order for `#import <name>`
+
+The compiler looks for `<name>.cube` in, successively:
+
+1. `<name>.cube` **relative to the importing module** when the name
+   already ends with `.cube` (explicit relative include:
+   `#import ./helper.cube`),
+2. `<root>/libs[/common|/win|/lin]/<name>.cube` for each root in turn:
+   the module's directory, its parent (the pack), its grand-parent (the
+   packs root - modules live at `<packs>/<pack>/[win|lin|all]/`), then
+   `<cuber repo>/modules/`.
+
+Platform split: `libs/common/` holds portable code, `libs/win/` and
+`libs/lin/` OS-specific code; a module imports the same `#import reg`
+either way and picks the OS twin by directory (documented in
+`cuber-demo/modules/libs/README.md`).
+
+### Inlining and namespaces
 
 The lib source is **inlined** into the module before everything else
 (native-FFI directives included), so a lib may carry its own
-`lib()`/`extern()` declarations and its own `#lib` includes (cycles are
-harmless: each lib is inlined at most once per compilation - a second
-`#lib` of the same name is a no-op).
+`lib()`/`extern()` declarations and its own `#import` includes (cycles
+are harmless: each lib is inlined at most once per compilation - a
+second `#import` of the same name is a no-op).
 
-Lib contract (V1 flat globals): a lib owns a **namespace prefix** for its
-functions AND its globals (`http_`/`http_l_` for http.cube, `av_` for
-argv.cube, ...). Modules must not reuse those names for their own state.
-Libs are plain source: they see the module's globals and vice versa.
+At inline time every top-level name the lib **owns** (functions and
+module-level assignments) is prefixed with its namespace:
+`def get(...)` in http.cube becomes `def http_get(...)`, and call sites
+`http.get(...)` / `http.err` are rewritten to the same prefixed names.
+Lib code calls its siblings the same way the module does
+(`http.get` inside http.cube), so nothing depends on the flat rename.
+
+Lib contract (V1 flat globals): function-local variables are globals
+in disguise, so every lib function must prefix its locals with a
+short per-function tag (`h_`, `dc_`, `sp_`, ...), and a lib function
+parameter must never reuse an owned name. Modules must not define
+names in a lib's namespace.
 
 Practical model: the module declares its job contract (usage line,
-required keys) and calls `job_ready()`; the plumbing (arg parsing, HTTP,
-byte math, JSON escaping, injection chains) lives in libs. A loader
-module reads ~15 lines (see `cuber-demo/modules/load/*.cube`).
+required keys) and calls `job.ready(...)`; the plumbing (arg parsing,
+HTTP(S), byte math, JSON escaping, injection chains) lives in libs. A
+loader module reads ~15 lines (see `cuber-demo/modules/load/win/*.cube`).
 
 ## Builtins
 
@@ -224,6 +248,18 @@ print(geterr())           # 7 (division by zero)
 
 `type(x)` returns the runtime type code: `0` nil, `1` int, `2` float,
 `3` string, `4` bool, `5` bytes. `istype(x, code)` returns `1`/`0`.
+
+The shared `types` lib (`#import types`) exports the codes as named
+constants - prefer them over raw numbers:
+
+```python
+#import types
+
+if istype(r, types.INT):
+    ...
+if istype(r, types.OTHER):    # nil / FFI fault guard (see cube_native_ffi)
+    ...
+```
 
 ### Other pure builtins
 
