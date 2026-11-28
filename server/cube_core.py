@@ -686,6 +686,14 @@ def _index_packs(quiet: bool = True) -> None:
         for f in files:
             if not f.is_file() or f.with_suffix("").suffix == ".preproc":
                 continue
+            # shared libraries (#import) live in a libs/ subtree - they are
+            # includes, not runnable pack modules
+            try:
+                rel = f.relative_to(d)
+            except ValueError:
+                rel = f
+            if "libs" in rel.parts:
+                continue
             # prefer the SOURCE (.cube, with its META); fall back to the .bc
             src = f if f.suffix == ".cube" else f.with_suffix(".cube")
             use = src if src.exists() else f
@@ -694,7 +702,11 @@ def _index_packs(quiet: bool = True) -> None:
             seen.add(use)
             key = (_pack_of(use), _pack_module_name(use))
             if key not in _PACK_INDEX:
-                _PACK_INDEX[key] = {"path": use}
+                plat = "any"
+                meta = _module_meta(use)
+                if meta and meta.get("platform"):
+                    plat = str(meta["platform"]).lower()
+                _PACK_INDEX[key] = {"path": use, "platform": plat}
 
 def _pack_dirs() -> List[Path]:
     if not _PACK_DIRS and not _PACK_INDEX:
@@ -745,3 +757,23 @@ def packload_dir(root: str, persist: bool = True) -> List[Path]:
 def pack_index() -> Dict[Tuple[str, str], dict]:
     _pack_dirs()
     return _PACK_INDEX
+
+
+def _complete_pack_module(text: str, platform: Optional[str] = None) -> List[str]:
+    """Complete 'pack.module' references, filtered on the agent platform:
+    a module whose META platform is neither 'any' nor the agent's is not
+    offered (the runbc guard would refuse it anyway). No filter when the
+    platform is unknown (None / 'unknown')."""
+    _pack_dirs()
+    out: List[str] = []
+    low = text.lower()
+    for (pack, mod), entry in sorted(_PACK_INDEX.items()):
+        full = f"{pack}.{mod}"
+        if not full.startswith(low):
+            continue
+        plat = entry.get("platform", "any")
+        if platform and platform not in ("unknown", None) \
+                and plat not in ("any", platform):
+            continue
+        out.append(full)
+    return out

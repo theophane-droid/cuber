@@ -23,9 +23,9 @@ except ImportError:  # pragma: no cover - Windows without readline builds
 
 from cube_core import REPO_ROOT, ServerState, Agent
 from cube_core import (C, _compile_cube_to_bc, _compile_template,
-                          _complete_module, _complete_path, _resolve_module,
-                          _THREAD_OUT, _module_meta, _resolve_pack_module,
-                          packload_dir, pack_index)
+                          _complete_module, _complete_path, _complete_pack_module,
+                          _resolve_module, _THREAD_OUT, _module_meta,
+                          _resolve_pack_module, packload_dir, pack_index)
 from cube_commands import OperatorCommandsMixin
 from cube_agentcmds import AgentCommandsMixin
 
@@ -52,13 +52,45 @@ class CubeCLI(OperatorCommandsMixin, AgentCommandsMixin, cmd.Cmd):
     # agent-session commands are listed (and TAB-completed) once an agent
     # session is entered with `use`. They stay callable everywhere: outside
     # a session they fail cleanly with a "use: use <id>" hint.
-    _MAIN_CMDS = ("agents", "use", "listen", "bake", "db", "sleep", "last")
+    _MAIN_CMDS = ("agents", "use", "listen", "bake", "db", "last")
     _AGENT_CMDS = ("back", "jobs", "fg", "runbc", "bgbc",
                    "ps", "whoami", "env", "hostname",
                    "pwd", "id", "uptime", "netstat", "modules", "vm",
                    "cat", "grep", "ls", "cd", "upload", "download",
-                   "dns", "ad", "ldap", "c2", "fs")
+                   "dns", "ad", "ldap", "c2", "sleep", "fs")
     _AGENT_CMDS_SET = frozenset(_AGENT_CMDS)
+
+    # Agent-session commands backed by a per-platform template under
+    # agents/builtins/<plat>/: a command is only offered (TAB, help) when
+    # its template exists for the CURRENT agent's platform - e.g. 'ldap'
+    # and 'modules' have no Windows twin, so they are not proposed on a
+    # Windows agent. Commands absent from this table (session/job plumbing
+    # and cross-platform wrappers like ps/whoami/env/hostname) are always
+    # offered inside a session.
+    _AGENT_CMD_TPL = {
+        "pwd": "pwd", "c2": "c2get", "cat": "cat", "id": "id",
+        "uptime": "uptime", "netstat": "netstat", "grep": "grep",
+        "dns": "dns", "ad": "ad", "ldap": "ldap", "vm": "vm",
+        "modules": "modules", "cd": "cd", "ls": "ls",
+        "upload": "upload", "download": "download", "fs": "fs_on",
+    }
+
+    def _agent_cmds_for(self, platform: Optional[str]) -> List[str]:
+        """Agent commands available on the given agent platform: a
+        template-backed command is offered when its .cube exists in the
+        platform dir (agents/builtins/linux|win) OR in the shared all/
+        dir (runs on both - VM-only or runtime-branched)."""
+        plat_dir = {"linux": "linux", "windows": "win"}.get(platform or "",
+                                                            "linux")
+        base = REPO_ROOT / "agents" / "builtins"
+        out: List[str] = []
+        for n in self._AGENT_CMDS:
+            tpl = self._AGENT_CMD_TPL.get(n)
+            if tpl is not None and not (base / plat_dir / f"{tpl}.cube").exists() \
+                    and not (base / "all" / f"{tpl}.cube").exists():
+                continue
+            out.append(n)
+        return out
 
     def __init__(self, st: ServerState, interactive: bool = True,
                  writer: Optional["_ConnWriter"] = None):
@@ -160,12 +192,34 @@ class CubeCLI(OperatorCommandsMixin, AgentCommandsMixin, cmd.Cmd):
         print()
 
     def do_help(self, arg: str) -> None:
-        """help [command]
+        """help [command | module]
 
-List the console commands for the current context (main menu or agent
-session), or show one command's full reference with: help <command>."""
-        if arg.strip():
-            super().do_help(arg.strip())
+- no argument: the console commands for the current context (main menu
+  or agent session; inside a session only the commands available on
+  the agent's platform are listed)
+- a command name: its full reference
+- a module (path, wrapper name or pack.module): its META block
+  (usage, arguments, platform)."""
+        arg = arg.strip()
+        if arg and not hasattr(self, f"do_{arg.split()[0]}"):
+            # module help: wrappers name, path, or pack.module
+            resolved = _resolve_module(arg) or (
+                _resolve_pack_module(arg) if "." in arg else None)
+            if resolved is not None:
+                from cubelib.cube_meta import render_help
+                meta = _module_meta(resolved)
+                if meta:
+                    meta.setdefault(
+                        "name", arg if "." not in arg else arg.split(".", 1)[1])
+                    print(render_help(meta, meta["name"]))
+                else:
+                    print(f"{resolved} has no META block "
+                          "(document it with '# META key: value' comments)")
+                return
+            print(f"{C.RED}no help for: {arg}{C.RESET}")
+            return
+        if arg:
+            super().do_help(arg)
             return
         self._help_table("server commands (main menu)", self._MAIN_CMDS)
         if self.cur_agent is None:
@@ -179,18 +233,31 @@ session), or show one command's full reference with: help <command>."""
             print(f"{C.DIM}full command set is only listed inside a session; "
                   f"'help <command>' works anywhere{C.RESET}")
         else:
-            self._help_table("agent session commands", self._AGENT_CMDS)
+            a = self.st.get(self.cur_agent)
+            avail = self._agent_cmds_for(a.platform if a else None)
+            self._help_table("agent session commands", avail)
+            hidden = len(self._AGENT_CMDS) - len(avail)
+            if hidden and a and a.platform not in ("unknown", None):
+                print(f"{C.DIM}({hidden} command(s) hidden: not available "
+                      f"on platform '{a.platform}'){C.RESET}")
         print("  back       leave the session")
         print("  exit       quit the client")
         print(f"{C.DIM}TAB completes; 'help <command>' shows one command's "
               f"full reference{C.RESET}")
 
     # TAB completion follows the same context split: agent commands are
-    # only offered, and only listed, inside a session.
+    # only offered, and only listed, inside a session - and only those
+    # that exist for the current agent's platform.
     def completenames(self, text: str, *ignored) -> List[str]:
         names = super().completenames(text, *ignored)
         if self.cur_agent is None:
             names = [n for n in names if n.strip() not in self._AGENT_CMDS_SET]
+        else:
+            a = self.st.get(self.cur_agent)
+            avail = set(self._agent_cmds_for(a.platform if a else None))
+            names = [n for n in names
+                     if n.strip() not in self._AGENT_CMDS_SET
+                     or n.strip() in avail]
         return names
 
 
@@ -472,31 +539,6 @@ pack with their descriptions and platforms."""
         for p in sorted(by):
             print(f"{p} ({len(by[p])}): " + " ".join(sorted(by[p])))
 
-    def do_help(self, arg: str) -> None:
-        """help [command | module]
-
-- no argument: list console commands
-- a command name: its usage
-- a module (path, wrapper name or pack.module): its META block
-  (usage, arguments, platform)."""
-        arg = arg.strip()
-        if arg and not hasattr(self, f"do_{arg.split()[0]}"):
-            # module help: wrappers name, path, or pack.module
-            resolved = _resolve_module(arg) or (
-                _resolve_pack_module(arg) if "." in arg else None)
-            if resolved is not None:
-                from cubelib.cube_meta import render_help, MetaError
-                meta = _module_meta(resolved)
-                if meta:
-                    meta.setdefault(
-                        "name", arg if "." not in arg else arg.split(".", 1)[1])
-                    print(render_help(meta, meta["name"]))
-                else:
-                    print(f"{resolved} has no META block "
-                          "(document it with '# META key: value' comments)")
-                return
-        super().do_help(arg)
-
     def do_runbc(self, arg: str) -> None:
         """runbc <module> [args...]
 
@@ -511,16 +553,6 @@ Send a bytecode module to the agent and follow its output.
 Same as runbc, but queues the job in the background (fg <id> to follow)."""
         self._send_module(foreground=False, arg=arg)
 
-    def do_sleep(self, arg: str) -> None:
-        """sleep <seconds>
-
-Pause for <seconds> (useful in -c scripted sessions)."""
-        try:
-            dur = float(arg.strip())
-        except ValueError:
-            dur = 1.0
-        time.sleep(max(0.0, min(60.0, dur)))
-
     def do_last(self, arg: str) -> None:
         """last
 
@@ -531,8 +563,15 @@ Re-run the previous dispatching command (runbc, builtins, ...) verbatim."""
         print(f"{C.DIM}[re-run] {self._last_cmd}{C.RESET}")
         self.onecmd(self._last_cmd)
 
-    def complete_runbc(self, text: str, line: str, begidx: int, endidx: int) -> List[str]:
-        return _complete_module(text)
+    def complete_runbc(self, text: str, line: str, begidx: int,
+                        endidx: int) -> List[str]:
+        out = _complete_module(text)
+        # pack.module candidates, filtered on the current agent platform
+        a = self.st.get(self.cur_agent) if self.cur_agent else None
+        for cand in _complete_pack_module(text, a.platform if a else None):
+            if cand not in out:
+                out.append(cand)
+        return out
 
     complete_bgbc = complete_runbc
 

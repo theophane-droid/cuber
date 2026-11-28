@@ -26,8 +26,15 @@ class AgentCommandsMixin:
     # ---- builtins (compiled templates) -------------------------------------
 
     def _tpl(self, a: Agent, name: str) -> Path:
+        """Resolve a builtin template for the agent's platform: the
+        platform dir (linux|win) first, then the shared all/ dir
+        (builtins that run on both, VM-only or runtime-branched)."""
+        base = REPO_ROOT / "agents" / "builtins"
         plat_dir = {"linux": "linux", "windows": "win"}.get(a.platform, "linux")
-        return REPO_ROOT / "agents" / "builtins" / plat_dir / f"{name}.cube"
+        plat_tpl = base / plat_dir / f"{name}.cube"
+        if plat_tpl.exists():
+            return plat_tpl
+        return base / "all" / f"{name}.cube"
 
     def _tpl_job(self, name: str, desc: str = "", **subs: str) -> None:
         """The ceremony shared by every simple template builtin: compile
@@ -37,7 +44,14 @@ class AgentCommandsMixin:
         if not a:
             return
         label = desc or name
-        bc = _compile_template(self._tpl(a, name), **subs)
+        tpl = self._tpl(a, name)
+        if not tpl.exists():
+            # the platform filter should keep this unreachable from TAB,
+            # but a typed-in command must fail cleanly, not traceback
+            print(f"{C.RED}{name}: no builtin for platform "
+                  f"'{a.platform}'{C.RESET}")
+            return
+        bc = _compile_template(tpl, **subs)
         jid = a.enqueue_bc(bc, label)
         print(f"{C.DIM}[job {jid}] {label}{C.RESET}")
         self.do_fg(str(jid))
@@ -113,6 +127,51 @@ host or port causes an immediate reconnect/beacon to the new endpoint.
             print(f"{C.RED}{parts[1]} expects a number of milliseconds{C.RESET}")
             return
         self._send_module(True, f"c2set {key} {parts[2]}")
+
+    def do_sleep(self, arg: str) -> None:
+        """sleep <seconds> [<jitter%>]
+
+Set the agent's beacon interval, the classic C2 way: seconds plus an
+optional jitter PERCENT (0-100) of that interval. Applied atomically in
+ONE job (one poll cycle). Examples:
+
+- `sleep 30`        beacon every 30 s, keep the current jitter
+- `sleep 5 0`       fast loop, no jitter
+- `sleep 120 20`    every ~2 min, +/- 24 s
+- `sleep`           show the live profile (same as `c2 show`)"""
+        a = self._require_agent()
+        if not a:
+            return
+        parts = shlex.split(arg)
+        if not parts:
+            self._tpl_job("c2get", desc="c2 show")
+            return
+        try:
+            secs = float(parts[0])
+        except ValueError:
+            print(f"{C.RED}sleep: <seconds> must be a number{C.RESET}")
+            return
+        if secs <= 0 or secs > 86400:
+            print(f"{C.RED}sleep: <seconds> must be in (0, 86400]{C.RESET}")
+            return
+        jitter_pct = 0.0
+        if len(parts) >= 2:
+            try:
+                jitter_pct = float(parts[1])
+            except ValueError:
+                print(f"{C.RED}sleep: <jitter%> must be a number{C.RESET}")
+                return
+            if jitter_pct < 0 or jitter_pct > 100:
+                print(f"{C.RED}sleep: <jitter%> must be in [0, 100]{C.RESET}")
+                return
+        poll_ms = int(round(secs * 1000))
+        jitter_ms = int(round(poll_ms * jitter_pct / 100.0))
+        # keep the CURRENT jitter when only seconds are given: ask the
+        # wrapper to leave JITR untouched when the value is negative
+        if len(parts) == 1:
+            self._send_module(True, f"c2set SLEEP {poll_ms} -1")
+        else:
+            self._send_module(True, f"c2set SLEEP {poll_ms} {jitter_ms}")
 
     # ---- convenience builtins backed by wrappers/ -------------------------
 

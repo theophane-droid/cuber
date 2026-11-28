@@ -250,8 +250,11 @@ These commands compile templates on the fly from:
 
 - `agents/builtins/linux/`
 - `agents/builtins/win/`
+- `agents/builtins/all/` (shared: runs on both platforms, VM-only or
+  runtime-branched)
 
-The template directory is chosen from the agent platform. Templates are
+The template directory is chosen from the agent platform, falling back
+to the shared `all/` dir. Templates are
 plain CUBE sources with `__PLACEHOLDER__` tokens (e.g. `__PATH__`,
 `__DATA_HEX__`).
 
