@@ -110,9 +110,13 @@ The compiler looks for `<name>.cube` in, successively:
    `<cuber repo>/modules/`.
 
 Platform split: `libs/common/` holds portable code, `libs/win/` and
-`libs/lin/` OS-specific code; a module imports the same `#import reg`
-either way and picks the OS twin by directory (documented in
-`cuber-demo/modules/libs/README.md`).
+`libs/lin/` OS-specific twins (same namespace, same call shape - e.g.
+`ldap` over wldap32 on Windows, over runtime-resolved libldap on
+Linux). The twin is picked by the **importing module's own directory**:
+a module in a `win/` dir resolves `ldap` to `libs/win/ldap.cube`, a
+`lin/` module to the linux twin, anything else (pack root, `all/`)
+sees `common/` only - an OS twin would be a lie for a multi-platform
+module.
 
 ### Inlining and namespaces
 
