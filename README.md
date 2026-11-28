@@ -2,7 +2,7 @@
   <img src="docs/logo.png" alt="CUBER logo" width="512">
 </p>
 
-# CUBER
+# CUBER : a threat emulation bytecode vm
 
 CUBER is a bytecode implant framework for adversary emulation and
 purple-team work. One small binary on the target runs a VM; everything
