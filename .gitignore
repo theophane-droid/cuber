@@ -8,3 +8,4 @@ site/public/
 *.a
 cube_state.db*
 examples/out_*
+TODO # personnal TODO
