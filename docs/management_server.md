@@ -228,6 +228,20 @@ Surfaces:
 name come from its `# META` block (falling back to parent-directory name
 and file stem). Registered dirs persist in `~/.cube_packs`.
 
+`install <git-url | path>` goes one step further: it CLONES a module
+plugin (the cuber-modules layout: `lib/` + `modules/`, `--depth 1`) into
+`~/.cube_modules/<name>`, registers it and refreshes the pack index, so
+every `pack.module` is callable and TAB-complete immediately. A local
+path is registered in place; an already-cloned plugin is pulled.
+Shared libraries resolve from the plugin root too (`lib/` like the
+legacy `libs/` name).
+
+```
+install https://git.example/cuber-modules.git
+install ~/cuber-modules
+packs
+```
+
 ```
 packload ~/engagement/modules
 packs                  # list: pack (n): mod1 mod2 ...
