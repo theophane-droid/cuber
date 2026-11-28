@@ -81,9 +81,11 @@ def _resolve(name: str, base: Path) -> Path:
         if cand.is_file():
             return cand.resolve()
     fname = name if name.endswith(".cube") else name + ".cube"
-    # module dir, its parent (pack-local libs) and its grandparent (the
-    # packs root, shared libs - modules live at <packs>/<pack>/[win|lin|all]/)
-    roots = [base, base.parent, base.parent.parent, REPO_ROOT / "modules"]
+    # module dir, parent (pack), grand-parent (the packs root), the
+    # great-grand-parent (the PLUGIN root - layout <plugin>/modules/
+    # <pack>/[win|lin|all]/ with <plugin>/lib/), then cuber's own modules
+    roots = [base, base.parent, base.parent.parent,
+             base.parent.parent.parent, REPO_ROOT / "modules"]
     subs = _os_subdirs(base)
     seen: set = set()
     for root in roots:
@@ -91,13 +93,14 @@ def _resolve(name: str, base: Path) -> Path:
             continue
         seen.add(root)
         for sub in subs:
-            c = root / "libs" / sub / fname
-            if c.is_file():
-                return c.resolve()
+            for libdir in ("lib", "libs"):   # plugin layout + legacy name
+                c = root / libdir / sub / fname
+                if c.is_file():
+                    return c.resolve()
     raise CubeLibError(
         f"#import: cannot resolve {name!r} (looked under {base}, {base.parent}, "
-        f"{base.parent.parent}, {REPO_ROOT / 'modules'} in libs"
-        f"{{,/{'/'.join(s.rstrip('/') for s in subs)}}})")
+        f"{base.parent.parent}, {base.parent.parent.parent}, "
+        f"{REPO_ROOT / 'modules'} in lib[s]{{,/{'/'.join(s.rstrip('/') for s in subs)}}})")
 
 
 def _owned_names(src: str) -> Set[str]:

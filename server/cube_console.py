@@ -52,7 +52,8 @@ class CubeCLI(OperatorCommandsMixin, AgentCommandsMixin, cmd.Cmd):
     # agent-session commands are listed (and TAB-completed) once an agent
     # session is entered with `use`. They stay callable everywhere: outside
     # a session they fail cleanly with a "use: use <id>" hint.
-    _MAIN_CMDS = ("agents", "use", "listen", "bake", "db", "last")
+    _MAIN_CMDS = ("agents", "use", "listen", "bake", "db", "install",
+                  "last")
     _AGENT_CMDS = ("back", "jobs", "fg", "runbc", "bgbc",
                    "ps", "whoami", "env", "hostname",
                    "pwd", "id", "uptime", "netstat", "modules", "vm",
@@ -489,6 +490,67 @@ Stream agent output until the specified job is done."""
             self.do_fg(str(jid))
         else:
             print(f"[queued] job [{jid}] {desc} (follow with: fg {jid})")
+
+    def do_install(self, arg: str) -> None:
+        """install <git-url | path> [--name <dir>]
+
+Install a module plugin (the cuber-modules layout: lib/ + modules/)
+and load it IMMEDIATELY: the pack index is refreshed, every
+pack.module is callable (runbc) and TAB-complete. A git URL is cloned
+(--depth 1) into ~/.cube_modules/<name> (re-pulled when already
+present); a local path is registered in place. Persisted across
+console sessions in ~/.cube_packs."""
+        import subprocess
+        parts = shlex.split(arg)
+        if not parts:
+            print("usage: install <git-url | path> [--name <dir>]")
+            return
+        src = parts[0]
+        name = ""
+        if "--name" in parts:
+            i = parts.index("--name")
+            if i + 1 < len(parts):
+                name = parts[i + 1]
+        if "://" in src or src.startswith("git@") or src.endswith(".git"):
+            if not name:
+                name = src.rstrip("/").split("/")[-1]
+                if name.endswith(".git"):
+                    name = name[:-4]
+            dst = Path.home() / ".cube_modules" / name
+            if dst.exists():
+                print(f"[install] already cloned, pulling: {dst}")
+                r = subprocess.run(["git", "-C", str(dst), "pull", "--ff-only"],
+                                  capture_output=True, text=True, timeout=120)
+            else:
+                print(f"[install] cloning {src} -> {dst}")
+                r = subprocess.run(["git", "clone", "--depth", "1", src, str(dst)],
+                                   capture_output=True, text=True, timeout=300)
+            if r.returncode != 0:
+                print(f"{C.RED}git failed: {r.stderr.strip()[:300]}{C.RESET}")
+                return
+            root = dst
+        else:
+            root = Path(src).expanduser()
+            if not root.is_dir():
+                print(f"{C.RED}not a directory: {src}{C.RESET}")
+                return
+            root = root.resolve()
+        mods = root / "modules" if (root / "modules").is_dir() else root
+        idx_before = len(pack_index())
+        try:
+            packload_dir(str(mods), persist=True)
+        except FileNotFoundError:
+            print(f"{C.RED}no modules under {mods}{C.RESET}")
+            return
+        idx = pack_index()
+        mods_by_pack: dict = {}
+        for (p, m) in idx:
+            mods_by_pack.setdefault(p, []).append(m)
+        print(f"[install] {len(idx) - idx_before} new, {len(idx)} modules "
+              f"loaded from {mods}")
+        for p in sorted(mods_by_pack):
+            print(f"  {p} ({len(mods_by_pack[p])}): "
+                  + " ".join(sorted(mods_by_pack[p])))
 
     def do_packload(self, arg: str) -> None:
         """packload <dir> [--nopersist]
