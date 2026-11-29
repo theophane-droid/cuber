@@ -1,6 +1,10 @@
+# Windows only: query the full image path of a process, WITHOUT spawning a
+# single system command. Self-contained demo: queries its own process.
+
 lib("kernel32.dll")
+extern("DWORD WINAPI GetCurrentProcessId()")
 extern("HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)")
-extern("BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)", "auto")
+extern("BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)")
 extern("BOOL WINAPI CloseHandle(HANDLE hObject)")
 
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
@@ -9,13 +13,21 @@ def main():
     # Windows-only example (compiles everywhere). Run on Windows.
     config.set("POLY", "FFI ", 1)
 
-    pid = 4  # replace
+    pid = GetCurrentProcessId()
     h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
     if h == 0:
         print("OpenProcess failed, err=", ffi.last_err())
         return 0
 
-    path = QueryFullProcessImageNameW(h, 0)
+    max_w = 1024
+    imgbuf = mem.new(max_w * 2)
+    isize = mem.new(4)
+    mem.set_le(isize, 0, 4, max_w)
+    if QueryFullProcessImageNameW(h, 0, mem.ptr(imgbuf), mem.ptr(isize)) == 0:
+        print("QueryFullProcessImageNameW failed, err=", ffi.last_err())
+        CloseHandle(h)
+        return 0
+    path = enc.utf16lez_to_str(mem.read(imgbuf, 0, max_w * 2), 0, mem.get_le(isize, 0, 4))
     print("pid=", pid, "path=", path)
     CloseHandle(h)
     return 0

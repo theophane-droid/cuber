@@ -1,9 +1,0 @@
-lib("libc.so.6")
-extern("char* getcwd(char* buf, size_t size)", "auto")
-
-def main():
-    # On Linux, this should be enough now (no env var needed)
-    config.set("POLY", "FFI ", 1)
-    cwd = getcwd()
-    print("cwd=", cwd)
-    return 0

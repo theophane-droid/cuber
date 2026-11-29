@@ -75,6 +75,72 @@ statements.
 - comparisons: `== != < <= > >=` *(no chained comparisons)*
 - calls: `f(...)` where `f` is either a user function or a builtin
 
+## `#import` (shared source libraries)
+
+A module pulls in a shared library of CUBE functions with the
+`#import` directive, usually at the top of the file - pythonic naming,
+pythonic calls:
+
+```python
+#import http
+#import argv
+
+def main():
+    buf = http.get("198.51.100.5", "8000", "/sc.bin")   # from libs/common/http.cube
+    port = argv.get_def("port", "80")                   # from libs/common/argv.cube
+```
+
+The lib's namespace is its **file name**: `http.cube` owns `http.*`,
+`inject.cube` owns `inject.*`. An import can rename the namespace with
+`#import inject as inj` (call sites then read `inj.spawn(...)`).
+
+### Resolution order for `#import <name>`
+
+The compiler looks for `<name>.cube` in, successively:
+
+1. `<name>.cube` **relative to the importing module** when the name
+   already ends with `.cube` (explicit relative include:
+   `#import ./helper.cube`),
+2. `<root>/libs[/common|/win|/lin]/<name>.cube` for each root in turn:
+   the module's directory, its parent (the pack), its grand-parent (the
+   packs root - modules live at `<packs>/<pack>/[win|lin|all]/`), then
+   `<cuber repo>/modules/`.
+
+Platform split: `libs/common/` holds portable code, `libs/win/` and
+`libs/lin/` OS-specific twins (same namespace, same call shape - e.g.
+`ldap` over wldap32 on Windows, over runtime-resolved libldap on
+Linux). The twin is picked by the **importing module's own directory**:
+a module in a `win/` dir resolves `ldap` to `libs/win/ldap.cube`, a
+`lin/` module to the linux twin, anything else (pack root, `all/`)
+sees `common/` only - an OS twin would be a lie for a multi-platform
+module.
+
+### Inlining and namespaces
+
+The lib source is **inlined** into the module before everything else
+(native-FFI directives included), so a lib may carry its own
+`lib()`/`extern()` declarations and its own `#import` includes (cycles
+are harmless: each lib is inlined at most once per compilation - a
+second `#import` of the same name is a no-op).
+
+At inline time every top-level name the lib **owns** (functions and
+module-level assignments) is prefixed with its namespace:
+`def get(...)` in http.cube becomes `def http_get(...)`, and call sites
+`http.get(...)` / `http.err` are rewritten to the same prefixed names.
+Lib code calls its siblings the same way the module does
+(`http.get` inside http.cube), so nothing depends on the flat rename.
+
+Lib contract (V1 flat globals): function-local variables are globals
+in disguise, so every lib function must prefix its locals with a
+short per-function tag (`h_`, `dc_`, `sp_`, ...), and a lib function
+parameter must never reuse an owned name. Modules must not define
+names in a lib's namespace.
+
+Practical model: the module declares its job contract (usage line,
+required keys) and calls `job.ready(...)`; the plumbing (arg parsing,
+HTTP(S), byte math, JSON escaping, injection chains) lives in libs. A
+loader module reads ~15 lines (see `cuber-demo/modules/load/win/*.cube`).
+
 ## Builtins
 
 ### `print(*args)`

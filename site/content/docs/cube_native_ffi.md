@@ -50,71 +50,50 @@ Chooses calling-convention defaults. `auto` heuristically picks `win64` for
 
 Adds or overrides a compile-time alias, e.g. `typedef("LPDWORD", "DWORD*")`.
 
-### `extern("<signature>", [mode], [bufsize])`
+### `extern("<signature>")`
 
-Generates a wrapper function from a C signature. **The default mode is
-`"raw"`** - what you paste is what you call; the ergonomic `"auto"` mode is
-opt-in per declaration:
+Generates a wrapper function from a C signature. **Raw mode only** - what
+you paste is what you call: every argument is passed in exact order and
+forwarded to `ffi.call` (str arguments on `const char*`/`const wchar*`
+positions are converted automatically; ints/nil pass through as-is, so
+`NULL` works, e.g. `LookupAccountSidA(0, ...)`).
 
-- `mode="raw"` (default): minimal wrapper; you pass every argument in
-  exact order and it forwards to `ffi.call` (str arguments on
-  `const char*`/`const wchar*` positions are converted automatically;
-  ints/nil pass through as-is, so `NULL` works, e.g.
-  `LookupAccountSidA(0, ...)`).
-- `mode="auto"`: the compiler synthesizes an ergonomic wrapper for a few
-  known patterns; when none matches, the contract line tells you the
-  effective wrapper is `raw` (see "Reading the contract" below).
-- `bufsize`: default buffer size used by auto wrappers.
+Out-strings and out-buffers are yours to manage: allocate a MEM handle,
+pass `mem.ptr(handle)` and read the result back.
 
-## Auto mode patterns
+```python
+lib("kernel32.dll")
+extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 
-1. **Windows OUT-string** (signature ending `LPWSTR, LPDWORD`):
-
-   ```python
-   lib("kernel32.dll")
-   extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)", "auto")
-
-   def main():
-       config.set("POLY", "FFI", 1)
-       name = GetComputerNameW()   # zero user arguments
-       print("name=", name)
-   ```
-
-   The auto wrapper allocates a UTF-16 buffer and a DWORD size handle,
-   calls the API through `mem.ptr`, and returns the decoded string.
-
-2. **POSIX `getcwd`** (`char* buf, size_t size`): allocates `bufsize` bytes
-   and returns the string.
-
-3. **Windows size-query-then-alloc** (e.g. `GetTokenInformation`): returns
-   `bytes`.
-
-4. **`ReadProcessMemory`**: returns `bytes`.
-
-5. Fallback: a `raw` wrapper with in-string conversion only.
+def main():
+    config.set("POLY", "FFI", 1)
+    max_w = 256
+    namebuf = mem.new(max_w * 2)
+    nsize = mem.new(4)
+    mem.set_le(nsize, 0, 4, max_w)
+    if GetComputerNameW(mem.ptr(namebuf), mem.ptr(nsize)) == 0:
+        print("GetComputerNameW failed, gle=", ffi.last_err())
+        return 0
+    name = enc.utf16lez_to_str(mem.read(namebuf, 0, max_w * 2), 0, mem.get_le(nsize, 0, 4))
+    print("name=", name)
+    return 0
+```
 
 ## Reading the contract of a generated wrapper
 
-You never need to know the auto-mode rules by heart: **the compiler prints
-the exact call surface of every `extern()`** at compile time — which pattern
-matched (or `raw`), the user-supplied parameters and the return behavior:
+**The compiler prints the exact call surface of every `extern()`** at compile
+time — the user-supplied parameters and the return behavior:
 
 ```
 $ python3 tools/cube_lang.py win_demo.cube
-[ffi] BOOL WINAPI QueryFullProcessImageNameW(HANDLE hProcess, DWORD dwFlags, LPWSTR lpExeName, LPDWORD lpdwSize)
-    -> QueryFullProcessImageNameW(hProcess, dwFlags) -> str ('' on failure); OUT-string decoded from a 260-wchar buffer
 [ffi] HANDLE WINAPI OpenProcess(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId)
     -> raw: OpenProcess(dwDesiredAccess, bInheritHandle, dwProcessId) -> int (native u64); every argument is passed as-is, ...
 ```
 
 Key to read the lines:
 
-- arguments **absent from the generated call** (here the buffer and its size)
-  were consumed by the pattern: they are allocated and freed for you
-- `-> str` / `-> bytes` wrappers return the decoded content, `''`
-  or empty bytes on failure; `-> int` (raw) returns the native u64
-- for `raw` wrappers, follow the C signature exactly and pass pointers
-  yourself with `mem.ptr(handle)`.
+- every wrapper is raw: follow the C signature exactly and pass pointers
+  yourself with `mem.ptr(handle)`; the return value is the native u64.
 
 For the full generated source (the actual wrapper function bodies), add
 `--emit-preproc`: it writes `<out>.preproc.cube`, the CUBE source after
@@ -130,11 +109,10 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 (`mem.*`, `struct(...)`):
 
 - **Struct as input**: declare it with `struct(...)`, create a handle with
-  `S.new()`, pass `mem.ptr(handle)` to the FFI call (or use `raw` mode).
+  `S.new()`, pass `mem.ptr(handle)` to the FFI call.
 - **Struct as output**: allocate (`S.new()`), pass `mem.ptr(...)`, then read
   fields via the struct accessor functions.
-- **HANDLE**: pass the integer as-is (opaque pointer). Auto rules never
-  touch HANDLE arguments.
+- **HANDLE**: pass the integer as-is (opaque pointer).
 
 `cube_structs.md` covers the compile-time struct declarations, and
 `memory_layer.md` the backing MEM layer.
@@ -145,11 +123,11 @@ The VM values are `int`, `float`, `str`, `bytes` and memory handles
 
 | file | demonstrates |
 |---|---|
-| `linux_getcwd_auto.cube` | `extern("char* getcwd(char* buf, size_t size)")` in auto mode, returns `str` |
+| `linux_getcwd.cube` | raw `getcwd` (MEM buffer, decoded via `enc.utf8_to_str`) |
 | `linux_readlink_self_exe.cube` | raw `readlink` (no NUL on purpose), decoded via `enc.utf8_to_str` |
 | `linux_ffi_fault_guard.cube` | **survives a deliberate fault** (bad pointer to `strlen`), errors reported via `FFI_LAST_ERR == 6` |
 | `pointers_demo.cube` | `T*` / `T**` with `mem.new` + `mem.ptr` + `mem.get_le/set_le` |
-| `windows_process_image_name.cube` | raw `OpenProcess`, auto `QueryFullProcessImageNameW` (OUT WSTR + size) |
+| `windows_process_image_name.cube` | raw `OpenProcess` + `QueryFullProcessImageNameW` (OUT WSTR + size via MEM handles) |
 | `windows_token_info_blob.cube` | raw `GetTokenInformation` (explicit two-pass size query), minimal `TOKEN_ELEVATION` parsing |
 | `windows_token_rich.cube` | full token recon: identity via `LookupAccountSidA`, UAC elevation type, session id, origin LUID, `TOKEN_STATISTICS` (token/auth/modified LUIDs) and the privilege list with names via `LookupPrivilegeNameA` |
 | `windows_createfile_readonly.cube` | raw `CreateFileW` with automatic LPCWSTR conversion for `str` arguments |

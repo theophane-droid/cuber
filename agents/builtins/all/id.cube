@@ -3,7 +3,7 @@
 #   Windows : GetUserNameW (advapi32, dynamic FFI)
 
 lib("advapi32.dll")
-extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)", "auto")
+extern("BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 
 def _id_slice(id_s, id_start, id_end):
     id_b = enc.utf8_bytes(id_s)
@@ -48,7 +48,14 @@ def _id_linux():
 def main():
     if sys.platform() == "windows":
         config.set("POLY", "FFI", 1)
-        print(GetUserNameW())
+        id_maxw = 256
+        id_buf = mem.new(id_maxw * 2)
+        id_len = mem.new(4)
+        mem.set_le(id_len, 0, 4, id_maxw)
+        if GetUserNameW(mem.ptr(id_buf), mem.ptr(id_len)) == 0:
+            print("GetUserNameW failed, gle=", ffi.last_err())
+        else:
+            print(enc.utf16lez_to_str(mem.read(id_buf, 0, id_maxw * 2), 0, mem.get_le(id_len, 0, 4)))
         return 0
     return _id_linux()
 

@@ -1,0 +1,17 @@
+lib("libc.so.6")
+extern("char* getcwd(char* buf, size_t size)")
+
+def main():
+    # On Linux, this should be enough now (no env var needed)
+    config.set("POLY", "FFI ", 1)
+    n = 4096
+    buf = mem.new(n)
+    if getcwd(mem.ptr(buf), n) == 0:
+        print("getcwd failed, err=", ffi.last_err())
+        return 0
+    raw = mem.read(buf, 0, n)
+    z = bytes.find_byte(raw, 0, 0)
+    if z < 0:
+        z = n
+    print("cwd=", enc.utf8_to_str(raw, 0, z))
+    return 0

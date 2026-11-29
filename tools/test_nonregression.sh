@@ -112,7 +112,7 @@ if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
 
   say "run nativeffi pack suite (small profile)"
   if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
-    ./build_small/cuber examples/nativeffi_pack/linux_getcwd_auto.bc >/dev/null
+    ./build_small/cuber examples/nativeffi_pack/linux_getcwd.bc >/dev/null
     ./build_small/cuber examples/nativeffi_pack/linux_readlink_self_exe.bc >/dev/null
     ./build_small/cuber examples/nativeffi_pack/pointers_demo.bc >/dev/null
   fi

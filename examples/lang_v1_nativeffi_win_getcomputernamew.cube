@@ -1,8 +1,16 @@
 lib("kernel32.dll")
-extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)", "auto")
+extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 
 def main():
     config.set("POLY", "FFI ", 1)
-    name = GetComputerNameW()
+    max_w = 256
+    namebuf = mem.new(max_w * 2)
+    nsize = mem.new(4)
+    mem.set_le(nsize, 0, 4, max_w)
+    if GetComputerNameW(mem.ptr(namebuf), mem.ptr(nsize)) == 0:
+        print("GetComputerNameW failed, gle=", ffi.last_err())
+        return 0
+    written_w = mem.get_le(nsize, 0, 4)
+    name = enc.utf16lez_to_str(mem.read(namebuf, 0, max_w * 2), 0, written_w)
     print("name=", name)
     return 0

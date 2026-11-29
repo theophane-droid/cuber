@@ -8,7 +8,14 @@ extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 def main():
     if sys.platform() == "windows":
         config.set("POLY", "FFI", 1)
-        print(GetComputerNameW())
+        hn_maxw = 256
+        hn_buf = mem.new(hn_maxw * 2)
+        hn_size = mem.new(4)
+        mem.set_le(hn_size, 0, 4, hn_maxw)
+        if GetComputerNameW(mem.ptr(hn_buf), mem.ptr(hn_size)) == 0:
+            print("GetComputerNameW failed, gle=", ffi.last_err())
+            return 0
+        print(enc.utf16lez_to_str(mem.read(hn_buf, 0, hn_maxw * 2), 0, mem.get_le(hn_size, 0, 4)))
         return 0
     name = enc.utf8_to_str(fs.read("/proc/sys/kernel/hostname"))
     print(host("STR_BETWEEN", name, "", "\n"))

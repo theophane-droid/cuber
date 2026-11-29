@@ -14,8 +14,8 @@ done
 say "compile OK"
 
 if [[ "$(uname -s | tr '[:upper:]' '[:lower:]')" == linux* ]]; then
-  say "run linux_getcwd_auto (FFI enabled via config)"
-  ./build/cuber examples/nativeffi_pack/linux_getcwd_auto.bc >/dev/null
+  say "run linux_getcwd (FFI enabled via config)"
+  ./build/cuber examples/nativeffi_pack/linux_getcwd.bc >/dev/null
 
   say "run linux_readlink_self_exe"
   ./build/cuber examples/nativeffi_pack/linux_readlink_self_exe.bc >/dev/null

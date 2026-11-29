@@ -253,18 +253,6 @@ print(geterr())           # 7 (division by zero)
 `type(x)` returns the runtime type code: `0` nil, `1` int, `2` float,
 `3` string, `4` bool, `5` bytes. `istype(x, code)` returns `1`/`0`.
 
-The shared `types` lib (`#import types`) exports the codes as named
-constants - prefer them over raw numbers:
-
-```python
-#import types
-
-if istype(r, types.INT):
-    ...
-if istype(r, types.OTHER):    # nil / FFI fault guard (see cube_native_ffi)
-    ...
-```
-
 ### Other pure builtins
 
 Real cube helper procedures, no hostcalls:
