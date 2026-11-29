@@ -1,0 +1,59 @@
+name: release
+
+# Build the standalone release artifacts and publish a GitHub release
+# whenever a version tag (v*) is pushed to main.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake gcc-mingw-w64-x86-64 libcurl4-openssl-dev
+
+      - name: Build release artifacts
+        run: bash tools/build_release.sh "${GITHUB_REF_NAME}"
+
+      - name: Smoke test (linux binaries)
+        run: |
+          ./dist/mbc-linux-x64-curl examples/arith.bc | grep -qx 12
+          ./dist/mbc-linux-x64-nocurl examples/arith.bc | grep -qx 12
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
+          body: |
+            Standalone release of the mbc toolchain.
+
+            **Binaries**
+            - `mbc-linux-x64-curl` — VM/agent runner, Release, system libcurl (HTTP hostcalls on)
+            - `mbc-linux-x64-nocurl` — VM/agent runner, Release, no HTTP hostcalls
+            - `mbc-windows-x64.exe` — VM/agent runner, Release, native WinHTTP (HTTP hostcalls on, no third-party imports)
+            - `mbc-server-linux-x64` — management server, standalone (no Python needed)
+            - `mbc-client-linux-x64` — operator client, standalone
+            - `SHA256SUMS`
+
+            Windows ships without the curl variant: the maintained cross-build
+            has no matching curl SDK and the native WinHTTP backend already
+            provides HTTP(S) hostcalls.
+
+            Standalone server/client notes: agent templates (`agents/builtins`)
+            and `wrappers/` are bundled inside the binary; `bake` (embedded
+            payload builds) still requires a full source checkout and a
+            toolchain, by design.

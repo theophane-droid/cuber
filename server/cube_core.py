@@ -42,7 +42,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Optional, List, Tuple
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+# Frozen (PyInstaller) builds run from a temp extraction dir: the bundled
+# read-only resources (agents/builtins, wrappers, include/) live there, so
+# REPO_ROOT must point at the extraction dir instead of the source tree.
+# Repo-only features (bake/embed_build.sh, which needs cmake) degrade in
+# frozen mode by design.
+_MEIPASS = getattr(sys, "_MEIPASS", None)
+REPO_ROOT = Path(_MEIPASS) if _MEIPASS else Path(__file__).resolve().parents[1]
 
 def _use_colors() -> bool:
     import sys

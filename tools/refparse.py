@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 from dataclasses import dataclass
 from typing import Dict, Tuple
 
@@ -31,6 +32,13 @@ def _to_int(s: str) -> int:
 
 
 def load_ref(repo_root: str | None = None) -> RefTables:
+    # Frozen (PyInstaller) builds cannot resolve the repo tree from __file__:
+    # fall back to the bundled copy in the extraction dir (sys._MEIPASS).
+    meipass = getattr(sys, "_MEIPASS", None)
+    if (repo_root is None or
+            not os.path.isfile(os.path.join(repo_root, "include", "bcvm_ref.h"))):
+        if meipass and os.path.isfile(os.path.join(meipass, "include", "bcvm_ref.h")):
+            repo_root = meipass
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     path = os.path.join(repo_root, "include", "bcvm_ref.h")

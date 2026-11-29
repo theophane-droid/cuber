@@ -9,3 +9,5 @@ site/public/
 cube_state.db*
 examples/out_*
 TODO # personnal TODO
+dist/
+
