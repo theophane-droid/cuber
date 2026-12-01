@@ -13,6 +13,8 @@ Everything on this page is a real run: console and agent over the wire,
 actual binaries, real timings. Only the demo machine's hostname is a
 prop. Nothing else is scripted.
 
+This Wonderful project has been introducted in [this blog post](https://nobisd.fr/en/posts/virtualized-edr-evasion/).
+
 ## Why bytecode instead of a BOF
 
 A compiled-C BOF needs a loader gesture on target: allocate memory,
