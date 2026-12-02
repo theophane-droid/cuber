@@ -182,18 +182,28 @@ An agent in link mode accepts TCP from downstream agents and muxes them
 through its own socket: two agents, one network exit, remote jobs
 answered through the relay. Segment pivoting without new beachheads.
 
-## Modules are written like normal code
+## Modules are written in python-like subset
 
 Jobs are CUBE (`.cube`), a Python-readable subset compiled to bytecode.
-If you can read this, you can read an implant module:
+
+Exemple : 
 
 ```python
 lib("kernel32.dll")
 extern("BOOL WINAPI GetComputerNameW(LPWSTR lpBuffer, LPDWORD nSize)")
 
 def main():
-    config.set("POLY", "FFI", 1)
-    print("hostname:", GetComputerNameW())   # the extern auto-wraps OUT WSTR
+    max_w = 256
+    namebuf = mem.new(max_w * 2)
+    nsize = mem.new(4)
+    mem.set_le(nsize, 0, 4, max_w)
+    if GetComputerNameW(mem.ptr(namebuf), mem.ptr(nsize)) == 0:
+        print("GetComputerNameW failed, gle=", ffi.last_err())
+        return 0
+    name = enc.utf16lez_to_str(mem.read(namebuf, 0, max_w * 2), 0, mem.get_le(nsize, 0, 4))
+    print("name=", name)
+    return 0
+
 ```
 
 The FFI layer is the interesting part: resolve a symbol by name, call
